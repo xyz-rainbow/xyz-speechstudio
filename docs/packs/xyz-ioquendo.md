@@ -26,6 +26,8 @@ Installing or uninstalling this pack must **never** delete Qwen weights or user 
 
 The Featured card explains the Q4 dependency and can start that download. Cloning still works against any installed Base quant for local smoke tests; the product CTA remains Q4_K_M.
 
+**Virgin-install validation (pending):** on a clean Windows install, confirm the Q4_K_M CTA downloads the full Base checkpoint before first xyz-Ioquendo clone (no leftover models from a previous Speeches Studio tree).
+
 ## Provenance
 
 Reference clips under the authoring tree `…/tts/qwen3-1.7b/xyz-Ioquendo/<locale>/` were prepared as **synthetic references generated with Qwen3-TTS** for cloning demos (full MP3 + matching TXT). Benchmark outputs under `benchmark/` are **excluded** from the pack manifest.
