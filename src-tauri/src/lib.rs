@@ -234,6 +234,8 @@ async fn show_overlay(app: tauri::AppHandle, hwnd: Option<i64>) -> Result<(), St
 #[tauri::command]
 async fn hide_overlay(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("overlay") {
+        // Drop always-on-top before hide so a later position tick cannot resurface it.
+        let _ = win.set_always_on_top(false);
         win.hide().map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -243,6 +245,10 @@ async fn hide_overlay(app: tauri::AppHandle) -> Result<(), String> {
 async fn position_overlay(app: tauri::AppHandle, hwnd: Option<i64>) -> Result<(), String> {
     let (x, y) = resolve_overlay_placement_physical(&app, hwnd);
     if let Some(win) = app.get_webview_window("overlay") {
+        // Never re-show a hidden overlay (Stop / X); only re-anchor while visible.
+        if !win.is_visible().unwrap_or(false) {
+            return Ok(());
+        }
         let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
         let _ = win.set_always_on_top(true);
     }

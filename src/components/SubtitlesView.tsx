@@ -122,6 +122,9 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
   runningRef.current = running;
   const stoppingRef = useRef(false);
   const hwndRef = useRef<number | null>(null);
+  /** Overlay was shown by Iniciar — Detener must hide it. */
+  const startedViaStartRef = useRef(false);
+  const anchorGenRef = useRef(0);
 
   const selectedRow = apps.find((item) => rowKey(item) === selected) || null;
   hwndRef.current = selectedRow?.hwnd ?? null;
@@ -130,10 +133,19 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
     async (opts?: { ejectStt?: boolean; notifyOff?: boolean }) => {
       if (stoppingRef.current) return;
       stoppingRef.current = true;
+      // Stop re-anchor immediately so position_overlay cannot fight hide.
+      anchorGenRef.current += 1;
+      runningRef.current = false;
+      setRunning(false);
       setBusy(true);
+      const mustHideOverlay = startedViaStartRef.current;
+      startedViaStartRef.current = false;
       try {
         await stopLiveCaptions().catch(() => {});
-        await hideOverlayWindow().catch(() => {});
+        // Iniciar owns the overlay: Detener / overlay-closed / error must hide it.
+        if (mustHideOverlay) {
+          await hideOverlayWindow().catch(() => {});
+        }
         if (baseUrl) {
           await setCaptionsLock(baseUrl, false).catch(() => {});
           if (opts?.ejectStt) {
@@ -148,7 +160,6 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
         setError(err instanceof Error ? err.message : String(err));
         void notify(settings.notifications_enabled, t("toast.title"), t("toast.failed"));
       } finally {
-        setRunning(false);
         setBusy(false);
         stoppingRef.current = false;
       }
@@ -271,10 +282,12 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       await showOverlayWindow(selectedRow.hwnd ?? null);
       await setCaptionsLock(baseUrl, true);
       armed = true;
+      startedViaStartRef.current = true;
       setRunning(true);
       void notify(settings.notifications_enabled, t("toast.title"), t("toast.captionsOn"));
     } catch (err) {
       gate?.cancel();
+      startedViaStartRef.current = false;
       setError(err instanceof Error ? err.message : String(err));
       setRunning(false);
       await stopLiveCaptions().catch(() => {});
@@ -289,20 +302,27 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
   };
 
   const stop = async () => {
+    // Detener after Iniciar: always hide the captions overlay.
+    startedViaStartRef.current = true;
     await stopSession({ ejectStt: true });
   };
 
   // Re-anchor overlay while captions run (window move / multi-monitor).
   useEffect(() => {
     if (!running || hwndRef.current == null) return;
+    const gen = ++anchorGenRef.current;
     const tick = () => {
+      if (anchorGenRef.current !== gen || !runningRef.current) return;
       const hwnd = hwndRef.current;
       if (hwnd == null) return;
       void positionOverlayWindow(hwnd);
     };
     tick();
     const id = window.setInterval(tick, 500);
-    return () => window.clearInterval(id);
+    return () => {
+      anchorGenRef.current += 1;
+      window.clearInterval(id);
+    };
   }, [running, selectedRow?.hwnd]);
 
   const sessionText = [...history, live.trim()].filter(Boolean).join("\n");
