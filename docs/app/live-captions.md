@@ -6,7 +6,7 @@ Los subtítulos usan el STT elegido en Modelos (faster-whisper local, CrispASR S
 
 | SO | Mecanismo | Requisitos | Estado |
 | --- | --- | --- | --- |
-| **Windows** | WASAPI process loopback (`VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK` + árbol de procesos) → 16 kHz mono s16le | App con audio real | Código listo; sesión real Edge/Discord aún por confirmar en cada máquina |
+| **Windows** | WASAPI process loopback (`VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK` + árbol de procesos) → 16 kHz mono s16le | App con audio real | Código listo; **smoke audio real OK** (Edge/Discord, mantenedor 2026-12) |
 | **Linux** | `pactl list sink-inputs` + `parec --monitor-stream=<index>` 16 kHz mono | `pulseaudio-utils` / PipeWire | Código listo; sesión PipeWire/Pulse real pendiente |
 | **macOS** | `ffmpeg -f avfoundation` sobre dispositivo de **loopback virtual compartido** (p. ej. BlackHole) | BlackHole (o similar) + `ffmpeg` | Código listo; **no** captura por aplicación; el selector ofrece «System loopback» (pid 0) y ventanas solo como contexto UX |
 
@@ -34,10 +34,18 @@ evento Tauri "caption"  →  overlay + pestaña Subtitles
 
 ### Arranque (anti-carrera)
 
-1. UI prepara STT / overlay.
-2. Llama `start_live_captions` (hilo nativo).
-3. **No** marca `running` ni `captions/lock` hasta recibir `{"type":"status","text":"started"}` (emitido tras WASAPI/`parec`/`ffmpeg` + WebSocket `start`).
-4. Si llega `error` o timeout (~12 s), UI limpia, para captura y no deja la sesión “activa”.
+1. UI prepara STT.
+2. **Muestra el overlay de inmediato** (`show_overlay`) anclado abajo-centro sobre la ventana elegida (`hwnd` en Windows; fallback al monitor del cursor/primario).
+3. Llama `start_live_captions` (hilo nativo).
+4. **No** marca `running` ni `captions/lock` hasta recibir `{"type":"status","text":"started"}` (emitido tras WASAPI/`parec`/`ffmpeg` + WebSocket `start`).
+5. Si llega `error` o timeout (~12 s), UI limpia, **oculta overlay**, para captura y no deja la sesión “activa”.
+6. **Parar** (UI o bandeja): `stop_live_captions` + **`hide_overlay`** + unlock.
+7. Mientras corre, re-ancla el overlay ~cada 500 ms al `hwnd` seleccionado (multi-monitor).
+
+### Smoke audio real (Windows)
+
+- **Comprobado (2026-12):** captura WASAPI + texto en pestaña/overlay con apps reales (p. ej. Edge/Discord) en la máquina del mantenedor.
+- Linux PipeWire / macOS BlackHole: sigue pendiente de sesión interactiva.
 
 ### Partial vs final
 
@@ -60,6 +68,6 @@ Silencio: no emite partial/final. Parar: `stop_live_captions` + `captions/lock=f
 
 ## Pendiente
 
-- Sesión real Windows (Edge/Discord) y Linux PipeWire.
+- Linux PipeWire / Pulse sesión interactiva.
 - macOS con BlackHole instalado.
 - Parakeet/Moonshine en vivo cuando el runtime CrispASR STT esté completo.

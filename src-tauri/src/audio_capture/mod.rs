@@ -10,6 +10,9 @@ pub struct AudioApp {
     /// Sink-input index on Linux. Absent on Windows/macOS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_index: Option<u32>,
+    /// Top-level HWND for overlay anchoring (Windows). Absent on Linux/macOS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hwnd: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

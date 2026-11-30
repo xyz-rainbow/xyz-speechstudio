@@ -588,6 +588,7 @@ fn list_audio_apps_inner() -> Result<Vec<AudioApp>, String> {
                     name,
                     app_name: Some(stem),
                     stream_index: None,
+                    hwnd: if hwnd != 0 { Some(hwnd as i64) } else { None },
                     thumbnail,
                     icon,
                     has_audio,

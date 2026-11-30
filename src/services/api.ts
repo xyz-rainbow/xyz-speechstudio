@@ -84,9 +84,19 @@ export async function getBackendInfo(): Promise<BackendInfo> {
   return invoke<BackendInfo>("get_backend_info");
 }
 
-export async function showOverlayWindow(): Promise<void> {
+export async function showOverlayWindow(hwnd?: number | null): Promise<void> {
   if (!isTauri()) return;
-  await invoke("show_overlay");
+  await invoke("show_overlay", { hwnd: hwnd ?? null });
+}
+
+export async function hideOverlayWindow(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("hide_overlay");
+}
+
+export async function positionOverlayWindow(hwnd?: number | null): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("position_overlay", { hwnd: hwnd ?? null });
 }
 
 export interface AudioAppRow {
@@ -94,6 +104,8 @@ export interface AudioAppRow {
   name: string;
   app_name?: string;
   stream_index?: number;
+  /** Windows HWND for overlay anchoring. */
+  hwnd?: number;
   thumbnail?: string;
   icon?: string;
   has_audio?: boolean;

@@ -26,6 +26,7 @@ import {
   getBackendInfo,
   getVramStatus,
   hideMainWindow,
+  hideOverlayWindow,
   isTauri,
   notify,
   quitApp,
@@ -290,6 +291,7 @@ function MainStudio() {
         setActiveTab("subtitles");
       } else if (ev.payload === "stop_subtitles" && base) {
         await stopLiveCaptions().catch(() => {});
+        await hideOverlayWindow().catch(() => {});
         await setCaptionsLock(base, false).catch(() => {});
         refreshSystem();
         void notify(settings.notifications_enabled, t("toast.title"), t("toast.captionsOff"));

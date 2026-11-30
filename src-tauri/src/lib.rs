@@ -2,6 +2,7 @@ mod audio_capture;
 mod autostart;
 mod dialogs;
 mod notify;
+mod overlay_geometry;
 mod paths;
 mod selection;
 mod sidecar;
@@ -59,6 +60,133 @@ fn get_backend_info(state: State<BackendState>) -> BackendInfo {
     state.info()
 }
 
+const OVERLAY_W: f64 = 620.0;
+const OVERLAY_H: f64 = 128.0;
+const OVERLAY_MARGIN: f64 = 24.0;
+
+fn monitor_work_logical(mon: &tauri::Monitor) -> overlay_geometry::RectF {
+    let scale = mon.scale_factor();
+    overlay_geometry::RectF {
+        x: mon.position().x as f64 / scale,
+        y: mon.position().y as f64 / scale,
+        width: mon.size().width as f64 / scale,
+        height: mon.size().height as f64 / scale,
+    }
+}
+
+#[cfg(windows)]
+fn window_rect_physical(hwnd_raw: i64) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindow};
+
+    if hwnd_raw == 0 {
+        return None;
+    }
+    unsafe {
+        let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return None;
+        }
+        let mut rect = RECT::default();
+        GetWindowRect(hwnd, &mut rect).ok()?;
+        Some((rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top))
+    }
+}
+
+#[cfg(not(windows))]
+fn window_rect_physical(_hwnd_raw: i64) -> Option<(i32, i32, i32, i32)> {
+    None
+}
+
+fn resolve_overlay_placement(
+    app: &tauri::AppHandle,
+    hwnd: Option<i64>,
+) -> (f64, f64, overlay_geometry::RectF) {
+    let phys = hwnd.and_then(window_rect_physical);
+
+    let mon = if let Some((left, top, w, h)) = phys {
+        let cx = left as f64 + w as f64 / 2.0;
+        let cy = top as f64 + h as f64 / 2.0;
+        app.available_monitors()
+            .ok()
+            .into_iter()
+            .flatten()
+            .find(|m| {
+                let pos = m.position();
+                let size = m.size();
+                cx >= pos.x as f64
+                    && cx < (pos.x as f64 + size.width as f64)
+                    && cy >= pos.y as f64
+                    && cy < (pos.y as f64 + size.height as f64)
+            })
+            .or_else(|| app.primary_monitor().ok().flatten())
+    } else {
+        app.cursor_position()
+            .ok()
+            .and_then(|pos| {
+                app.available_monitors().ok().into_iter().flatten().find(|m| {
+                    let mp = m.position();
+                    let size = m.size();
+                    pos.x >= mp.x as f64
+                        && pos.x < (mp.x as f64 + size.width as f64)
+                        && pos.y >= mp.y as f64
+                        && pos.y < (mp.y as f64 + size.height as f64)
+                })
+            })
+            .or_else(|| app.primary_monitor().ok().flatten())
+    };
+
+    let work = mon
+        .as_ref()
+        .map(monitor_work_logical)
+        .unwrap_or(overlay_geometry::RectF {
+            x: 0.0,
+            y: 0.0,
+            width: 1280.0,
+            height: 800.0,
+        });
+    let scale = mon.as_ref().map(|m| m.scale_factor()).unwrap_or(1.0);
+    let anchor = phys.map(|(left, top, w, h)| overlay_geometry::RectF {
+        x: left as f64 / scale,
+        y: top as f64 / scale,
+        width: w as f64 / scale,
+        height: h as f64 / scale,
+    });
+    let (x, y) =
+        overlay_geometry::position_overlay_bottom_center(work, anchor, OVERLAY_W, OVERLAY_H, OVERLAY_MARGIN);
+    (x, y, work)
+}
+
+async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Result<tauri::WebviewWindow, String> {
+    let (x, y, _) = resolve_overlay_placement(app, hwnd);
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
+        win.show().map_err(|e| e.to_string())?;
+        let _ = win.set_always_on_top(true);
+        return Ok(win);
+    }
+
+    let builder = tauri::WebviewWindowBuilder::new(
+        app,
+        "overlay",
+        tauri::WebviewUrl::App("index.html#/overlay".into()),
+    )
+    .title("")
+    .inner_size(OVERLAY_W, OVERLAY_H)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(true)
+    .shadow(false)
+    .position(x, y);
+
+    let win = builder.build().map_err(|e| e.to_string())?;
+    let _ = win.show();
+    let _ = win.set_always_on_top(true);
+    Ok(win)
+}
+
 #[tauri::command]
 async fn toggle_overlay(app: tauri::AppHandle) -> Result<bool, String> {
     if let Some(win) = app.get_webview_window("overlay") {
@@ -67,55 +195,37 @@ async fn toggle_overlay(app: tauri::AppHandle) -> Result<bool, String> {
             win.hide().map_err(|e| e.to_string())?;
             Ok(false)
         } else {
-            win.show().map_err(|e| e.to_string())?;
-            let _ = win.set_always_on_top(true);
+            let _ = ensure_overlay_window(&app, None).await?;
             Ok(true)
         }
     } else {
-        let width = 620.0;
-        let height = 128.0;
-        let mut builder = tauri::WebviewWindowBuilder::new(
-            &app,
-            "overlay",
-            tauri::WebviewUrl::App("index.html#/overlay".into()),
-        )
-        .title("Live Captions")
-        .inner_size(width, height)
-        .decorations(false)
-        .transparent(true)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(true)
-        .shadow(false);
-
-        if let Ok(Some(mon)) = app.primary_monitor() {
-            let scale = mon.scale_factor();
-            let mon_w = mon.size().width as f64 / scale;
-            let mon_h = mon.size().height as f64 / scale;
-            let mon_x = mon.position().x as f64 / scale;
-            let mon_y = mon.position().y as f64 / scale;
-            let x = mon_x + ((mon_w - width) / 2.0).max(0.0);
-            let y = mon_y + (mon_h - height - 80.0).max(0.0);
-            builder = builder.position(x, y);
-        } else {
-            builder = builder.center();
-        }
-
-        let win = builder.build().map_err(|e| e.to_string())?;
-        let _ = win.show();
-        let _ = win.set_always_on_top(true);
+        let _ = ensure_overlay_window(&app, None).await?;
         Ok(true)
     }
 }
 
 #[tauri::command]
-async fn show_overlay(app: tauri::AppHandle) -> Result<(), String> {
+async fn show_overlay(app: tauri::AppHandle, hwnd: Option<i64>) -> Result<(), String> {
+    let _ = ensure_overlay_window(&app, hwnd).await?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn hide_overlay(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("overlay") {
-        win.show().map_err(|e| e.to_string())?;
-        let _ = win.set_always_on_top(true);
-        return Ok(());
+        win.hide().map_err(|e| e.to_string())?;
     }
-    toggle_overlay(app).await.map(|_| ())
+    Ok(())
+}
+
+#[tauri::command]
+async fn position_overlay(app: tauri::AppHandle, hwnd: Option<i64>) -> Result<(), String> {
+    let (x, y, _) = resolve_overlay_placement(&app, hwnd);
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
+        let _ = win.set_always_on_top(true);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -222,7 +332,8 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
+                    // Prefer Released so Alt/menu accelerators finish before UIA reads.
+                    if event.state() == ShortcutState::Released {
                         let handle = app.clone();
                         std::thread::spawn(move || {
                             let payload = selection::read_selection();
@@ -268,6 +379,8 @@ pub fn run() {
             get_backend_info,
             toggle_overlay,
             show_overlay,
+            hide_overlay,
+            position_overlay,
             set_overlay_pinned,
             audio_capture::list_audio_apps,
             audio_capture::start_live_captions,

@@ -13,6 +13,8 @@ import {
   loadSttWorker,
   notify,
   setCaptionsLock,
+  hideOverlayWindow,
+  positionOverlayWindow,
   showOverlayWindow,
   startLiveCaptions,
   stopLiveCaptions,
@@ -194,7 +196,8 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
           ? `?model_id=${encodeURIComponent(chosenModelId)}`
           : "";
       const wsUrl = baseUrl.replace(/^http/i, "ws") + `/api/captions/stream${query}`;
-      await showOverlayWindow();
+      // Show + anchor overlay immediately (before capture is fully ready).
+      await showOverlayWindow(selectedRow.hwnd ?? null);
 
       // Do not mark the session active until capture reports started (or times out).
       // Lock only after start succeeds so a failed launch never looks "on".
@@ -209,6 +212,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       setError(err instanceof Error ? err.message : String(err));
       setRunning(false);
       await stopLiveCaptions().catch(() => {});
+      await hideOverlayWindow().catch(() => {});
       if (armed || baseUrl) {
         await setCaptionsLock(baseUrl, false).catch(() => {});
       }
@@ -222,6 +226,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
     setBusy(true);
     try {
       await stopLiveCaptions();
+      await hideOverlayWindow().catch(() => {});
       if (baseUrl) await setCaptionsLock(baseUrl, false);
       onAfterGpuAction();
       void notify(settings.notifications_enabled, t("toast.title"), t("toast.captionsOff"));
@@ -233,6 +238,17 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       setBusy(false);
     }
   };
+
+  // Re-anchor overlay while captions run (window move / multi-monitor).
+  useEffect(() => {
+    if (!running || !selectedRow?.hwnd) return;
+    const tick = () => {
+      void positionOverlayWindow(selectedRow.hwnd ?? null);
+    };
+    tick();
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [running, selectedRow?.hwnd]);
 
   return (
     <>
