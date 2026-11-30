@@ -141,8 +141,11 @@ Do not commit `data/`, voice profiles, API keys, or model weights; they are igno
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite UI only (`http://localhost:1420`) |
+| `npm run tauri dev` | Full desktop shell + Vite (preferred local loop) |
 | `npm run build` | TypeScript check (`tsc --noEmit`) + Vite production bundle |
 | `npm run tauri build --no-bundle` | Build `src-tauri/target/release/speech-studio.exe` |
+
+Debug `src-tauri/target/debug/speech-studio.exe` loads `http://localhost:1420` (`tauri.conf.json` `devUrl`). Launching that exe **without** `npm run dev` / `npm run tauri dev` shows a localhost connection-refused page even if the Python orchestrator is healthy.
 | `.\installer\windows\build.ps1` | Package Inno Setup `installer/Output/SpeechStudio_<ver>_Setup.exe` |
 | `python scripts/sync_version.py --check` | Verify synced version across Tauri, npm, Cargo, locales, and Inno Setup |
 | `python -m compileall backend` | Syntax-check orchestrator and workers |
