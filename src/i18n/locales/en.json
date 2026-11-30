@@ -265,6 +265,8 @@
     "refreshApps": "Refresh",
     "waiting": "Waiting for speech",
     "history": "Session",
+    "copySession": "Copy session",
+    "copied": "Copied",
     "working": "Starting",
     "unsupportedPlatform": "Live captions are not available on this system yet.",
     "pickerTitle": "Select Window or Audio Source",

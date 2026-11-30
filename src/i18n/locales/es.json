@@ -265,6 +265,8 @@
     "refreshApps": "Actualizar",
     "waiting": "Esperando voz",
     "history": "Sesión",
+    "copySession": "Copiar sesión",
+    "copied": "Copiado",
     "working": "Arrancando",
     "unsupportedPlatform": "Los subtítulos en vivo todavía no están disponibles en este sistema.",
     "pickerTitle": "Elegir ventana o fuente de audio",

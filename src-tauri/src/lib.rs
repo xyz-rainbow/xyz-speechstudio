@@ -212,6 +212,8 @@ async fn toggle_overlay(app: tauri::AppHandle) -> Result<bool, String> {
         let visible = win.is_visible().map_err(|e| e.to_string())?;
         if visible {
             win.hide().map_err(|e| e.to_string())?;
+            // User dismissed the overlay → UI stops captions + ejects STT.
+            let _ = app.emit("overlay-closed", ());
             Ok(false)
         } else {
             let _ = ensure_overlay_window(&app, None).await?;

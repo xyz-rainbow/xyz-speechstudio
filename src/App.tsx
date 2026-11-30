@@ -285,6 +285,7 @@ function MainStudio() {
         await stopLiveCaptions().catch(() => {});
         await hideOverlayWindow().catch(() => {});
         await setCaptionsLock(base, false).catch(() => {});
+        await ejectWorkerGroup(base, "stt").catch(() => {});
         refreshSystem();
         void notify(settings.notifications_enabled, t("toast.title"), t("toast.captionsOff"));
       } else if (ev.payload === "eject" && base) {

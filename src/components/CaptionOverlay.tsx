@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Eye, Pin, PinOff, Type, X } from "lucide-react";
 import { clsx } from "clsx";
@@ -68,9 +68,10 @@ export const CaptionOverlay: React.FC = () => {
   };
 
   const hideWindow = async () => {
-    if (isTauri()) {
-      await getCurrentWindow().hide();
-    }
+    if (!isTauri()) return;
+    // Notify main UI so Live Captions stop and STT is ejected.
+    await emit("overlay-closed").catch(() => {});
+    await getCurrentWindow().hide();
   };
 
   return (
@@ -85,14 +86,13 @@ export const CaptionOverlay: React.FC = () => {
         }}
       >
         <p
-          data-tauri-drag-region
           className={clsx(
-            "w-full text-center font-medium leading-snug line-clamp-3 pointer-events-none",
+            "w-full text-center font-medium leading-snug line-clamp-3 select-text cursor-text",
             kind === "error" && "text-rose-300",
             kind === "partial" && "text-slate-300/90 italic",
             (kind === "final" || kind === "idle") && "text-slate-100",
           )}
-          style={{ fontSize: `${fontSize}px` }}
+          style={{ fontSize: `${fontSize}px`, userSelect: "text" }}
         >
           {line || "—"}
         </p>

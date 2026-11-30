@@ -39,8 +39,9 @@ evento Tauri "caption"  →  overlay + pestaña Subtitles
 3. Llama `start_live_captions` (hilo nativo).
 4. **No** marca `running` ni `captions/lock` hasta recibir `{"type":"status","text":"started"}` (emitido tras WASAPI/`parec`/`ffmpeg` + WebSocket `start`).
 5. Si llega `error` o timeout (~12 s), UI limpia, **oculta overlay**, para captura y no deja la sesión “activa”.
-6. **Parar** (UI o bandeja): `stop_live_captions` + **`hide_overlay`** + unlock.
+6. **Parar** (UI, bandeja, o cerrar overlay): `stop_live_captions` + **`hide_overlay`** + unlock + **eject STT**.
 7. Mientras corre, re-ancla el overlay ~cada 500 ms al `hwnd` seleccionado (multi-monitor).
+8. La sesión en la pestaña Subtítulos es seleccionable/copiable (`Copiar sesión`).
 
 ### Smoke audio real (Windows)
 
