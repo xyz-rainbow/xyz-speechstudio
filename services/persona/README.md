@@ -39,3 +39,9 @@ uvicorn app:app --host 127.0.0.1 --port 8080
    ```bash
    kubectl apply -k services/persona/k8s
    ```
+5. Consentimiento: `POST /v1/personas` **rechaza** uploads sin `consent.speaker_consent_confirmed=true`. No publicar clips de terceros sin autorización escrita.
+6. Smoke post-deploy: `GET /v1/health` → publish de prueba con token → `GET /v1/personas` → descarga audio + cabecera `X-Persona-SHA256` desde un segundo cliente Speech Studio.
+
+### xyz-Ioquendo
+
+El pack vertical (`packs/xyz-ioquendo/`) no se publica automáticamente en Persona. El catálogo completo (~453 voces) permanece bloqueado hasta revisión de licencia; ver `docs/packs/xyz-ioquendo.md`.
