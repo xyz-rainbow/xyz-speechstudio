@@ -20,7 +20,7 @@ Persona sin Python/Node/Rust/modelos: instalar → abrir sin Vite → descargar 
 | CUDA opcional verificada | OK en Inno | Tarea post-install + `fetch-crispasr.ps1` |
 | Datos vs caché vs recursos RO | OK unit + portable | `paths.py` / `paths.rs`; portable crea `data/` junto al exe |
 | Unicode / espacios / corchetes | OK unit | `tests/test_paths.py` + Rust `paths::` |
-| Migración legado `app/data` | Informe only | `migrate_legacy_app_data`; sin move automático |
+| Migración legado `app/data` | Informe en arranque | `legacy_data_migration_report()` via lifespan; sin move automático |
 | Anti-huérfanos | OK smoke post-quit | Job Object + `crispasr` atexit eject; tras cerrar install portable: `check_orphan_speech_processes.ps1` = 0 |
 | Smoke sin Vite | OK en build previo `0.2.3`; pendiente revalidar binario actual | Build actual `speech-studio.exe` (`66890420…7a2a`); en build previo `50da2b1b…17de1` portable → `/health` 200, `openapi` `0.2.3`, `32` modelos, pack + TTS/Save WAV + reinicio sin Vite |
 | Setup `0.2.3` local (artefacto) | Recompilado (`8e1ec34d…d0f7`); clean/upgrades validados en `fa4e3482…9a88` | Actual `SpeechStudio_0.2.3_Setup.exe` `91,012,572` bytes, SHA-256 `8e1ec34d5bf2d9f627e3ea9de8f3fdfe356cb92079f01734e470aff5ea04d0f7`; clean `/PORTABLE=1` y upgrades `0.2.1`/`0.2.2 -> 0.2.3` validados en `fa4e3482…9a88` |

@@ -670,6 +670,14 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
     try:
+        from .config import legacy_data_migration_report
+
+        report = legacy_data_migration_report()
+        if report.get("action") and report["action"] != "none":
+            print(json.dumps({"legacy_data_migration": report}), flush=True)
+    except Exception:
+        pass
+    try:
         RUNTIME_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
         RUNTIME_JSON_PATH.write_text(
             json.dumps(

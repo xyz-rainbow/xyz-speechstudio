@@ -7,8 +7,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from .external_providers import ExternalEndpointConfig
-from .persistence import write_json_atomic
-from .paths import ensure_user_dirs, resolve_cache_dir, resolve_data_dir
+from .persistence import json_transaction, write_json_atomic
+from .paths import ensure_user_dirs, migrate_legacy_app_data, resolve_cache_dir, resolve_data_dir
 
 APP_ROOT = Path(__file__).absolute().parents[2]
 DATA_DIR = resolve_data_dir(APP_ROOT)
@@ -105,10 +105,16 @@ def load_settings() -> AppSettings:
     return save_settings(settings)
 
 
+@json_transaction(lock_path=lambda: SETTINGS_PATH)
 def save_settings(settings: AppSettings) -> AppSettings:
     ensure_data_dirs()
     write_json_atomic(SETTINGS_PATH, settings.model_dump())
     return settings
+
+
+def legacy_data_migration_report() -> dict[str, str]:
+    """Surface portable vs profile-data leftovers for UI/diagnostics."""
+    return migrate_legacy_app_data(APP_ROOT, DATA_DIR)
 
 
 def resolved_models_dir(settings: AppSettings) -> Path:

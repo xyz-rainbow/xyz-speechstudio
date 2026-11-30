@@ -30,7 +30,7 @@ class GenerationRecord(BaseModel):
     created_at: float
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: HISTORY_JSON)
 def _read_all() -> list[GenerationRecord]:
     ensure_data_dirs()
     if not HISTORY_JSON.exists():
@@ -58,7 +58,7 @@ def get_record(rec_id: str) -> Optional[GenerationRecord]:
     return None
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: HISTORY_JSON)
 def add_record(
     *,
     profile_id: str,
@@ -92,7 +92,7 @@ def add_record(
     return rec
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: HISTORY_JSON)
 def set_saved_path(rec_id: str, dest_path: str) -> Optional[GenerationRecord]:
     records = _read_all()
     for idx, r in enumerate(records):
@@ -110,7 +110,7 @@ def set_saved_path(rec_id: str, dest_path: str) -> Optional[GenerationRecord]:
     return None
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: HISTORY_JSON)
 def delete_record(rec_id: str) -> bool:
     records = _read_all()
     target = next((r for r in records if r.id == rec_id), None)
