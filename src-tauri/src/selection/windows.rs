@@ -12,8 +12,9 @@ use windows::Win32::UI::Accessibility::{
     SetWinEventHook, UIA_TextPatternId, HWINEVENTHOOK,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetClassNameW, GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId, IsWindow,
-    TranslateMessage, EVENT_OBJECT_FOCUS, GUITHREADINFO, MSG, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    DispatchMessageW, GetClassNameW, GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId, IsIconic,
+    IsWindow, SetForegroundWindow, ShowWindow, TranslateMessage, EVENT_OBJECT_FOCUS, GUITHREADINFO, MSG,
+    SW_RESTORE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -26,6 +27,11 @@ static LAST_TEXT_HWND: AtomicIsize = AtomicIsize::new(0);
 /// Reads the currently selected text. Never touches the clipboard.
 pub fn read_selected_text() -> Option<String> {
     ensure_focus_hook();
+    // Global shortcuts with Alt often open the target app's menu and steal focus
+    // before UIA runs. Give the menu a moment to settle, then prefer the last
+    // non-menu text window.
+    std::thread::sleep(Duration::from_millis(120));
+    restore_last_text_focus();
     unsafe {
         let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let inited = init.is_ok();
@@ -34,6 +40,23 @@ pub fn read_selected_text() -> Option<String> {
             CoUninitialize();
         }
         text
+    }
+}
+
+fn restore_last_text_focus() {
+    let cached = LAST_TEXT_HWND.load(Ordering::Relaxed);
+    if cached == 0 {
+        return;
+    }
+    unsafe {
+        let hwnd = HWND(cached as *mut c_void);
+        if !IsWindow(Some(hwnd)).as_bool() || is_menu_class(hwnd) || is_own_process(hwnd) {
+            return;
+        }
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(hwnd);
     }
 }
 
@@ -98,12 +121,15 @@ fn query_selection() -> Option<String> {
 
     // A fresh COM thread often misses the first focus query. Alt may also
     // still be closing the menu, so try more than once before giving up.
-    for attempt in 0..3 {
+    for attempt in 0..6 {
+        if attempt > 0 {
+            restore_last_text_focus();
+        }
         if let Some(text) = read_once(&automation, walker.as_ref()) {
             return Some(text);
         }
-        if attempt + 1 < 3 {
-            std::thread::sleep(Duration::from_millis(40));
+        if attempt + 1 < 6 {
+            std::thread::sleep(Duration::from_millis(50 + attempt as u64 * 30));
         }
     }
     None
