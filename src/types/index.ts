@@ -121,6 +121,10 @@ export interface VoiceProfile {
   source?: string;
   /** CrispASR --instruct text for VoiceDesign synthesis. */
   design_instruct?: string;
+  /** Soft multi-engine assets (adapted WAVs, etc.). */
+  assets?: Array<{ engine?: string; kind?: string; path?: string }>;
+  /** Per-engine readiness map (SpeakerProfile direction). */
+  ready_for?: Record<string, boolean>;
   created_at: number;
   updated_at: number;
 }

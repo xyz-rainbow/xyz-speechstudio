@@ -183,6 +183,51 @@ def test_trim_aligns_transcript_on_word_boundaries_and_restores_original_text(tm
     assert restored.ref_original_text == original_text
 
 
+def test_create_identity_profile_without_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prof_dir = tmp_path / "profiles"
+    monkeypatch.setattr(profiles, "DEFAULT_PROFILES_DIR", prof_dir)
+    monkeypatch.setattr(profiles, "PROFILES_JSON", prof_dir / "profiles.json")
+    monkeypatch.setattr(profiles, "ensure_data_dirs", lambda: prof_dir.mkdir(parents=True, exist_ok=True))
+
+    created = profiles.create_profile(name="Identity Only", language="Spanish")
+    assert created.engine == ""
+    assert created.ready is False
+    assert created.assets == []
+    assert created.ready_for == {}
+
+
+def test_speaker_profile_soft_migration_indexes_adapted_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prof_dir = tmp_path / "profiles"
+    monkeypatch.setattr(profiles, "DEFAULT_PROFILES_DIR", prof_dir)
+    monkeypatch.setattr(profiles, "PROFILES_JSON", prof_dir / "profiles.json")
+    monkeypatch.setattr(profiles, "ensure_data_dirs", lambda: prof_dir.mkdir(parents=True, exist_ok=True))
+
+    src = tmp_path / "clip.wav"
+    _write_stereo_wav(src, sr=48000, seconds=3.0)
+    created = profiles.create_profile(
+        name="Migrate Soft",
+        language="Spanish",
+        engine="qwen",
+        ref_audio_path=str(src),
+        ref_text="hola",
+    )
+    adapted = prof_dir / created.id / "adapted"
+    adapted.mkdir(parents=True, exist_ok=True)
+    # Pretend an adapted xtts wav already exists on disk.
+    xtts_wav = adapted / "adapted_xtts.wav"
+    xtts_wav.write_bytes(Path(created.ref_audio_path).read_bytes())
+
+    reloaded = profiles.get_profile(created.id)
+    assert reloaded is not None
+    assert any(a.get("engine") == "xtts" for a in (reloaded.assets or []))
+    assert reloaded.ready_for.get("xtts") is True
+    assert reloaded.ready_for.get("qwen") is True
+
+
 def test_voice_design_profile_persists_instruct(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

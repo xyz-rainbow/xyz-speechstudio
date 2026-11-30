@@ -6,7 +6,7 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Optional
 
 from pydantic import BaseModel
 
@@ -40,17 +40,8 @@ class VoiceProfile(BaseModel):
     id: str
     name: str
     language: str = "Spanish"
-    engine: Literal[
-        "qwen",
-        "xtts",
-        "f5",
-        "fish",
-        "chatterbox",
-        "chatterbox-turbo",
-        "cosyvoice3-tts",
-        "orpheus",
-        "indextts",
-    ] = "qwen"
+    # Preferred TTS engine hint; empty string = identity-only until first synth/adapt.
+    engine: str = "qwen"
     ref_audio_path: str = ""
     ref_24k_path: str = ""
     ref_original_path: str = ""
@@ -64,6 +55,9 @@ class VoiceProfile(BaseModel):
     # "voice_design" = created via Personalizada (Qwen VoiceDesign --instruct); empty = clone/upload.
     source: str = ""
     design_instruct: str = ""
+    # Soft SpeakerProfile multi-engine fields (Fase 6 datos). Populated lazily.
+    assets: list[dict] = []
+    ready_for: dict[str, bool] = {}
     created_at: float
     updated_at: float
 
@@ -134,7 +128,7 @@ def _is_derived_profile_audio(candidate: Path, pdir: Path) -> bool:
     )
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: PROFILES_JSON)
 def _read_all() -> list[VoiceProfile]:
     ensure_data_dirs()
     if not PROFILES_JSON.exists():
@@ -160,12 +154,49 @@ def _read_all() -> list[VoiceProfile]:
                 updates["ref_original_path"] = p.ref_audio_path
         if not p.ref_original_text and p.ref_text and not p.ref_trimmed:
             updates["ref_original_text"] = p.ref_text
+        # Soft SpeakerProfile migration: index adapted/*.wav into assets + ready_for.
+        speaker_updates = _migrate_speaker_profile_fields(p)
+        if speaker_updates:
+            updates.update(speaker_updates)
         if updates:
             items[idx] = p.model_copy(update=updates)
             changed = True
     if changed:
         _write_all(items)
     return items
+
+
+def _migrate_speaker_profile_fields(p: VoiceProfile) -> dict:
+    """Backfill assets[] / ready_for from on-disk adapted WAVs without changing audio."""
+    updates: dict = {}
+    assets = [dict(a) for a in (p.assets or [])]
+    adapted_dir = DEFAULT_PROFILES_DIR / p.id / "adapted"
+    if adapted_dir.is_dir():
+        for wav in sorted(adapted_dir.glob("adapted_*.wav")):
+            eng = wav.stem.removeprefix("adapted_")
+            if not eng:
+                continue
+            if not any((a.get("engine") == eng and a.get("kind") == "adapted_wav") for a in assets):
+                assets.append(
+                    {
+                        "engine": eng,
+                        "kind": "adapted_wav",
+                        "path": str(wav),
+                    }
+                )
+    if assets != list(p.assets or []):
+        updates["assets"] = assets
+
+    ready_for = dict(p.ready_for or {})
+    if p.ref_audio_path and Path(p.ref_audio_path).is_file():
+        ready_for.setdefault(str(p.engine), bool(p.ready))
+    for a in assets:
+        eng = str(a.get("engine") or "").strip()
+        if eng:
+            ready_for.setdefault(eng, True)
+    if ready_for != dict(p.ready_for or {}):
+        updates["ready_for"] = ready_for
+    return updates
 
 
 def _write_all(profiles: list[VoiceProfile]) -> None:
@@ -186,14 +217,14 @@ def get_profile(identifier: str) -> Optional[VoiceProfile]:
     return None
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: PROFILES_JSON)
 def create_profile(
     *,
     name: str,
     language: str,
-    engine: str,
-    ref_audio_path: str,
-    ref_text: str,
+    engine: str = "",
+    ref_audio_path: str = "",
+    ref_text: str = "",
     source: str = "",
     design_instruct: str = "",
 ) -> VoiceProfile:
@@ -230,7 +261,7 @@ def create_profile(
         id=pid,
         name=name.strip(),
         language=language.strip() or "Spanish",
-        engine=engine,  # type: ignore[arg-type]
+        engine=(engine or "").strip(),
         ref_audio_path=stored_audio,
         ref_24k_path=ref_24k,
         ref_original_path=stored_audio,
@@ -240,9 +271,11 @@ def create_profile(
         ref_original_text=ref_text.strip(),
         spk_path=str(pdir / "voice.spk"),
         rvq_path=str(pdir / "voice.rvq"),
-        ready=_is_inline_clone_ready(engine, stored_audio),
+        ready=_is_inline_clone_ready((engine or "").strip(), stored_audio),
         source=(source or "").strip(),
         design_instruct=(design_instruct or "").strip(),
+        assets=[],
+        ready_for={},
         created_at=now,
         updated_at=now,
     )
@@ -251,7 +284,7 @@ def create_profile(
     return prof
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: PROFILES_JSON)
 def update_profile(
     pid: str,
     *,
@@ -375,7 +408,7 @@ def update_profile(
     return None
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: PROFILES_JSON)
 def trim_profile_audio(pid: str, max_seconds: float = 12.0) -> Optional[VoiceProfile]:
     """Create a trimmed 24 kHz mono reference copy for profile pid without altering original audio."""
     profiles = _read_all()
@@ -411,7 +444,7 @@ def trim_profile_audio(pid: str, max_seconds: float = 12.0) -> Optional[VoicePro
     return None
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: PROFILES_JSON)
 def apply_profile_fragment(
     pid: str,
     start_s: float,
@@ -466,7 +499,7 @@ def resolve_ref_audio_for_engine(prof: VoiceProfile, target_engine: str) -> Path
     return _resolve_ref_audio_for_engine(prof, target_engine, profiles_dir=DEFAULT_PROFILES_DIR)
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: PROFILES_JSON)
 def switch_profile_engine(
     pid: str,
     engine: str,
@@ -497,7 +530,7 @@ def switch_profile_engine(
     return updated
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: PROFILES_JSON)
 def restore_original_audio(pid: str) -> Optional[VoiceProfile]:
     """Restore a trimmed profile back to its untouched `ref_original_path` and `ref_original_text`."""
     profiles = _read_all()
@@ -508,7 +541,7 @@ def restore_original_audio(pid: str) -> Optional[VoiceProfile]:
     return update_profile(pid, ref_audio_path=target.ref_original_path, ref_text=restored_text)
 
 
-@json_transaction
+@json_transaction(lock_path=lambda: PROFILES_JSON)
 def delete_profile(pid: str) -> bool:
     profiles = _read_all()
     kept = [p for p in profiles if p.id != pid]

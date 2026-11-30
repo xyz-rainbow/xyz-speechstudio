@@ -349,17 +349,18 @@ No mandar el plan entero a un solo subagente.
 
 **Baseline (Fase 0b):**
 
-- [ ] Suites §4.1 verdes (o huecos explicitados con plan de cobertura).
-- [ ] Characterization §4.2 añadida o justificada si ya existía.
-- [ ] Informe de contratos congelados.
+- [x] Suites §4.1 verdes (o huecos explicitados con plan de cobertura).
+- [x] Characterization §4.2 añadida o justificada si ya existía.
+- [x] Informe de contratos congelados (narrativa Fase 6 / tests persona+profiles).
 
 **Bugs (Fases 1–4):**
 
-- [ ] STT Faster-Whisper no devuelve 500 opaco; selector STT usable.
-- [ ] Audio ~1 min / ~2.42 MB no bloquea creación de forma absurda; avisos claros.
-- [ ] Modal abierto ⇒ sin segundo “+ Nuevo Perfil” usable.
-- [ ] `Personalizada` en la fila de Cancelar / STT / Transcribir.
-- [ ] Test automático por cada bug + gate de regresión §4.4 verde.
+- [x] STT Faster-Whisper no devuelve 500 opaco; selector STT usable.
+- [x] Audio ~1 min / ~2.42 MB no bloquea creación de forma absurda; avisos claros.
+- [x] Modal abierto ⇒ sin segundo “+ Nuevo Perfil” usable.
+- [x] `Personalizada` en la fila de Cancelar / STT / Transcribir.
+- [x] Test automático por cada bug + gate de regresión §4.4 verde.
+- [x] Soft `assets[]` / `ready_for` + create-without-engine (migración Speakers).
 
 **Cards / identidad UI (Fase 5a):**
 
@@ -396,7 +397,8 @@ No mandar el plan entero a un solo subagente.
 - [x] Un perfil usable en todos los TTS con clonación (adaptación lazy on-demand + cache `adapted/`).
 - [x] Builtin voices marcados sin clonación (chip en Synthesize).
 - [x] Test multi-motor sin recrear perfil (`resolve_ref_audio_for_engine`).
-- [ ] Migración `SpeakerProfile` / `assets[]` / `ready_for` backward-compatible; Persona + packs (bloque datos completo).
+- [x] Soft migration: `assets[]` / `ready_for` backfill from `adapted/` on read (backward-compatible). Full rename/API SpeakerProfile still evolutive.
+- [x] Create-without-engine (identity profile) + Persona/packs tests green; full `SpeakerProfile` rename deferred.
 
 ---
 
