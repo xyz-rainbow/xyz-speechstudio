@@ -308,25 +308,34 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
   };
 
   const snapOverlayToSelection = useCallback(async (hwnd?: number | null) => {
-    if (hwnd == null) return;
+    if (hwnd == null || !Number.isFinite(hwnd) || hwnd === 0) return;
     // show_overlay recomputes bottom-center from HWND (ignores prior drag position).
     await showOverlayWindow(hwnd).catch(() => {});
   }, []);
 
   const onSelectWindow = useCallback(
-    (key: string) => {
+    (row: AudioAppRow) => {
+      const key = rowKey(row);
       setSelected(key);
-      const row = apps.find((item) => rowKey(item) === key) || null;
-      if (row?.hwnd == null) return;
-      // Always recompute bottom-center for the newly selected HWND.
-      // show() if Start owns the session; otherwise position only if already visible.
+      // Keep the clicked row (incl. hwnd) even if a later refresh reshuffles apps[].
+      setApps((prev) => {
+        const idx = prev.findIndex((item) => rowKey(item) === key);
+        if (idx < 0) return [row, ...prev];
+        const next = prev.slice();
+        next[idx] = { ...next[idx], ...row };
+        return next;
+      });
+      const hwnd = row.hwnd ?? null;
+      if (hwnd == null) return;
       if (runningRef.current || startedViaStartRef.current) {
-        void snapOverlayToSelection(row.hwnd);
+        // Active captions session: force show + bottom-center on the new HWND.
+        void snapOverlayToSelection(hwnd);
       } else {
-        void positionOverlayWindow(row.hwnd);
+        // Overlay preview only: move if already visible (SetWindowPos in Rust).
+        void positionOverlayWindow(hwnd);
       }
     },
-    [apps, snapOverlayToSelection]
+    [snapOverlayToSelection]
   );
 
   // Re-anchor overlay while captions run (window move / multi-monitor / window change).

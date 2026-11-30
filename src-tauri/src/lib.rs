@@ -176,10 +176,35 @@ fn windows_overlay_physical(hwnd_raw: i64) -> Option<(i32, i32)> {
     }
 }
 
+/// Move the overlay with Win32 SetWindowPos. Tauri set_position alone often leaves
+/// transparent always-on-top windows stuck on the previous monitor/drag position.
+fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        };
+        if let Ok(overlay_hwnd) = win.hwnd() {
+            unsafe {
+                let _ = SetWindowPos(
+                    overlay_hwnd,
+                    Some(HWND_TOPMOST),
+                    x,
+                    y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+        }
+    }
+    let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
+}
+
 async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Result<tauri::WebviewWindow, String> {
     let (x, y) = resolve_overlay_placement_physical(app, hwnd);
     if let Some(win) = app.get_webview_window("overlay") {
-        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
+        apply_overlay_screen_pos(&win, x, y);
         win.show().map_err(|e| e.to_string())?;
         let _ = win.set_always_on_top(true);
         return Ok(win);
@@ -200,7 +225,7 @@ async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Res
     .shadow(false);
 
     let win = builder.build().map_err(|e| e.to_string())?;
-    let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
+    apply_overlay_screen_pos(&win, x, y);
     let _ = win.show();
     let _ = win.set_always_on_top(true);
     Ok(win)
@@ -251,7 +276,7 @@ async fn position_overlay(app: tauri::AppHandle, hwnd: Option<i64>) -> Result<()
         if !win.is_visible().unwrap_or(false) {
             return Ok(());
         }
-        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
+        apply_overlay_screen_pos(&win, x, y);
         let _ = win.set_always_on_top(true);
     }
     Ok(())

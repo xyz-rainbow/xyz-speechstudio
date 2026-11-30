@@ -22,7 +22,7 @@ interface WindowPickerModalProps {
   loading: boolean;
   rowKeyFn: (row: AudioAppRow) => string;
   onRefresh: () => void;
-  onSelect: (key: string) => void;
+  onSelect: (row: AudioAppRow) => void;
   onClose: () => void;
 }
 
@@ -193,7 +193,8 @@ export const WindowPickerModal: React.FC<WindowPickerModalProps> = ({
                     key={key}
                     type="button"
                     onClick={() => {
-                      onSelect(key);
+                      // Pass the row (with hwnd) directly — avoid stale apps[] lookup.
+                      onSelect(app);
                       onClose();
                     }}
                     className={clsx(
