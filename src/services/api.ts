@@ -165,9 +165,9 @@ export async function setCaptionsLock(baseUrl: string, active: boolean): Promise
   });
 }
 
-export async function toggleOverlayWindow(): Promise<boolean> {
+export async function toggleOverlayWindow(hwnd?: number | null): Promise<boolean> {
   if (!isTauri()) return false;
-  return invoke<boolean>("toggle_overlay");
+  return invoke<boolean>("toggle_overlay", { hwnd: hwnd ?? null });
 }
 
 export async function setOverlayPinned(pinned: boolean): Promise<void> {

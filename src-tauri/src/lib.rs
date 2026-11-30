@@ -207,20 +207,22 @@ async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Res
 }
 
 #[tauri::command]
-async fn toggle_overlay(app: tauri::AppHandle) -> Result<bool, String> {
+async fn toggle_overlay(app: tauri::AppHandle, hwnd: Option<i64>) -> Result<bool, String> {
     if let Some(win) = app.get_webview_window("overlay") {
         let visible = win.is_visible().map_err(|e| e.to_string())?;
         if visible {
+            let _ = win.set_always_on_top(false);
             win.hide().map_err(|e| e.to_string())?;
             // User dismissed the overlay → UI stops captions + ejects STT.
             let _ = app.emit("overlay-closed", ());
             Ok(false)
         } else {
-            let _ = ensure_overlay_window(&app, None).await?;
+            // Anchor to the currently selected captions window when provided.
+            let _ = ensure_overlay_window(&app, hwnd).await?;
             Ok(true)
         }
     } else {
-        let _ = ensure_overlay_window(&app, None).await?;
+        let _ = ensure_overlay_window(&app, hwnd).await?;
         Ok(true)
     }
 }

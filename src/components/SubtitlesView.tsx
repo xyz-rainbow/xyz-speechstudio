@@ -307,23 +307,45 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
     await stopSession({ ejectStt: true });
   };
 
-  // Re-anchor overlay while captions run (window move / multi-monitor).
+  const snapOverlayToSelection = useCallback(async (hwnd?: number | null) => {
+    if (hwnd == null) return;
+    // show_overlay recomputes bottom-center from HWND (ignores prior drag position).
+    await showOverlayWindow(hwnd).catch(() => {});
+  }, []);
+
+  const onSelectWindow = useCallback(
+    (key: string) => {
+      setSelected(key);
+      const row = apps.find((item) => rowKey(item) === key) || null;
+      if (row?.hwnd == null) return;
+      // Always recompute bottom-center for the newly selected HWND.
+      // show() if Start owns the session; otherwise position only if already visible.
+      if (runningRef.current || startedViaStartRef.current) {
+        void snapOverlayToSelection(row.hwnd);
+      } else {
+        void positionOverlayWindow(row.hwnd);
+      }
+    },
+    [apps, snapOverlayToSelection]
+  );
+
+  // Re-anchor overlay while captions run (window move / multi-monitor / window change).
   useEffect(() => {
-    if (!running || hwndRef.current == null) return;
+    if (!running || selectedRow?.hwnd == null) return;
+    const hwnd = selectedRow.hwnd;
     const gen = ++anchorGenRef.current;
+    // Force snap immediately when the selected HWND changes (do not keep old drag pos).
+    void snapOverlayToSelection(hwnd);
     const tick = () => {
       if (anchorGenRef.current !== gen || !runningRef.current) return;
-      const hwnd = hwndRef.current;
-      if (hwnd == null) return;
       void positionOverlayWindow(hwnd);
     };
-    tick();
     const id = window.setInterval(tick, 500);
     return () => {
       anchorGenRef.current += 1;
       window.clearInterval(id);
     };
-  }, [running, selectedRow?.hwnd]);
+  }, [running, selectedRow?.hwnd, snapOverlayToSelection]);
 
   const sessionText = [...history, live.trim()].filter(Boolean).join("\n");
 
@@ -354,7 +376,9 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
             disabled={running || busy}
           />
         </div>
-        <BorderBeamButton onClick={() => void toggleOverlayWindow()}>
+        <BorderBeamButton
+          onClick={() => void toggleOverlayWindow(selectedRow?.hwnd ?? null)}
+        >
           <Captions className="w-4 h-4" />
           {t("subtitles.overlay")}
         </BorderBeamButton>
@@ -524,7 +548,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
         loading={loadingApps}
         rowKeyFn={rowKey}
         onRefresh={() => void refreshApps()}
-        onSelect={setSelected}
+        onSelect={onSelectWindow}
         onClose={() => setPickerOpen(false)}
       />
     </>
