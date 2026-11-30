@@ -90,7 +90,7 @@ Graba la tecla física (`Alt+Shift+Digit7`, `Super+Slash`), sin traducirla al ca
 
 ### Catálogo de modelos
 
-La pestaña Models descarga desde el catálogo y Hugging Face, con cuantización, progreso y borrado. Qwen y faster-whisper se cargan hoy; Piper/F5 GGUF si hay CrispASR. XTTS tiene worker; Parakeet, Moonshine y Fish siguen con `runtime_supported: false` hasta runtime.
+La pestaña Models descarga desde el catálogo y Hugging Face, con cuantización, progreso y borrado. Qwen y faster-whisper se cargan hoy; Piper/F5 GGUF si hay CrispASR. XTTS y Fish Speech 1.5 tienen workers Python (`pytts`, `runtime_supported: true`); Parakeet/Moonshine siguen en `false` (ONNX) hasta entradas GGUF CrispASR.
 
 ### Overlay
 
@@ -98,13 +98,13 @@ La pestaña Subtitles elige la app, manda el audio al STT elegido y el overlay e
 
 ## Pendiente
 
-1. **Live Captions.** Confirmar con Edge o Discord que el PCM llega y el texto sale en el overlay. En Linux cada sink-input es una fila y el paro señala `parec` en cuanto publica su pid; una sesión PipeWire o Pulse no se ha oído. Parakeet, Moonshine y Fish Audio siguen con `runtime_supported: false`.
+1. **Live Captions.** Windows WASAPI con Edge/Discord ya verificado; overlay anclado a HWND multi-monitor. En Linux cada sink-input es una fila; sesión PipeWire/Pulse y macOS BlackHole siguen pendientes. Parakeet/Moonshine siguen con `runtime_supported: false` hasta GGUF.
 2. **XTTS v2.** `.venvs/xtts` (`coqui-tts==0.28.0` + PyTorch) ya está creado, `xtts_worker.py` está en el árbol y los pesos del checkpoint están en disco. No van en el repo (Coqui Public Model License). Una carga falló una vez porque faltaba `six`, hasta `pip install six`. `six==1.17.0` queda fijado en `requirements-xtts.txt`. Una síntesis real puede seguir en validación.
-3. **Parakeet, Moonshine y Fish Audio.** Hace falta cargarlos. Hoy el worker STT solo acepta faster-whisper y el catálogo los marca con `runtime_supported: false`. XTTS no se apaga: sigue en `true`.
+3. **Parakeet y Moonshine.** Catálogo ONNX bloqueado a propósito; habilitar vía CrispASR GGUF + tests. Fish Speech 1.5 ya está en worker Python (`runtime_supported: true`); falta smoke GPU E2E.
 4. **Idiomas.** Hay inglés y español. Faltan italiano, francés, alemán, ruso, chino simplificado, portugués, japonés, coreano, árabe con RTL e hindi.
 5. **Instalador.** `SpeechStudio_0.1.0_Setup.exe` (Inno Setup) existe. El 24 de noviembre de 2026 se ejecutó en silencio y quedó en `C:\Program Files (x86)\XYZ-Productions\Speech Studio`. `setup-env.ps1` salió con código 0 y creó `.venvs/core`, `qwen`, `stt` y `xtts`. `/DIR` en silencio ignoró la ruta pedida. El MSI y el NSIS de `tauri build` no instalan Python. Ver [docs/app/instalador.md](app/instalador.md).
 6. **macOS y Linux.** CI enlaza el shell de Linux y hace check en macOS. Falta el paquete (AppImage, `.deb`, bundle de macOS) porque los sidecars de Python no van dentro. El icono de bandeja y los toasts ya están escritos. Esas sesiones de escritorio no se han probado. Ver [docs/app/instalador.md](app/instalador.md).
 
 ## Por dónde seguir
 
-Lo siguiente es oír una captura WASAPI real y validar una síntesis real de XTTS (el worker, `.venvs/xtts` y los pesos ya están). Parakeet, Moonshine y Fish Audio siguen con `runtime_supported: false`.
+Lo siguiente es validar síntesis real XTTS/Fish en `pytts` (pin `transformers==4.46.3`) y habilitar Parakeet/Moonshine vía GGUF. Captura WASAPI Windows ya OK.

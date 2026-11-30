@@ -33,7 +33,15 @@ Módulo `voice_packs.py`, muestra vertical (`es-ES` Álvaro y `en-GB` Alfie) emp
 
 ## 4. Perfiles y diseño de voz
 
-El backend conserva el audio y transcripción originales (`ref_original_path`, `ref_original_text`), adapta por motor y recorta a 12 s alineando texto; Qwen VoiceDesign (`Personalizada` / `Custom` en Perfiles y Synthesize) cuenta con endpoints propios, preview y guardado. Queda por validar interactivamente en una sesión con GPU la secuencia completa VoiceDesign -> Qwen Base Q4 en VRAM de 6 GB.
+El backend conserva el audio y transcripción originales (`ref_original_path`, `ref_original_text`), adapta por motor y recorta a 12 s alineando texto; Qwen VoiceDesign (`Personalizada` / `Custom` en Perfiles y Synthesize) cuenta con endpoints propios, preview y guardado.
+
+### Checklist GPU ~6 GB (VoiceDesign → Base Q4)
+
+1. Instalar `qwen3-1.7b-voicedesign` + `qwen3-1.7b-base` `Q4_K_M` en máquina con ~6 GB VRAM (p. ej. RTX 2060).
+2. En Perfiles → Personalizada: prompt instruct → preview → guardar perfil `source=voice_design`.
+3. En Synthesize: modo VoiceDesign/Personalizada → Play con ese perfil (sin exigir clone ref).
+4. Cambiar a Base Q4 con voz pack o perfil clone y sintetizar; confirmar que VRAM pico se mantiene usable (~4.5–5.5 GB según cabecera histórica).
+5. Anotar tiempos cold/warm y marcar esta sección como verificada con fecha/GPU.
 
 ## 5. Subtítulos, atajo y audio continuo
 
@@ -41,7 +49,7 @@ La reproducción por tramos tiene token de generación, descarte de respuestas o
 
 ## 6. Persona
 
-Persona ofrece catálogo local operativo (`/api/persona/local-catalog` y `/api/persona/local-audio/{slug}`) y origen remoto configurable k3s, con `POST /api/persona/install-remote`, `GET /api/persona/install-progress`, cambio de motor no destructivo y restauración original ya montados en `persona_routes.py` y verificados con pruebas Python y Node sobre servidor HTTP simulado. Falta desplegar `services/persona/` en k3s con audios consentidos para cerrar la descarga entre dos equipos reales.
+Persona ofrece catálogo local operativo (`/api/persona/local-catalog` y `/api/persona/local-audio/{slug}`) y origen remoto configurable k3s, con `POST /api/persona/install-remote`, `GET /api/persona/install-progress`, cambio de motor no destructivo y restauración original ya montados en `persona_routes.py` y verificados con pruebas Python y Node sobre servidor HTTP simulado. Manifiestos listos en `services/persona/k8s/`; falta aplicar en cluster real con Secret + imagen de registry + audios con `speaker_consent_confirmed`.
 
 ## 7. Publicación y mantenimiento
 
