@@ -96,7 +96,7 @@
     "stopPreview": "Stop preview",
     "longAudioWarn": "Reference is {{sec}}s long. Best cloning quality/speed is 6-12s.",
     "needsAdjustStatus": "Adjust",
-    "needsAdjustHint": "Prefer ~6–12 s (currently {{sec}}s).",
+    "needsAdjustHint": "Prefer ~6–12 s.",
     "adjustBtn": "Adjust",
     "close": "Close",
     "fragmentStart": "Start",

@@ -96,7 +96,7 @@
     "stopPreview": "Detener audio",
     "longAudioWarn": "El audio dura {{sec}}s. Para clonar rápido y bien se recomiendan 6-12s.",
     "needsAdjustStatus": "Ajustar",
-    "needsAdjustHint": "Preferible usar ~6–12 s (ahora {{sec}}s).",
+    "needsAdjustHint": "Preferible ~6–12 s.",
     "adjustBtn": "Ajustar",
     "close": "Cerrar",
     "fragmentStart": "Inicio",

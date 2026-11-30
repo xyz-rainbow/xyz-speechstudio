@@ -1160,7 +1160,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                     <span className="inline-flex items-center gap-1 min-w-0">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-300" />
                       <span className="truncate">
-                        {t("profiles.needsAdjustHint").replace("{{sec}}", dur.toFixed(1))}
+                        {t("profiles.needsAdjustHint")}
                       </span>
                     </span>
                     <button
