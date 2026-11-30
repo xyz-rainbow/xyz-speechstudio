@@ -10,6 +10,24 @@ pub fn initialize() {
     windows::ensure_focus_hook();
 }
 
+/// On Windows, snapshot the foreground HWND when the accelerator is pressed.
+pub fn capture_foreground_for_hotkey() {
+    #[cfg(windows)]
+    windows::capture_foreground_for_hotkey();
+}
+
+/// Debounce duplicate Released events from modifier chords.
+pub fn try_begin_read() -> bool {
+    #[cfg(windows)]
+    {
+        return windows::try_begin_read();
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 /// `code` is `text`, `empty`, or `unavailable`.
 /// `unavailable` means the Linux primary-selection tools are missing.
 /// It does not mean the clipboard was read.

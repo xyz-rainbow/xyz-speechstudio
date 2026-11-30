@@ -64,103 +64,122 @@ const OVERLAY_W: f64 = 620.0;
 const OVERLAY_H: f64 = 128.0;
 const OVERLAY_MARGIN: f64 = 24.0;
 
-fn monitor_work_logical(mon: &tauri::Monitor) -> overlay_geometry::RectF {
-    let scale = mon.scale_factor();
-    overlay_geometry::RectF {
-        x: mon.position().x as f64 / scale,
-        y: mon.position().y as f64 / scale,
-        width: mon.size().width as f64 / scale,
-        height: mon.size().height as f64 / scale,
+/// Physical-pixel placement. Logical→physical via the wrong monitor DPI was parking
+/// the overlay on the primary display when the target window lived elsewhere.
+fn resolve_overlay_placement_physical(
+    app: &tauri::AppHandle,
+    hwnd: Option<i64>,
+) -> (i32, i32) {
+    #[cfg(windows)]
+    {
+        if let Some(hwnd_raw) = hwnd.filter(|h| *h != 0) {
+            if let Some(pos) = windows_overlay_physical(hwnd_raw) {
+                return pos;
+            }
+        }
     }
+
+    let mon = app
+        .cursor_position()
+        .ok()
+        .and_then(|pos| {
+            app.available_monitors().ok().into_iter().flatten().find(|m| {
+                let mp = m.position();
+                let size = m.size();
+                pos.x >= mp.x as f64
+                    && pos.x < (mp.x as f64 + size.width as f64)
+                    && pos.y >= mp.y as f64
+                    && pos.y < (mp.y as f64 + size.height as f64)
+            })
+        })
+        .or_else(|| app.primary_monitor().ok().flatten());
+
+    let scale = mon.as_ref().map(|m| m.scale_factor()).unwrap_or(1.0);
+    let work = mon
+        .as_ref()
+        .map(|m| {
+            let pos = m.position();
+            let size = m.size();
+            overlay_geometry::RectF {
+                x: pos.x as f64,
+                y: pos.y as f64,
+                width: size.width as f64,
+                height: size.height as f64,
+            }
+        })
+        .unwrap_or(overlay_geometry::RectF {
+            x: 0.0,
+            y: 0.0,
+            width: 1280.0 * scale,
+            height: 800.0 * scale,
+        });
+    let (x, y) = overlay_geometry::position_overlay_bottom_center(
+        work,
+        None,
+        OVERLAY_W * scale,
+        OVERLAY_H * scale,
+        OVERLAY_MARGIN * scale,
+    );
+    (x.round() as i32, y.round() as i32)
 }
 
 #[cfg(windows)]
-fn window_rect_physical(hwnd_raw: i64) -> Option<(i32, i32, i32, i32)> {
+fn windows_overlay_physical(hwnd_raw: i64) -> Option<(i32, i32)> {
     use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindow};
 
-    if hwnd_raw == 0 {
-        return None;
-    }
     unsafe {
         let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
         if !IsWindow(Some(hwnd)).as_bool() {
             return None;
         }
-        let mut rect = RECT::default();
-        GetWindowRect(hwnd, &mut rect).ok()?;
-        Some((rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top))
+        let mut win = RECT::default();
+        GetWindowRect(hwnd, &mut win).ok()?;
+        let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            return None;
+        }
+        let dpi = GetDpiForWindow(hwnd);
+        let scale = if dpi > 0 {
+            dpi as f64 / 96.0
+        } else {
+            1.0
+        };
+        let work = overlay_geometry::RectF {
+            x: mi.rcWork.left as f64,
+            y: mi.rcWork.top as f64,
+            width: (mi.rcWork.right - mi.rcWork.left) as f64,
+            height: (mi.rcWork.bottom - mi.rcWork.top) as f64,
+        };
+        let anchor = overlay_geometry::RectF {
+            x: win.left as f64,
+            y: win.top as f64,
+            width: (win.right - win.left) as f64,
+            height: (win.bottom - win.top) as f64,
+        };
+        let (x, y) = overlay_geometry::position_overlay_bottom_center(
+            work,
+            Some(anchor),
+            OVERLAY_W * scale,
+            OVERLAY_H * scale,
+            OVERLAY_MARGIN * scale,
+        );
+        Some((x.round() as i32, y.round() as i32))
     }
 }
 
-#[cfg(not(windows))]
-fn window_rect_physical(_hwnd_raw: i64) -> Option<(i32, i32, i32, i32)> {
-    None
-}
-
-fn resolve_overlay_placement(
-    app: &tauri::AppHandle,
-    hwnd: Option<i64>,
-) -> (f64, f64, overlay_geometry::RectF) {
-    let phys = hwnd.and_then(window_rect_physical);
-
-    let mon = if let Some((left, top, w, h)) = phys {
-        let cx = left as f64 + w as f64 / 2.0;
-        let cy = top as f64 + h as f64 / 2.0;
-        app.available_monitors()
-            .ok()
-            .into_iter()
-            .flatten()
-            .find(|m| {
-                let pos = m.position();
-                let size = m.size();
-                cx >= pos.x as f64
-                    && cx < (pos.x as f64 + size.width as f64)
-                    && cy >= pos.y as f64
-                    && cy < (pos.y as f64 + size.height as f64)
-            })
-            .or_else(|| app.primary_monitor().ok().flatten())
-    } else {
-        app.cursor_position()
-            .ok()
-            .and_then(|pos| {
-                app.available_monitors().ok().into_iter().flatten().find(|m| {
-                    let mp = m.position();
-                    let size = m.size();
-                    pos.x >= mp.x as f64
-                        && pos.x < (mp.x as f64 + size.width as f64)
-                        && pos.y >= mp.y as f64
-                        && pos.y < (mp.y as f64 + size.height as f64)
-                })
-            })
-            .or_else(|| app.primary_monitor().ok().flatten())
-    };
-
-    let work = mon
-        .as_ref()
-        .map(monitor_work_logical)
-        .unwrap_or(overlay_geometry::RectF {
-            x: 0.0,
-            y: 0.0,
-            width: 1280.0,
-            height: 800.0,
-        });
-    let scale = mon.as_ref().map(|m| m.scale_factor()).unwrap_or(1.0);
-    let anchor = phys.map(|(left, top, w, h)| overlay_geometry::RectF {
-        x: left as f64 / scale,
-        y: top as f64 / scale,
-        width: w as f64 / scale,
-        height: h as f64 / scale,
-    });
-    let (x, y) =
-        overlay_geometry::position_overlay_bottom_center(work, anchor, OVERLAY_W, OVERLAY_H, OVERLAY_MARGIN);
-    (x, y, work)
-}
-
 async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Result<tauri::WebviewWindow, String> {
-    let (x, y, _) = resolve_overlay_placement(app, hwnd);
+    let (x, y) = resolve_overlay_placement_physical(app, hwnd);
     if let Some(win) = app.get_webview_window("overlay") {
-        let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
+        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
         win.show().map_err(|e| e.to_string())?;
         let _ = win.set_always_on_top(true);
         return Ok(win);
@@ -178,10 +197,10 @@ async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Res
     .always_on_top(true)
     .skip_taskbar(true)
     .resizable(true)
-    .shadow(false)
-    .position(x, y);
+    .shadow(false);
 
     let win = builder.build().map_err(|e| e.to_string())?;
+    let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
     let _ = win.show();
     let _ = win.set_always_on_top(true);
     Ok(win)
@@ -220,9 +239,9 @@ async fn hide_overlay(app: tauri::AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 async fn position_overlay(app: tauri::AppHandle, hwnd: Option<i64>) -> Result<(), String> {
-    let (x, y, _) = resolve_overlay_placement(&app, hwnd);
+    let (x, y) = resolve_overlay_placement_physical(&app, hwnd);
     if let Some(win) = app.get_webview_window("overlay") {
-        let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
+        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
         let _ = win.set_always_on_top(true);
     }
     Ok(())
@@ -332,13 +351,22 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
-                    // Prefer Released so Alt/menu accelerators finish before UIA reads.
-                    if event.state() == ShortcutState::Released {
-                        let handle = app.clone();
-                        std::thread::spawn(move || {
-                            let payload = selection::read_selection();
-                            let _ = handle.emit("read-selection", payload);
-                        });
+                    match event.state() {
+                        // Capture target HWND before Alt opens the app menu.
+                        ShortcutState::Pressed => {
+                            selection::capture_foreground_for_hotkey();
+                        }
+                        // Read on Released; debounce chord key-ups that would spam toasts.
+                        ShortcutState::Released => {
+                            if !selection::try_begin_read() {
+                                return;
+                            }
+                            let handle = app.clone();
+                            std::thread::spawn(move || {
+                                let payload = selection::read_selection();
+                                let _ = handle.emit("read-selection", payload);
+                            });
+                        }
                     }
                 })
                 .build(),

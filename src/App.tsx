@@ -211,6 +211,7 @@ function MainStudio() {
   tRef.current = t;
 
   // Windows: UI Automation. Linux: primary selection only, never the clipboard.
+  const lastHotkeyToastAt = useRef(0);
   useEffect(() => {
     if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
@@ -225,31 +226,22 @@ function MainStudio() {
         text = payload.text ?? "";
         code = payload.code ?? (text.trim() ? "text" : "empty");
       }
+      const toastOnce = (message: string) => {
+        const now = Date.now();
+        if (now - lastHotkeyToastAt.current < 2000) return;
+        lastHotkeyToastAt.current = now;
+        void notify(notificationsRef.current, tRef.current("toast.title"), message);
+      };
       if (code === "unavailable") {
-        const translate = tRef.current;
-        void notify(
-          notificationsRef.current,
-          translate("toast.title"),
-          translate("hotkey.selectionTools")
-        );
+        toastOnce(tRef.current("hotkey.selectionTools"));
         return;
       }
       if (code === "unsupported") {
-        const translate = tRef.current;
-        void notify(
-          notificationsRef.current,
-          translate("toast.title"),
-          translate("settings.hotkeyUnsupported")
-        );
+        toastOnce(tRef.current("settings.hotkeyUnsupported"));
         return;
       }
       if (code === "empty" || !text.trim()) {
-        const translate = tRef.current;
-        void notify(
-          notificationsRef.current,
-          translate("toast.title"),
-          translate("hotkey.noSelection")
-        );
+        toastOnce(tRef.current("hotkey.noSelection"));
         return;
       }
       setActiveTab("synthesize");
