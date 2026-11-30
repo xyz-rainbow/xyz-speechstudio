@@ -75,7 +75,7 @@ Base configurable desde UI (`PersonaConfig.library_url`, por ejemplo `https://pe
 
 ## Conversiones de audio requeridas por motor TTS
 
-El sistema nunca modifica el archivo original del usuario (`ref_original_path`). Al cambiar de motor o usar un perfil, se generan copias derivadas (`ref_24k.wav`, `ref_trim_24k.wav`, `adapted/adapted_<engine>.wav`):
+El sistema nunca modifica el archivo original del usuario (`ref_original_path`). Al cambiar de motor (`switch-engine`) **o al sintetizar** con un TTS activo distinto del `engine` legacy del perfil, se generan copias derivadas bajo `profiles/<id>/adapted/adapted_<engine>.wav` (lazy on-demand + cache por mtime). También existen `ref_24k.wav` / `ref_trim_24k.wav` / fragmento aplicado como clip de trabajo; CrispASR **no** fuerza 24 kHz cuando el WAV ya está adaptado al SR del motor (p. ej. Fish 44.1 kHz, XTTS 22.05 kHz):
 
 | Motor | ¿Clona voz? | Formato / Frecuencia objetivo | Canales | Duración | Texto de referencia (`ref_text`) |
 | --- | --- | --- | --- | --- | --- |

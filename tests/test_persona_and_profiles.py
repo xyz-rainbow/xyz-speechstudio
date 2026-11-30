@@ -188,3 +188,74 @@ def test_persona_documentation_exists_and_covers_k3s_contract() -> None:
     assert "/v1/personas" in doc
     assert "k3s" in doc.lower()
     assert "ref_original_path" in doc
+
+
+def test_resolve_ref_audio_lazy_adapt_cross_engine_and_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Profile legacy engine=qwen can resolve adapted WAVs for xtts/fish without mutating original."""
+    import time
+    import wave as wave_mod
+
+    prof_dir = tmp_path / "profiles"
+    monkeypatch.setattr(profiles, "DEFAULT_PROFILES_DIR", prof_dir)
+    monkeypatch.setattr(profiles, "PROFILES_JSON", prof_dir / "profiles.json")
+    monkeypatch.setattr(profiles, "ensure_data_dirs", lambda: prof_dir.mkdir(parents=True, exist_ok=True))
+
+    src = tmp_path / "clip_48k.wav"
+    orig_hash = _write_stereo_wav(src, sr=48000, seconds=8.0)
+
+    created = profiles.create_profile(
+        name="Lazy Adapt",
+        language="Spanish",
+        engine="qwen",
+        ref_audio_path=str(src),
+        ref_text="Texto de clonación.",
+    )
+    assert created.engine == "qwen"
+    orig_path = Path(created.ref_original_path)
+    assert orig_path.is_file()
+
+    xtts_wav = profiles.resolve_ref_audio_for_engine(created, "xtts")
+    assert xtts_wav.name == "adapted_xtts.wav"
+    assert xtts_wav.is_file()
+    with wave_mod.open(str(xtts_wav), "rb") as wf:
+        assert wf.getframerate() == 22050
+        assert wf.getnchannels() == 1
+
+    fish_wav = profiles.resolve_ref_audio_for_engine(created, "fish-audio")
+    assert fish_wav.name == "adapted_fish.wav"
+    assert fish_wav.is_file()
+    with wave_mod.open(str(fish_wav), "rb") as wf:
+        assert wf.getframerate() == 44100
+
+    # Cache hit: second resolve must reuse the same path/mtime without regenerating.
+    mtime1 = xtts_wav.stat().st_mtime
+    time.sleep(0.05)
+    xtts_again = profiles.resolve_ref_audio_for_engine(created, "xtts")
+    assert xtts_again == xtts_wav
+    assert xtts_again.stat().st_mtime == mtime1
+
+    # Source newer than cache → regenerate.
+    time.sleep(0.05)
+    Path(created.ref_audio_path).write_bytes(Path(created.ref_audio_path).read_bytes())
+    # Touch source mtime into the future relative to cache.
+    newer = time.time() + 2.0
+    Path(created.ref_audio_path).touch()
+    import os
+
+    os.utime(created.ref_audio_path, (newer, newer))
+    xtts_fresh = profiles.resolve_ref_audio_for_engine(created, "xtts")
+    assert xtts_fresh.is_file()
+    assert xtts_fresh.stat().st_mtime >= mtime1
+
+    # Builtin / no-clone rejected; no adapted_piper written.
+    with pytest.raises(ValueError, match="does not support voice cloning"):
+        profiles.resolve_ref_audio_for_engine(created, "piper")
+    assert not (prof_dir / created.id / "adapted" / "adapted_piper.wav").exists()
+
+    # Profile metadata and original bytes untouched.
+    reloaded = profiles.get_profile(created.id)
+    assert reloaded is not None
+    assert reloaded.engine == "qwen"
+    assert hashlib.sha256(orig_path.read_bytes()).digest() == orig_hash

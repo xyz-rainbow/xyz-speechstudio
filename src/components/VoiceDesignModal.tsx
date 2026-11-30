@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Loader2, Sparkles, Volume2, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import {
@@ -60,22 +60,39 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewDuration, setPreviewDuration] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
+  // Fetch model status once when the modal opens — do not depend on onClose
+  // (parents pass inline lambdas; parent polls re-render every few seconds).
   useEffect(() => {
     if (!open || !baseUrl) return;
+    let cancelled = false;
     setError(null);
     setLoadingStatus(true);
     void fetchVoiceDesignStatus(baseUrl)
-      .then(setStatus)
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setLoadingStatus(false));
+      .then((s) => {
+        if (!cancelled) setStatus(s);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingStatus(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, baseUrl]);
 
+  useEffect(() => {
+    if (!open) return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") onClose();
+      if (ev.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, baseUrl, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

@@ -1133,10 +1133,10 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
         </div>
       )}
 
-      {/* 1-col: card = full panel (~2 former cards). xl+: 2 cols = current single-card size. */}
+      {/* Same card matrix as PersonaView: 1 col narrow / 2 cols wide, equal stretch (no shrink-to-fixed). */}
       <div
         className={clsx(
-          "grid grid-cols-1 xl:grid-cols-2 gap-3 justify-items-stretch",
+          "grid grid-cols-1 md:grid-cols-2 gap-3",
           editingId ? "pb-4" : "pb-20",
         )}
       >

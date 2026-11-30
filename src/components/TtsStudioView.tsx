@@ -42,6 +42,10 @@ import type {
   VoiceProfile,
 } from "../types";
 import { endpointProviderSubtitle } from "../utils/endpointPresets";
+import {
+  getEngineAudioRequirement,
+  normalizeEngineKey,
+} from "../utils/personaCompatibility";
 import { BorderBeamButton } from "./BorderBeamButton";
 import {
   ChunkedAudioPlayer,
@@ -566,6 +570,22 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     : [];
   const selectedProfile =
     visibleProfiles.find((p) => p.id === selectedProfileId) || visibleProfiles[0];
+
+  const activeEngineKey = normalizeEngineKey(
+    activeEntry?.engine || activeLocal?.engine || modelFamily || ""
+  );
+  const activeCloneReq = getEngineAudioRequirement(
+    activeEngineKey || activeEntry?.engine || "",
+    activeEntry?.capabilities
+  );
+  const profileAdaptChip: "ready" | "will_adapt" | "no_cloning" | null = (() => {
+    if (usesBuiltinVoices || !activeCloneReq.supports_cloning) return "no_cloning";
+    if (!usesCloneProfiles || !selectedProfile) return null;
+    if (isXyzIoquendoModel) return "ready";
+    const profileKey = normalizeEngineKey(selectedProfile.engine || "");
+    if (profileKey && activeEngineKey && profileKey === activeEngineKey) return "ready";
+    return "will_adapt";
+  })();
 
   useEffect(() => {
     if (!baseUrl || !isXyzIoquendoModel) {
@@ -1271,6 +1291,22 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                     ))
                   )}
                 </select>
+                {profileAdaptChip === "ready" && (
+                  <span
+                    className="whitespace-nowrap shrink-0 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200"
+                    title={t("synthesize.profileReady")}
+                  >
+                    {t("synthesize.profileReady")}
+                  </span>
+                )}
+                {profileAdaptChip === "will_adapt" && (
+                  <span
+                    className="whitespace-nowrap shrink-0 rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200"
+                    title={t("synthesize.profileWillAdapt")}
+                  >
+                    {t("synthesize.profileWillAdapt")}
+                  </span>
+                )}
                 {modelFamily === "qwen" && !isXyzIoquendoModel && (
                   <button
                     type="button"
@@ -1285,6 +1321,15 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
               </>
             ) : (
               <>
+                {profileAdaptChip === "no_cloning" && (
+                  <span
+                    className="whitespace-nowrap shrink-0 rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-medium"
+                    style={{ color: "var(--text-secondary)" }}
+                    title={t("synthesize.profileNoCloning")}
+                  >
+                    {t("synthesize.profileNoCloning")}
+                  </span>
+                )}
                 <select
                   value={selectedBuiltinVoice}
                   onChange={(e) => setSelectedBuiltinVoice(e.target.value)}

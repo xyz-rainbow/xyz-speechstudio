@@ -10,7 +10,11 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel
 
-from .audio_adaptation import adapt_audio_for_engine, engine_supports_cloning
+from .audio_adaptation import (
+    adapt_audio_for_engine,
+    engine_supports_cloning,
+    resolve_ref_audio_for_engine as _resolve_ref_audio_for_engine,
+)
 from .audio_prep import ensure_ref_24k, probe_audio_info, slice_ref_audio, trim_ref_audio
 from .config import DEFAULT_PROFILES_DIR, ensure_data_dirs
 from .persistence import json_transaction, write_json_atomic
@@ -448,6 +452,11 @@ def apply_profile_fragment(
         _write_all(profiles)
         return updated
     return None
+
+
+def resolve_ref_audio_for_engine(prof: VoiceProfile, target_engine: str) -> Path:
+    """Lazy-adapt profile reference audio for the active TTS engine (cache under adapted/)."""
+    return _resolve_ref_audio_for_engine(prof, target_engine, profiles_dir=DEFAULT_PROFILES_DIR)
 
 
 @json_transaction

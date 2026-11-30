@@ -58,7 +58,10 @@
     "builtinVoices": "Built-in voices",
     "installInModels": "Install in Models",
     "noLanguagesReady": "No language packs ready for this engine",
-    "removeLanguage": "Remove language pack"
+    "removeLanguage": "Remove language pack",
+    "profileReady": "Ready",
+    "profileWillAdapt": "Will adapt",
+    "profileNoCloning": "No cloning"
   },
   "profiles": {
     "title": "Voice Profiles",

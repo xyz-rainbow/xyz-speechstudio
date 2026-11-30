@@ -314,3 +314,54 @@ def adapt_audio_for_engine(
         "channels": 1,
         "source_path": str(src),
     }
+
+
+def adapted_cache_path(profiles_dir: Path, profile_id: str, engine: str) -> Path:
+    """Return the on-disk path for a cached engine-adapted WAV (may not exist yet)."""
+    canon = canonical_engine_name(engine)
+    return Path(profiles_dir) / str(profile_id) / "adapted" / f"adapted_{canon}.wav"
+
+
+def resolve_ref_audio_for_engine(
+    prof: Any,
+    target_engine: str,
+    *,
+    profiles_dir: Optional[Path] = None,
+) -> Path:
+    """
+    Lazy multi-engine reference: adapt the active clip (or original) for `target_engine`
+    into `<profiles_dir>/<id>/adapted/adapted_<engine>.wav`, reusing cache when fresh.
+
+    Does not mutate `prof.engine` or `prof.ref_audio_path`.
+    """
+    from .config import DEFAULT_PROFILES_DIR
+
+    if not engine_supports_cloning(target_engine):
+        raise ValueError(f"Engine '{target_engine}' does not support voice cloning reference audio.")
+
+    src_str = (getattr(prof, "ref_audio_path", None) or "").strip() or (
+        getattr(prof, "ref_original_path", None) or ""
+    ).strip()
+    if not src_str:
+        raise FileNotFoundError("Profile has no reference audio path.")
+    src = Path(src_str)
+    if not src.is_file():
+        raise FileNotFoundError(f"Reference audio not found: {src}")
+
+    pid = str(getattr(prof, "id", "") or "").strip()
+    if not pid:
+        raise ValueError("Profile id is required to resolve adapted reference audio.")
+
+    root = Path(profiles_dir) if profiles_dir is not None else DEFAULT_PROFILES_DIR
+    out_dir = root / pid / "adapted"
+    cached = adapted_cache_path(root, pid, target_engine)
+
+    if cached.is_file():
+        try:
+            if src.stat().st_mtime <= cached.stat().st_mtime:
+                return cached
+        except OSError:
+            pass
+
+    dst, _ = adapt_audio_for_engine(src, target_engine, out_dir)
+    return dst

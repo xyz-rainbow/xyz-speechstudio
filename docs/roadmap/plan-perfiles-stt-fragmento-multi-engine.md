@@ -1,7 +1,7 @@
 # Plan: Perfiles, STT, fragmento de audio y multi-engine
 
 **Repo:** `Z:\[🛠️] [Tools]\xyz-speech-studio`  
-**Estado:** en ejecución (2026-11-30) — Fases 0–5b + polish A + **5b-B waveform** + **5c FAB** hechas; **Synthesize identidad** (listar todos los perfiles clonables, idioma independiente + Auto, fila única sin CTA crear arriba) hecha en UI; **6** multi-engine / adaptación lazy pendiente  
+**Estado:** en ejecución (2026-12-01) — Fases 0–5b + polish A + **5b-B waveform** + **5c FAB** + **Synthesize identidad** hechas; **Fase 6 operativa** (lazy adapt on-demand + chips + cards §2.2) hecha; migración `SpeakerProfile` / `assets[]` sigue pendiente  
 **Restricciones globales:** commits por fase cuando se acuerde; sin push salvo petición explícita; cambios mínimos por fase; código/IDs/tests en inglés; conversación en español.
 
 ---
@@ -363,7 +363,7 @@ No mandar el plan entero a un solo subagente.
 
 **Cards / identidad UI (Fase 5a):**
 
-- [ ] Lista 1 col a ancho de panel (≈ 2 cards); matriz auto-fill al crecer; cards alineadas a la izquierda.
+- [x] Lista como Persona: `grid-cols-1 md:grid-cols-2` (mismo tamaño relativo; no shrink a ancho fijo).
 - [x] Sin `<select>` de motor en card / editor; badge solo idioma (motor legacy en datos).
 - [x] **Usar** no cambia el TTS activo en Synthesize (`selectedProfileId` + tab only).
 - [x] Ready verde vs amarillo + **Ajustar**; sin auto-trim ni CTA “Recortar” en lista.
@@ -374,7 +374,7 @@ No mandar el plan entero a un solo subagente.
 - [x] Select de perfiles **sin** filtrar por `p.engine` (cualquier perfil con `ref_audio_path`).
 - [x] Idioma de síntesis independiente del perfil + opción **Auto** (omit en API).
 - [x] Fila superior nowrap: TTS | perfil | Personalizada | idioma; **Crear perfil** solo en banner amarillo.
-- [ ] Adaptación lazy de audio al sintetizar con motor ≠ legacy del perfil (Fase 6).
+- [x] Adaptación lazy de audio al sintetizar con motor ≠ legacy del perfil (Fase 6 operativa).
 
 **Fragmento (Fase 5b):**
 
@@ -393,10 +393,10 @@ No mandar el plan entero a un solo subagente.
 
 **Multi-engine (Fase 6):**
 
-- [ ] Un perfil usable en todos los TTS con clonación (adaptación lazy).
-- [ ] Builtin voices marcados sin clonación.
-- [ ] Test multi-motor sin recrear perfil.
-- [ ] Migración backward-compatible; Persona + packs siguen verdes.
+- [x] Un perfil usable en todos los TTS con clonación (adaptación lazy on-demand + cache `adapted/`).
+- [x] Builtin voices marcados sin clonación (chip en Synthesize).
+- [x] Test multi-motor sin recrear perfil (`resolve_ref_audio_for_engine`).
+- [ ] Migración `SpeakerProfile` / `assets[]` / `ready_for` backward-compatible; Persona + packs (bloque datos completo).
 
 ---
 
@@ -416,7 +416,7 @@ No mandar el plan entero a un solo subagente.
 2. ~~Fase 5a~~ (layout cards + quitar TTS de card + Ready/Ajustar).
 3. ~~Fase 5b~~ (editor de fragmento + STT del rango).
 4. ~~Subtarea 5c~~ (Personalizada / Nuevo Perfil flotantes al fondo del listado).
-5. **Fase 5b-B** waveform, luego **Fase 6** SpeakerProfile multi-engine + tests de migración.
+5. ~~Fase 5b-B + Fase 6 operativa (lazy adapt / chips / cards)~~; queda migración **SpeakerProfile** + tests de migración.
 
 ---
 

@@ -1446,13 +1446,24 @@ def _run_crispasr_tts(
 
     prepped_ref = ref_audio
     if ref_audio is not None and ref_audio.is_file():
-        dst_24k = ref_audio.with_name(f"{ref_audio.stem}_24k.wav")
-        if ref_audio.name in ("ref_24k.wav", "ref_trim_24k.wav"):
-            dst_24k = ref_audio
-        try:
-            prepped_ref, _ = audio_prep.ensure_ref_24k(ref_audio, dst=dst_24k)
-        except Exception:
+        from .audio_adaptation import get_engine_audio_spec
+
+        spec = get_engine_audio_spec(engine)
+        # Engine-adapted refs (Fish 44.1 kHz, XTTS 22.05 kHz, …) must not be forced to 24 kHz.
+        already_engine_adapted = ref_audio.name.startswith("adapted_")
+        skip_force_24k = already_engine_adapted or (
+            spec.target_sample_rate_hz is not None and spec.target_sample_rate_hz != 24000
+        )
+        if skip_force_24k:
             prepped_ref = ref_audio
+        else:
+            dst_24k = ref_audio.with_name(f"{ref_audio.stem}_24k.wav")
+            if ref_audio.name in ("ref_24k.wav", "ref_trim_24k.wav"):
+                dst_24k = ref_audio
+            try:
+                prepped_ref, _ = audio_prep.ensure_ref_24k(ref_audio, dst=dst_24k)
+            except Exception:
+                prepped_ref = ref_audio
 
     try:
         res = crispasr.synthesize_tts(
@@ -1568,6 +1579,16 @@ def _prepare_f5_ref(ref_path: Path, ref_text: str, lang: str, settings: AppSetti
     return clip_wav, matched_text
 
 
+def _resolve_clone_ref_for_engine(prof: profiles.VoiceProfile, engine: str) -> Path:
+    """Adapt profile reference audio on-demand for the active TTS engine (lazy multi-engine)."""
+    try:
+        return profiles.resolve_ref_audio_for_engine(prof, engine)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def _run_tts(
     *,
     prof: Optional[profiles.VoiceProfile],
@@ -1645,7 +1666,7 @@ def _run_tts(
                     preferred_quant=preferred_quant,
                 )
             if prof is not None and prof.ref_audio_path and Path(prof.ref_audio_path).exists():
-                ref_p = Path(prof.ref_24k_path) if prof.ref_24k_path and Path(prof.ref_24k_path).is_file() else Path(prof.ref_audio_path)
+                ref_p = _resolve_clone_ref_for_engine(prof, entry.engine)
                 ref_text_eff = prof.ref_text
                 if entry.engine in ("f5", "f5-tts"):
                     ref_p, ref_text_eff = _prepare_f5_ref(ref_p, ref_text_eff, lang, settings)
@@ -1679,11 +1700,7 @@ def _run_tts(
                     status_code=400,
                     detail="Fish Speech needs a voice profile with a reference audio file.",
                 )
-            ref_p = (
-                Path(prof.ref_24k_path)
-                if prof.ref_24k_path and Path(prof.ref_24k_path).is_file()
-                else Path(prof.ref_audio_path)
-            )
+            ref_p = _resolve_clone_ref_for_engine(prof, entry.engine)
             res = _call_tts_worker(
                 lambda: ensure_fish_loaded(model_id=entry.id, force_stop_captions=force_stop_captions),
                 {
@@ -1705,11 +1722,7 @@ def _run_tts(
                     status_code=400,
                     detail="F5-TTS needs a voice profile with a reference audio file.",
                 )
-            raw_ref = (
-                Path(prof.ref_24k_path)
-                if prof.ref_24k_path and Path(prof.ref_24k_path).is_file()
-                else Path(prof.ref_audio_path)
-            )
+            raw_ref = _resolve_clone_ref_for_engine(prof, entry.engine)
             clip_ref, matched_ref_text = _prepare_f5_ref(raw_ref, prof.ref_text or "", lang, settings)
             res = _call_tts_worker(
                 lambda: ensure_f5_loaded(model_id=entry.id, force_stop_captions=force_stop_captions),
@@ -1730,12 +1743,13 @@ def _run_tts(
     if prof.engine == "xtts":
         if not prof.ref_audio_path or not Path(prof.ref_audio_path).exists():
             raise HTTPException(status_code=400, detail="Profile needs a valid reference audio file.")
+        ref_p = _resolve_clone_ref_for_engine(prof, "xtts")
         res = _call_tts_worker(
             lambda: ensure_xtts_loaded(force_stop_captions=force_stop_captions),
             {
                 "text": text,
                 "lang": lang,
-                "speaker_wav": prof.ref_audio_path,
+                "speaker_wav": str(ref_p),
                 "out_path": str(out_path),
             },
             "XTTS v2",
@@ -1744,7 +1758,7 @@ def _run_tts(
     if prof.engine in ("f5", "f5-tts"):
         if not prof.ref_audio_path or not Path(prof.ref_audio_path).exists():
             raise HTTPException(status_code=400, detail="Profile needs a valid reference audio file.")
-        raw_ref = Path(prof.ref_24k_path) if prof.ref_24k_path and Path(prof.ref_24k_path).is_file() else Path(prof.ref_audio_path)
+        raw_ref = _resolve_clone_ref_for_engine(prof, "f5")
         clip_ref, matched_ref_text = _prepare_f5_ref(raw_ref, prof.ref_text or "", lang, settings)
         res = _call_tts_worker(
             lambda: ensure_f5_loaded(force_stop_captions=force_stop_captions),
@@ -1762,12 +1776,13 @@ def _run_tts(
     if prof.engine in ("fish", "fish-audio"):
         if not prof.ref_audio_path or not Path(prof.ref_audio_path).exists():
             raise HTTPException(status_code=400, detail="Profile needs a valid reference audio file.")
+        ref_p = _resolve_clone_ref_for_engine(prof, "fish")
         res = _call_tts_worker(
             lambda: ensure_fish_loaded(force_stop_captions=force_stop_captions),
             {
                 "text": text,
                 "lang": lang,
-                "speaker_wav": prof.ref_audio_path,
+                "speaker_wav": str(ref_p),
                 "ref_text": prof.ref_text,
                 "out_path": str(out_path),
             },
