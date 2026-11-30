@@ -11,7 +11,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from .audio_adaptation import adapt_audio_for_engine, engine_supports_cloning
-from .audio_prep import ensure_ref_24k, probe_audio_info, trim_ref_audio
+from .audio_prep import ensure_ref_24k, probe_audio_info, slice_ref_audio, trim_ref_audio
 from .config import DEFAULT_PROFILES_DIR, ensure_data_dirs
 from .persistence import json_transaction, write_json_atomic
 
@@ -83,6 +83,30 @@ def align_transcript_for_trim(
     return " ".join(words[:keep])
 
 
+def align_transcript_for_range(
+    original_text: str,
+    full_duration_s: float,
+    start_s: float,
+    end_s: float,
+) -> str:
+    """Keep word-aligned transcript for a [start_s, end_s] slice of the original."""
+    cleaned = (original_text or "").strip()
+    if not cleaned or full_duration_s <= 0:
+        return cleaned
+    words = cleaned.split()
+    if len(words) <= 1:
+        return cleaned
+    start = max(0.0, min(float(start_s), float(full_duration_s)))
+    end = max(start, min(float(end_s), float(full_duration_s)))
+    if end - start < 0.05 or (start <= 0.05 and end >= full_duration_s - 0.05):
+        return cleaned
+    i0 = int(round((start / full_duration_s) * len(words)))
+    i1 = int(round((end / full_duration_s) * len(words)))
+    i0 = max(0, min(len(words) - 1, i0))
+    i1 = max(i0 + 1, min(len(words), i1))
+    return " ".join(words[i0:i1])
+
+
 def _is_inline_clone_ready(engine: str, ref_audio_path: str) -> bool:
     return (engine or "").strip().lower() in INLINE_CLONE_ENGINES and bool(ref_audio_path) and Path(ref_audio_path).exists()
 
@@ -98,7 +122,7 @@ def _is_derived_profile_audio(candidate: Path, pdir: Path) -> bool:
         return False
     name = candidate.name.lower()
     return (
-        name in {"ref_24k.wav", "ref_trim_24k.wav"}
+        name in {"ref_24k.wav", "ref_trim_24k.wav", "ref_fragment_24k.wav"}
         or name.startswith("adapted_")
     )
 
@@ -365,6 +389,56 @@ def trim_profile_audio(pid: str, max_seconds: float = 12.0) -> Optional[VoicePro
                 "ref_duration_s": info["duration_s"],
                 "ref_trimmed": True,
                 "ref_text": aligned_text,
+                "ref_original_text": orig_text,
+                "ready": _is_inline_clone_ready(p.engine, str(dst)),
+                "updated_at": time.time(),
+            }
+        )
+        profiles[idx] = updated
+        _write_all(profiles)
+        return updated
+    return None
+
+
+@json_transaction
+def apply_profile_fragment(
+    pid: str,
+    start_s: float,
+    end_s: float,
+    ref_text: Optional[str] = None,
+) -> Optional[VoiceProfile]:
+    """Apply a user-selected [start_s, end_s] slice as active ref without mutating the original."""
+    profiles = _read_all()
+    for idx, p in enumerate(profiles):
+        if p.id != pid:
+            continue
+        src_str = p.ref_original_path or p.ref_audio_path
+        if not src_str or not Path(src_str).is_file():
+            return None
+        pdir = DEFAULT_PROFILES_DIR / pid
+        pdir.mkdir(parents=True, exist_ok=True)
+        src_path = Path(src_str)
+        orig_dur = probe_audio_info(src_path)["duration_s"] or p.ref_duration_s
+        dst = pdir / "ref_fragment_24k.wav"
+        _, info = slice_ref_audio(src_path, dst, start_s=start_s, end_s=end_s)
+        orig_text = p.ref_original_text or p.ref_text
+        if ref_text is not None and str(ref_text).strip():
+            next_text = str(ref_text).strip()
+        else:
+            next_text = align_transcript_for_range(
+                orig_text,
+                orig_dur,
+                float(info.get("start_s", start_s)),
+                float(info.get("end_s", end_s)),
+            )
+        updated = p.model_copy(
+            update={
+                "ref_audio_path": str(dst),
+                "ref_24k_path": str(dst),
+                "ref_original_path": src_str,
+                "ref_duration_s": info["duration_s"],
+                "ref_trimmed": True,
+                "ref_text": next_text,
                 "ref_original_text": orig_text,
                 "ready": _is_inline_clone_ready(p.engine, str(dst)),
                 "updated_at": time.time(),

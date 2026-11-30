@@ -214,6 +214,15 @@ const LABEL_TO_CODE: Record<string, string> = Object.fromEntries(
 
 const FALLBACK_LANGUAGES = Object.values(LANG_CODE_TO_LABEL);
 
+/** Synthesis language labels (Auto = omit language so the backend can decide). */
+const SYNTH_LANGUAGE_AUTO = "Auto";
+
+function synthLanguageParam(label: string): string | undefined {
+  const raw = label.trim();
+  if (!raw || raw.toLowerCase() === "auto") return undefined;
+  return raw;
+}
+
 function normalizeTtsModelId(id: string): string {
   if (id.startsWith("qwen3-1.7b-base")) return "qwen3-1.7b-base";
   if (id.startsWith("qwen3-1.7b-customvoice")) return "qwen3-1.7b-customvoice";
@@ -450,16 +459,19 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   ]);
 
   const availableLanguages = React.useMemo(() => {
-    if (isEndpointMode) return FALLBACK_LANGUAGES;
+    const withAuto = (labels: string[]) =>
+      labels[0] === SYNTH_LANGUAGE_AUTO ? labels : [SYNTH_LANGUAGE_AUTO, ...labels];
+    if (isEndpointMode) return withAuto(FALLBACK_LANGUAGES);
     if (readyLanguageCodes.length > 0) {
       const labels = readyLanguageCodes.map(labelForCode);
-      return isXyzIoquendoModel ? ["All Languages", ...labels] : labels;
+      const base = isXyzIoquendoModel ? ["All Languages", ...labels] : labels;
+      return withAuto(base);
     }
     // Shared clone engines without caps metadata: keep legacy list.
     if (installMode === "shared_weights" && usesCloneProfiles) {
-      return FALLBACK_LANGUAGES;
+      return withAuto(FALLBACK_LANGUAGES);
     }
-    return [];
+    return [SYNTH_LANGUAGE_AUTO];
   }, [isEndpointMode, isXyzIoquendoModel, readyLanguageCodes, installMode, usesCloneProfiles]);
 
   const localOptions: {
@@ -528,16 +540,9 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     if (eng === "fish" || eng === "fish-audio") return "fish";
     return eng || "qwen";
   })();
+  // Identity profiles: usable with any clone TTS (legacy `engine` is not a gate).
   const userCloneProfiles = usesCloneProfiles
-    ? profiles.filter((p) => {
-        if (p.engine === modelFamily || (modelFamily === "qwen" && p.engine === "qwen")) {
-          return true;
-        }
-        // Fish Speech and F5 clone from the reference wav. A profile tagged
-        // chatterbox (or another clone engine) is still a valid voice.
-        if ((modelFamily === "fish" || modelFamily === "f5") && p.ref_audio_path) return true;
-        return false;
-      })
+    ? profiles.filter((p) => Boolean((p.ref_audio_path || "").trim()))
     : [];
   const packAsProfiles: VoiceProfile[] = isXyzIoquendoModel
     ? packVoices.map((v) => ({
@@ -655,10 +660,11 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   ]);
 
   useEffect(() => {
+    if (language === SYNTH_LANGUAGE_AUTO) return;
     if (availableLanguages.length > 0 && !availableLanguages.includes(language)) {
       const base = language.split("(", 1)[0].trim().toLowerCase();
       const partial = availableLanguages.find((lbl) => lbl.toLowerCase().startsWith(base));
-      setLanguage(partial || availableLanguages[0]);
+      setLanguage(partial || availableLanguages[0] || SYNTH_LANGUAGE_AUTO);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only sync when supported language list changes
   }, [availableLanguages]);
@@ -762,7 +768,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
         const started = await startPlaySession(baseUrl, {
           profile_id: profileId,
           text: targetText,
-          language,
+          language: synthLanguageParam(language),
           voice: voiceParam,
           force_stop_captions: forceStopCaptions,
         });
@@ -895,7 +901,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
       const res = await synthesizeTts(baseUrl, {
         profile_id: profileId,
         text: targetText,
-        language,
+        language: synthLanguageParam(language),
         voice: voiceParam,
         mode: "wav",
         force_stop_captions: forceStopCaptions,
@@ -1109,15 +1115,14 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2.5">
       <GlassCard className="flex-1 min-h-0 p-4 flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {/* Unified Glass Dropdown: Local + Externo */}
-            <div className="relative" ref={menuRef}>
+        <div className="flex flex-nowrap items-center gap-1.5 shrink-0 min-w-0 pl-1">
+            {/* TTS model | profile | Personalizada | language — single row */}
+            <div className="relative shrink-0" ref={menuRef}>
               <button
                 type="button"
                 onClick={() => setMenuOpen((v) => !v)}
                 title={selectorLabel}
-                className="w-[175px] inline-flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-mono border transition-colors hover:brightness-110"
+                className="w-[160px] inline-flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-mono border transition-colors hover:brightness-110"
                 style={{
                   backgroundColor: "var(--bg-input)",
                   borderColor: isEndpointMode
@@ -1230,10 +1235,11 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                 )}
             </div>
 
+          <div className="flex flex-nowrap items-center gap-1.5 min-w-0 flex-1 justify-end">
             {isEndpointMode ? (
               activeEp && (
                 <span
-                  className="rounded-xl border px-2.5 py-1.5 text-xs font-mono"
+                  className="rounded-xl border px-2.5 py-1.5 text-xs font-mono truncate max-w-[10rem]"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1244,11 +1250,11 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                 </span>
               )
             ) : usesCloneProfiles ? (
-              <div className="flex items-center gap-1.5">
+              <>
                 <select
                   value={selectedProfile?.id || ""}
                   onChange={(e) => onSelectProfileId(e.target.value)}
-                  className="max-w-[165px] truncate rounded-xl border px-2 py-1.5 text-xs font-medium outline-none"
+                  className="min-w-0 max-w-[11rem] truncate rounded-xl border px-2 py-1.5 text-xs font-medium outline-none"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1260,42 +1266,29 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                   ) : (
                     visibleProfiles.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {isXyzIoquendoModel ? p.name : `${p.name} (${p.engine})`}
+                        {p.name}
                       </option>
                     ))
                   )}
                 </select>
-                {visibleProfiles.length === 0 && !isXyzIoquendoModel && onOpenProfiles && (
-                  <button
-                    type="button"
-                    onClick={onOpenProfiles}
-                    className="rounded-xl border px-2.5 py-1.5 text-xs font-medium hover:bg-white/10"
-                    style={{
-                      borderColor: "var(--border-glass)",
-                      color: "var(--text-primary)",
-                    }}
-                  >
-                    {t("synthesize.createProfileCta")}
-                  </button>
-                )}
                 {modelFamily === "qwen" && !isXyzIoquendoModel && (
                   <button
                     type="button"
                     onClick={() => setVoiceDesignOpen(true)}
                     title={t("voiceDesign.title")}
-                    className="whitespace-nowrap inline-flex items-center gap-1 rounded-xl border border-purple-400/45 bg-purple-500/15 px-2.5 py-1.5 text-xs font-medium text-purple-200 hover:bg-purple-500/25"
+                    className="whitespace-nowrap shrink-0 inline-flex items-center gap-1 rounded-xl border border-purple-400/45 bg-purple-500/15 px-2.5 py-1.5 text-xs font-medium text-purple-200 hover:bg-purple-500/25"
                   >
                     <Sparkles className="w-3 h-3" />
                     {t("profiles.voiceDesignBtn")}
                   </button>
                 )}
-              </div>
+              </>
             ) : (
-              <div className="flex items-center gap-1.5">
+              <>
                 <select
                   value={selectedBuiltinVoice}
                   onChange={(e) => setSelectedBuiltinVoice(e.target.value)}
-                  className="rounded-xl border px-2.5 py-1.5 text-xs font-medium outline-none"
+                  className="min-w-0 max-w-[11rem] truncate rounded-xl border px-2.5 py-1.5 text-xs font-medium outline-none"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1309,12 +1302,15 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                     </option>
                   ))}
                 </select>
-                {(!activeLocal?.runtime_supported || availableLanguages.length === 0) &&
+                {(!activeLocal?.runtime_supported ||
+                  (availableLanguages.length === 0 ||
+                    (availableLanguages.length === 1 &&
+                      availableLanguages[0] === SYNTH_LANGUAGE_AUTO))) &&
                   onOpenModels && (
                     <button
                       type="button"
                       onClick={onOpenModels}
-                      className="rounded-xl border px-2.5 py-1.5 text-xs font-medium hover:bg-white/10"
+                      className="shrink-0 rounded-xl border px-2.5 py-1.5 text-xs font-medium hover:bg-white/10"
                       style={{
                         borderColor: "var(--border-glass)",
                         color: "var(--text-primary)",
@@ -1323,10 +1319,10 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                       {t("synthesize.installInModels")}
                     </button>
                   )}
-              </div>
+              </>
             )}
 
-            <div className="relative" ref={langMenuRef}>
+            <div className="relative shrink-0" ref={langMenuRef}>
               <button
                 type="button"
                 onClick={() => setLangMenuOpen((o) => !o)}
@@ -1359,8 +1355,11 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                       borderColor: "var(--border-glass)",
                     }}
                   >
-                  {(isEndpointMode ? FALLBACK_LANGUAGES : availableLanguages).map((l) => {
-                    const code = LABEL_TO_CODE[l] || l.toLowerCase().slice(0, 2);
+                  {availableLanguages.map((l) => {
+                    const code =
+                      l === SYNTH_LANGUAGE_AUTO
+                        ? "auto"
+                        : LABEL_TO_CODE[l] || l.toLowerCase().slice(0, 2);
                     return (
                       <div
                         key={l}
@@ -1380,7 +1379,9 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                         >
                           {l}
                         </button>
-                        {showLangTrash && (
+                        {showLangTrash &&
+                          l !== SYNTH_LANGUAGE_AUTO &&
+                          l !== "All Languages" && (
                           <button
                             type="button"
                             title={t("synthesize.removeLanguage")}

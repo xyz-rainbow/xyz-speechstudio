@@ -130,16 +130,24 @@ def transcribe(req: TranscribeRequest):
 
     lang = req.language.strip() if req.language and req.language.strip() and req.language.lower() != "auto" else None
     t0 = time.perf_counter()
-    segments_iter, info = model.transcribe(
-        str(audio_p),
-        language=lang,
-        vad_filter=req.vad_filter,
-    )
-    segments = [
-        {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
-        for s in segments_iter
-        if s.text.strip()
-    ]
+    try:
+        segments_iter, info = model.transcribe(
+            str(audio_p),
+            language=lang,
+            vad_filter=req.vad_filter,
+        )
+        segments = [
+            {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
+            for s in segments_iter
+            if s.text.strip()
+        ]
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid STT language '{lang}': {exc}. Use ISO codes (es, en) or omit for auto-detect.",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Faster-Whisper transcribe failed: {exc}") from exc
     full_text = " ".join(s["text"] for s in segments).strip()
     elapsed = time.perf_counter() - t0
 

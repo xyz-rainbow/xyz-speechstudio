@@ -217,6 +217,29 @@ export function getEngineAudioRequirement(
   };
 }
 
+/** One-line clone tip for Profiles editor. Null ⇒ hide tip (show Restaurar only if needed). */
+export function formatEngineRefHint(
+  engine: string,
+  options?: { capabilities?: ModelCapabilities; label?: string }
+): { short: string; detail: string } | null {
+  const raw = (engine || "").trim();
+  if (!raw) return null;
+  const req = getEngineAudioRequirement(raw, options?.capabilities);
+  if (!req.supports_cloning || !req.target_sample_rate_hz) return null;
+  const label = (options?.label || req.label || raw).trim() || raw;
+  const hz = req.target_sample_rate_hz;
+  const khz =
+    hz % 1000 === 0 ? String(hz / 1000) : (hz / 1000).toFixed(2).replace(/\.?0+$/, "");
+  let short = `${label}: Needs ${khz} kHz mono PCM WAV`;
+  if (req.max_duration_s != null && req.max_duration_s > 0) {
+    short += ` (≤${req.max_duration_s}s)`;
+  }
+  if (req.ref_text_requirement === "required") {
+    short += " + transcript";
+  }
+  return { short, detail: req.notes || short };
+}
+
 export function evaluateAudioForEngine(
   engine: string,
   audio: PersonaAudioSpec,

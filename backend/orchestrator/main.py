@@ -150,6 +150,18 @@ class TrimProfileRequest(BaseModel):
     max_seconds: float = 12.0
 
 
+class FragmentProfileRequest(BaseModel):
+    start_s: float = 0.0
+    end_s: float = 12.0
+    ref_text: Optional[str] = None
+
+
+class SliceAudioRequest(BaseModel):
+    audio_path: str
+    start_s: float = 0.0
+    end_s: float = 12.0
+
+
 class ModelRuntimeRequest(BaseModel):
     runtime: Literal["crispasr", "python"]
 
@@ -651,6 +663,12 @@ def _cleanup_tmp_previews(max_keep: int = 10) -> None:
 async def lifespan(app: FastAPI):
     load_settings()
     cleanup_play_session()
+    try:
+        from . import audio_prep
+
+        audio_prep.cleanup_ss_slices(max_age_s=0.0)
+    except Exception:
+        pass
     try:
         RUNTIME_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
         RUNTIME_JSON_PATH.write_text(
@@ -1216,6 +1234,26 @@ def trim_profile_route(profile_id: str, req: TrimProfileRequest):
     return {"profile": updated.model_dump()}
 
 
+@app.post("/api/profiles/{profile_id}/fragment")
+def fragment_profile_route(profile_id: str, req: FragmentProfileRequest):
+    start_s = max(0.0, float(req.start_s or 0.0))
+    end_s = max(start_s + 0.2, float(req.end_s if req.end_s is not None else (start_s + 12.0)))
+    try:
+        updated = profiles.apply_profile_fragment(
+            profile_id,
+            start_s=start_s,
+            end_s=end_s,
+            ref_text=req.ref_text,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail=f"Fragment slice failed: {exc}") from exc
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Profile or reference audio not found.")
+    return {"profile": updated.model_dump()}
+
+
 @app.get("/api/profiles/{profile_id}/audio")
 def get_profile_audio(profile_id: str):
     prof = profiles.get_profile(profile_id)
@@ -1240,6 +1278,40 @@ def preview_local_audio(path: str):
         raise HTTPException(status_code=404, detail="Audio file not found or unsupported format.")
     media = "audio/wav" if fp.suffix.lower() == ".wav" else "application/octet-stream"
     return FileResponse(fp, media_type=media, filename=fp.name)
+
+
+@app.post("/api/audio/slice")
+def slice_local_audio(req: SliceAudioRequest):
+    from . import audio_prep
+
+    raw = (req.audio_path or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Audio path is required.")
+    fp = Path(raw)
+    allowed_exts = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac"}
+    if not fp.is_file() or fp.suffix.lower() not in allowed_exts:
+        raise HTTPException(status_code=404, detail="Audio file not found or unsupported format.")
+    start_s = max(0.0, float(req.start_s or 0.0))
+    end_s = max(start_s + 0.2, float(req.end_s if req.end_s is not None else (start_s + 12.0)))
+    slice_dir = audio_prep.ss_slices_dir()
+    slice_dir.mkdir(parents=True, exist_ok=True)
+    dst = slice_dir / f"slice_{uuid.uuid4().hex[:10]}.wav"
+    try:
+        _, info = audio_prep.slice_ref_audio(fp, dst, start_s=start_s, end_s=end_s)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail=f"Audio slice failed: {exc}") from exc
+    try:
+        audio_prep.cleanup_ss_slices(max_age_s=3600.0, keep=dst)
+    except Exception:
+        pass
+    return {
+        "path": str(dst),
+        "duration_s": info["duration_s"],
+        "start_s": info.get("start_s", start_s),
+        "end_s": info.get("end_s", end_s),
+    }
 
 
 @app.delete("/api/profiles/{profile_id}")
@@ -2197,14 +2269,27 @@ def delete_history_item(rec_id: str):
 # --- STT File Transcription ---
 
 
+def normalize_stt_language(language: Optional[str]) -> Optional[str]:
+    """Map UI profile language labels (e.g. ``Spanish``) to ISO-639 codes for STT backends."""
+    if language is None:
+        return None
+    raw = language.strip()
+    if not raw or raw.lower() == "auto":
+        return None
+    from . import crispasr
+
+    return crispasr.language_code(raw)
+
+
 def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optional[str] = None) -> dict:
     if not audio_path.exists():
         raise HTTPException(status_code=404, detail=f"Audio file not found: {audio_path}")
     settings = load_settings()
+    stt_lang = normalize_stt_language(language)
     if settings.stt_source == "endpoint":
         ep = _find_endpoint(settings, settings.active_stt_endpoint_id)
         try:
-            res = external_providers.transcribe_external(ep, audio_path, language)
+            res = external_providers.transcribe_external(ep, audio_path, stt_lang)
             return {**res, "source": "endpoint", "model": ep.name}
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"External STT error ({ep.name}): {exc}")
@@ -2235,7 +2320,7 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
             res = crispasr.transcribe_stt(
                 model_id=stt_key if crispasr.stt_backend_for_model(stt_key) else target_id,
                 audio_path=audio_path,
-                language=language,
+                language=stt_lang,
                 model_dir=stt_dir,
                 device=stt_dev,
             )
@@ -2249,7 +2334,7 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
     with httpx.Client(timeout=300.0) as client:
         resp = client.post(
             f"http://127.0.0.1:{handle.port}/transcribe",
-            json={"audio_path": str(audio_path), "language": language, "vad_filter": True},
+            json={"audio_path": str(audio_path), "language": stt_lang, "vad_filter": True},
         )
         if resp.status_code >= 400:
             raise HTTPException(status_code=500, detail=f"STT transcribe failed: {resp.text}")

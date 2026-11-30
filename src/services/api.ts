@@ -462,6 +462,32 @@ export async function trimProfileAudio(
   return data.profile;
 }
 
+export async function applyProfileFragment(
+  baseUrl: string,
+  profileId: string,
+  payload: { start_s: number; end_s: number; ref_text?: string }
+): Promise<VoiceProfile> {
+  const res = await fetch(`${baseUrl}/api/profiles/${profileId}/fragment`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseErrorOrJson<{ profile: VoiceProfile }>(res);
+  return data.profile;
+}
+
+export async function sliceAudio(
+  baseUrl: string,
+  payload: { audio_path: string; start_s: number; end_s: number }
+): Promise<{ path: string; duration_s: number; start_s?: number; end_s?: number }> {
+  const res = await fetch(`${baseUrl}/api/audio/slice`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseErrorOrJson(res);
+}
+
 export function getProfileAudioUrl(baseUrl: string, profileId: string, cacheBust?: number): string {
   return `${baseUrl}/api/profiles/${profileId}/audio${cacheBust ? `?v=${cacheBust}` : ""}`;
 }

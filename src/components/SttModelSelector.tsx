@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 import { clsx } from "clsx";
 import { useI18n } from "../i18n";
 import type { AppSettings, CatalogModelEntry } from "../types";
 import { endpointProviderSubtitle } from "../utils/endpointPresets";
+import { buildLocalSttOptions } from "../utils/sttOptions";
 
 interface SttModelSelectorProps {
   catalog: CatalogModelEntry[];
@@ -21,14 +22,14 @@ export const SttModelSelector: React.FC<SttModelSelectorProps> = ({
 }) => {
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
+  const menuRef = useRef<HTMLButtonElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
-
-  const localModels = useMemo(
-    () => catalog.filter((m) => m.kind === "stt" && m.installed && m.runtime_supported),
-    [catalog]
-  );
 
   useEffect(() => {
     if (disabled && menuOpen) {
@@ -59,53 +60,95 @@ export const SttModelSelector: React.FC<SttModelSelectorProps> = ({
     };
   }, [menuOpen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!menuOpen) {
-      setMenuPos(null);
+      setMenuPos((prev) => (prev === null ? prev : null));
       return;
     }
+
+    let observer: ResizeObserver | null = null;
+
     const updatePos = () => {
-      const el = menuRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const width = 280;
-      const rawLeft = rect.left + rect.width / 2 - width / 2;
-      const left = Math.max(12, Math.min(window.innerWidth - width - 12, rawLeft));
-      setMenuPos({ top: rect.bottom + 6, left, width });
+      const trigger = menuRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const pad = 8;
+      const gap = 6;
+      const cap = 320;
+      const availW = window.innerWidth - pad * 2;
+      // Keep the menu near the trigger width, then clamp so it stays on screen.
+      let width = Math.min(320, Math.max(rect.width, 260));
+      if (width > availW) width = Math.max(0, availW);
+      width = Math.round(width);
+
+      const spaceBelow = window.innerHeight - rect.bottom - pad;
+      const spaceAbove = rect.top - pad;
+      // Footer: little room below, so open up. Open down only when that side has more room.
+      const openUp = spaceAbove >= spaceBelow;
+      const available = Math.max(0, (openUp ? spaceAbove : spaceBelow) - gap);
+      const maxHeight = Math.round(Math.min(cap, available));
+
+      const node = dropdownRef.current;
+      if (node) {
+        const widthPx = `${width}px`;
+        const maxPx = `${maxHeight}px`;
+        if (node.style.width !== widthPx) node.style.width = widthPx;
+        if (node.style.maxHeight !== maxPx) node.style.maxHeight = maxPx;
+      }
+      // Position with the laid-out height. A reserved min-height leaves a gap and the menu floats mid-card.
+      const measured = node?.offsetHeight ?? 0;
+      const used = measured > 0 ? Math.min(measured, maxHeight > 0 ? maxHeight : measured) : maxHeight;
+
+      let left = Math.round(rect.right - width);
+      const maxLeft = window.innerWidth - width - pad;
+      left = Math.round(Math.max(pad, Math.min(left, Math.max(pad, maxLeft))));
+      const top = Math.round(
+        openUp ? Math.max(pad, rect.top - gap - used) : rect.bottom + gap
+      );
+
+      setMenuPos((prev) => {
+        if (
+          prev &&
+          prev.top === top &&
+          prev.left === left &&
+          prev.width === width &&
+          prev.maxHeight === maxHeight
+        ) {
+          return prev;
+        }
+        return { top, left, width, maxHeight };
+      });
     };
+
+    const attachObserver = () => {
+      const el = dropdownRef.current;
+      if (!el || observer || typeof ResizeObserver === "undefined") return;
+      observer = new ResizeObserver(() => updatePos());
+      observer.observe(el);
+    };
+
     updatePos();
+    attachObserver();
+    // Second pass: the portal's real height is only reliable after this commit's layout.
+    const raf = requestAnimationFrame(() => {
+      updatePos();
+      attachObserver();
+    });
     window.addEventListener("resize", updatePos);
-    return () => window.removeEventListener("resize", updatePos);
+    window.addEventListener("scroll", updatePos, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      observer?.disconnect();
+      window.removeEventListener("resize", updatePos);
+      window.removeEventListener("scroll", updatePos, true);
+    };
   }, [menuOpen]);
 
   const sttEndpoints = settings.external_endpoints.filter((e) => e.kind === "stt");
   const activeEp = sttEndpoints.find((e) => e.id === settings.active_stt_endpoint_id);
   const isEndpointMode = settings.stt_source === "endpoint";
 
-  const localOptions = useMemo(
-    () =>
-      localModels.flatMap((m) => {
-        const computeQuants = m.quants.filter((q) => Boolean(q.compute_type));
-        if (computeQuants.length > 1) {
-          return computeQuants.map((q) => ({
-            id: `${m.id}-${q.id}`,
-            baseId: m.id,
-            name: `${m.name} · ${q.id}`,
-            subtitle: `${q.label} · ~${q.vram_mib} MB`,
-          }));
-        }
-        const quantBadge = m.installed_quant || m.quants[0]?.id || m.engine;
-        return [
-          {
-            id: m.id,
-            baseId: m.id,
-            name: m.installed_quant ? `${m.name} · ${m.installed_quant}` : m.name,
-            subtitle: `${quantBadge} · ~${m.vram_mib} MB`,
-          },
-        ];
-      }),
-    [localModels]
-  );
+  const localOptions = useMemo(() => buildLocalSttOptions(catalog), [catalog]);
 
   const activeLocal =
     localOptions.find((m) => m.id === settings.active_stt_model) ||
@@ -143,13 +186,14 @@ export const SttModelSelector: React.FC<SttModelSelectorProps> = ({
   };
 
   return (
-    <div className="relative" ref={menuRef}>
+    <div className="relative">
       <button
+        ref={menuRef}
         type="button"
         disabled={disabled}
         onClick={() => setMenuOpen((v) => !v)}
         title={sourceLabel}
-        className="w-[225px] inline-flex items-center justify-between gap-1.5 rounded-full px-3 py-1 text-[11px] font-mono border transition-colors hover:brightness-110 disabled:opacity-50"
+        className="w-[225px] h-[36px] inline-flex items-center justify-between gap-1.5 rounded-full px-3 py-2 text-xs font-mono border transition-colors hover:brightness-110 disabled:opacity-50"
         style={{
           backgroundColor: "var(--bg-input)",
           borderColor: isEndpointMode
@@ -165,15 +209,18 @@ export const SttModelSelector: React.FC<SttModelSelectorProps> = ({
       </button>
 
       {menuOpen &&
-        menuPos &&
         createPortal(
           <div
             ref={dropdownRef}
-            className="fixed z-[9999] max-h-[320px] overflow-y-auto rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl flex flex-col gap-0.5"
+            data-ss-overlay="stt-menu"
+            className="fixed z-[9999] overflow-y-auto rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl flex flex-col gap-0.5"
             style={{
-              top: menuPos.top,
-              left: menuPos.left,
-              width: menuPos.width,
+              top: menuPos?.top ?? 0,
+              left: menuPos?.left ?? 0,
+              width: menuPos?.width,
+              maxHeight: menuPos?.maxHeight,
+              visibility: menuPos ? "visible" : "hidden",
+              pointerEvents: menuPos ? "auto" : "none",
               backgroundColor: "var(--bg-elevated)",
               borderColor: "var(--border-glass)",
             }}

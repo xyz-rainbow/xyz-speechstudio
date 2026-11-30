@@ -362,9 +362,11 @@ function MainStudio() {
           }
         />
 
-        <main className="flex-1 min-h-0 flex flex-col overflow-y-auto pr-1">
+        <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <div
             className={activeTab === "synthesize" ? "flex-1 min-h-0 flex flex-col" : "hidden"}
+            inert={activeTab === "synthesize" ? undefined : true}
+            aria-hidden={activeTab !== "synthesize"}
           >
             <TtsStudioView
               baseUrl={backend.base_url}
@@ -391,7 +393,11 @@ function MainStudio() {
             />
           </div>
 
-          <div className={activeTab === "profiles" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}>
+          <div
+            className={activeTab === "profiles" ? "flex-1 min-h-0 flex flex-col overflow-hidden" : "hidden"}
+            inert={activeTab === "profiles" ? undefined : true}
+            aria-hidden={activeTab !== "profiles"}
+          >
             <ProfilesView
               baseUrl={backend.base_url}
               catalog={catalog}
@@ -399,6 +405,7 @@ function MainStudio() {
               profiles={profiles}
               selectedProfileId={selectedProfileId}
               onProfilesChange={setProfiles}
+              onSaveSettings={handleSaveSettings}
               onUseProfile={(id) => {
                 setSelectedProfileId(id);
                 setActiveTab("synthesize");
@@ -413,7 +420,11 @@ function MainStudio() {
             />
           </div>
 
-          <div className={activeTab === "persona" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}>
+          <div
+            className={activeTab === "persona" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}
+            inert={activeTab === "persona" ? undefined : true}
+            aria-hidden={activeTab !== "persona"}
+          >
             <PersonaView
               baseUrl={backend.base_url}
               catalog={catalog}
@@ -430,7 +441,11 @@ function MainStudio() {
             />
           </div>
 
-          <div className={activeTab === "transcriber" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+          <div
+            className={activeTab === "transcriber" ? "flex-1 min-h-0 flex flex-col" : "hidden"}
+            inert={activeTab === "transcriber" ? undefined : true}
+            aria-hidden={activeTab !== "transcriber"}
+          >
             <TranscriberView
               baseUrl={backend.base_url}
               catalog={catalog}
@@ -440,7 +455,11 @@ function MainStudio() {
             />
           </div>
 
-          <div className={activeTab === "subtitles" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}>
+          <div
+            className={activeTab === "subtitles" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}
+            inert={activeTab === "subtitles" ? undefined : true}
+            aria-hidden={activeTab !== "subtitles"}
+          >
             <SubtitlesView
               baseUrl={backend.base_url}
               catalog={catalog}
@@ -451,7 +470,11 @@ function MainStudio() {
             />
           </div>
 
-          <div className={activeTab === "models" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}>
+          <div
+            className={activeTab === "models" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}
+            inert={activeTab === "models" ? undefined : true}
+            aria-hidden={activeTab !== "models"}
+          >
             <ModelsView
               baseUrl={backend.base_url}
               settings={settings}
@@ -464,7 +487,11 @@ function MainStudio() {
             />
           </div>
 
-          <div className={activeTab === "settings" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}>
+          <div
+            className={activeTab === "settings" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}
+            inert={activeTab === "settings" ? undefined : true}
+            aria-hidden={activeTab !== "settings"}
+          >
             <SettingsView
               settings={settings}
               resolvedModelsDir={resolvedModelsDir}
@@ -477,7 +504,9 @@ function MainStudio() {
             />
           </div>
 
-          {activeTab === "updates" && <UpdatesView baseUrl={backend.base_url} />}
+          {activeTab === "updates" ? (
+            <UpdatesView baseUrl={backend.base_url} />
+          ) : null}
         </main>
       </div>
 

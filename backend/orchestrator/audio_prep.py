@@ -6,6 +6,8 @@ import array
 import math
 import shutil
 import subprocess
+import tempfile
+import time
 import wave
 from pathlib import Path
 from typing import Optional
@@ -145,3 +147,62 @@ def trim_ref_audio(src: Path, dst: Path, max_seconds: float = 12.0) -> tuple[Pat
         "sample_rate": 24000,
         "channels": 1,
     }
+
+
+_MIN_SLICE_S = 0.2
+
+
+def slice_ref_audio(src: Path, dst: Path, start_s: float, end_s: float) -> tuple[Path, dict]:
+    """Write a 24 kHz mono PCM16 slice of [start_s, end_s] at dst. Does not modify src."""
+    src_path = Path(src)
+    dst_path = Path(dst)
+    samples, sr, _ = _read_pcm_wave(src_path)
+    samples_24k = _resample_linear(samples, sr, 24000)
+    total = len(samples_24k)
+    if total <= 0:
+        raise ValueError("Source audio is empty.")
+    duration = total / 24000.0
+    start = max(0.0, float(start_s))
+    end = min(duration, float(end_s))
+    if end <= start:
+        raise ValueError("end_s must be greater than start_s.")
+    if (end - start) + 1e-4 < _MIN_SLICE_S:
+        raise ValueError("Fragment must be at least 0.2 seconds.")
+    i0 = max(0, min(total, int(round(start * 24000))))
+    i1 = max(0, min(total, int(round(end * 24000))))
+    if i1 <= i0 or (i1 - i0) < int(round(_MIN_SLICE_S * 24000)):
+        raise ValueError("Fragment must be at least 0.2 seconds.")
+    sliced = samples_24k[i0:i1]
+    _write_pcm16_mono(dst_path, sliced, 24000)
+    return dst_path, {
+        "duration_s": round(len(sliced) / 24000.0, 2),
+        "sample_rate": 24000,
+        "channels": 1,
+        "start_s": round(i0 / 24000.0, 3),
+        "end_s": round(i1 / 24000.0, 3),
+    }
+
+
+def ss_slices_dir() -> Path:
+    return Path(tempfile.gettempdir()) / "ss_slices"
+
+
+def cleanup_ss_slices(*, max_age_s: float = 3600.0, keep: Optional[Path] = None) -> int:
+    """Remove stale ephemeral STT/preview slices under %TEMP%/ss_slices."""
+    slice_dir = ss_slices_dir()
+    if not slice_dir.is_dir():
+        return 0
+    keep_resolved = keep.resolve() if keep is not None else None
+    now = time.time()
+    removed = 0
+    for path in slice_dir.glob("slice_*.wav"):
+        try:
+            if keep_resolved is not None and path.resolve() == keep_resolved:
+                continue
+            age = now - path.stat().st_mtime
+            if age >= max_age_s:
+                path.unlink(missing_ok=True)
+                removed += 1
+        except OSError:
+            continue
+    return removed
