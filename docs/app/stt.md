@@ -18,6 +18,6 @@ Tamaños que el runtime acepta: `tiny`, `base`, `small`, `medium`, `large-v3-tur
 
 ## Pendiente
 
-Parakeet y Moonshine están en el catálogo con `runtime_supported: false` (bloqueados para descarga/activación) hasta disponer del worker ONNX/GGUF correspondiente.
+Parakeet y Moonshine están en el catálogo con `runtime_supported: false` y `engine: onnx-asr` (bloqueados a propósito). El camino previsto es entradas GGUF CrispASR (`STT_MODEL_BACKEND` ya mapea `parakeet`/`moonshine`) más tests que reemplacen el 501 actual; no promover ONNX sin worker dedicado.
 
 El camino en vivo local no usa `/transcribe`. El detalle, incluido el endpoint externo, está en [live-captions.md](live-captions.md).
