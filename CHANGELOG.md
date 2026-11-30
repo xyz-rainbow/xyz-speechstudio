@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-01
+
+### Added
+
+- Live Captions overlay Start/Stop lifecycle with HWND anchoring (multi-monitor clamp) and Windows real-audio smoke notes.
+- Soft SpeakerProfile fields (`assets[]`, `ready_for`) with identity profiles that do not require a TTS engine up front.
+- Cross-process JSON file locks for profiles, history, and settings; legacy data migration report on orchestrator startup.
+- VoiceDesign Personalizada profiles (`source` + `design_instruct`), lazy multi-engine ref adapt, and Persona k3s deploy/consent checklist.
+
+### Fixed
+
+- Read-selection hotkey prefers `ShortcutState::Released`, restores last text HWND, and retries UIA after Alt menu focus steal.
+- XTTS/pytts pin `transformers==4.46.3` alongside `six==1.17.0` to avoid gpt_inference breakage.
+
+### Changed
+
+- Docs: Fish Speech catalog `runtime_supported: true`; Parakeet/Moonshine remain blocked until CrispASR GGUF entries.
+
 ## [0.2.1] - 2026-11-27
 
 ### Added

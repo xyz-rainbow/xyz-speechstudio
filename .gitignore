@@ -33,6 +33,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+tmp_pytest_basetemp/
 
 # node / vite
 node_modules/
