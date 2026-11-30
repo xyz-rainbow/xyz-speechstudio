@@ -31,6 +31,7 @@ class VoiceDesignSaveRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     language: str = "Spanish"
     sample_text: str = Field(..., min_length=2, max_length=500)
+    instructions: str = Field(default="", max_length=600)
     engine: Literal[
         "qwen",
         "chatterbox",
@@ -102,6 +103,7 @@ def voice_design_preview(req: VoiceDesignPreviewRequest):
 
     pid = uuid.uuid4().hex[:12]
     out_wav = _vd_tmp_dir() / f"vd_{pid}.wav"
+    instruct = req.instructions.strip()
     try:
         res = crispasr.synthesize_tts(
             engine="qwen",
@@ -110,7 +112,7 @@ def voice_design_preview(req: VoiceDesignPreviewRequest):
             language=req.language,
             model_dir=mdir,
             model_path=model_path,
-            instruct=req.instructions.strip(),
+            instruct=instruct,
             device=dev,  # type: ignore[arg-type]
         )
     except InterruptedError as exc:
@@ -122,6 +124,8 @@ def voice_design_preview(req: VoiceDesignPreviewRequest):
     except Exception as exc:
         out_wav.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"VoiceDesign synthesis failed: {exc}")
+
+    (_vd_tmp_dir() / f"vd_{pid}.txt").write_text(instruct, encoding="utf-8")
 
     return {
         "preview_id": pid,
@@ -150,11 +154,24 @@ def voice_design_save(req: VoiceDesignSaveRequest):
     if not src_wav.is_file():
         raise HTTPException(status_code=404, detail="Generate a VoiceDesign preview first before saving.")
 
+    instruct = (req.instructions or "").strip()
+    if not instruct:
+        instruct_path = _vd_tmp_dir() / f"vd_{req.preview_id}.txt"
+        if instruct_path.is_file():
+            instruct = instruct_path.read_text(encoding="utf-8").strip()
+    if len(instruct) < 3:
+        raise HTTPException(
+            status_code=400,
+            detail="VoiceDesign instructions are required to save a Personalizada profile.",
+        )
+
     prof = profiles.create_profile(
         name=req.name.strip(),
         language=req.language.strip() or "Spanish",
         engine=req.engine,
         ref_audio_path=str(src_wav),
         ref_text=req.sample_text.strip(),
+        source="voice_design",
+        design_instruct=instruct,
     )
     return {"profile": prof.model_dump()}

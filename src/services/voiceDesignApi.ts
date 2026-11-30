@@ -64,6 +64,7 @@ export async function saveVoiceDesignProfile(
     name: string;
     language: string;
     sample_text: string;
+    instructions: string;
     engine?: EngineKind;
   }
 ): Promise<VoiceProfile> {

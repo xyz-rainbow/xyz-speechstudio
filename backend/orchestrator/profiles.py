@@ -61,6 +61,9 @@ class VoiceProfile(BaseModel):
     spk_path: str = ""
     rvq_path: str = ""
     ready: bool = False
+    # "voice_design" = created via Personalizada (Qwen VoiceDesign --instruct); empty = clone/upload.
+    source: str = ""
+    design_instruct: str = ""
     created_at: float
     updated_at: float
 
@@ -191,6 +194,8 @@ def create_profile(
     engine: str,
     ref_audio_path: str,
     ref_text: str,
+    source: str = "",
+    design_instruct: str = "",
 ) -> VoiceProfile:
     profiles = _read_all()
     base_id = _slugify(name)
@@ -236,6 +241,8 @@ def create_profile(
         spk_path=str(pdir / "voice.spk"),
         rvq_path=str(pdir / "voice.rvq"),
         ready=_is_inline_clone_ready(engine, stored_audio),
+        source=(source or "").strip(),
+        design_instruct=(design_instruct or "").strip(),
         created_at=now,
         updated_at=now,
     )

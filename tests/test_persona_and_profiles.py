@@ -183,6 +183,35 @@ def test_trim_aligns_transcript_on_word_boundaries_and_restores_original_text(tm
     assert restored.ref_original_text == original_text
 
 
+def test_voice_design_profile_persists_instruct(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prof_dir = tmp_path / "profiles"
+    monkeypatch.setattr(profiles, "DEFAULT_PROFILES_DIR", prof_dir)
+    monkeypatch.setattr(profiles, "PROFILES_JSON", prof_dir / "profiles.json")
+    monkeypatch.setattr(profiles, "ensure_data_dirs", lambda: prof_dir.mkdir(parents=True, exist_ok=True))
+
+    src = tmp_path / "vd_preview.wav"
+    _write_stereo_wav(src, sr=24000, seconds=4.0)
+    instruct = "Calm, warm Spanish narrator, mid-low register."
+
+    created = profiles.create_profile(
+        name="Designed Voice",
+        language="Spanish",
+        engine="qwen",
+        ref_audio_path=str(src),
+        ref_text="Hola, esta es una muestra.",
+        source="voice_design",
+        design_instruct=instruct,
+    )
+    assert created.source == "voice_design"
+    assert created.design_instruct == instruct
+    reloaded = profiles.get_profile(created.id)
+    assert reloaded is not None
+    assert reloaded.source == "voice_design"
+    assert reloaded.design_instruct == instruct
+
+
 def test_persona_documentation_exists_and_covers_k3s_contract() -> None:
     doc = (ROOT / "docs" / "app" / "persona.md").read_text(encoding="utf-8")
     assert "/v1/personas" in doc

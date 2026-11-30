@@ -1364,6 +1364,12 @@ def _resolve_execution_tts_entry(
     return entry, None
 
 
+def _is_voicedesign_entry(entry: Optional[downloader.CatalogModelEntry]) -> bool:
+    if entry is None:
+        return False
+    return "voicedesign" in (entry.id or "").lower() or "voicedesign" in (entry.name or "").lower()
+
+
 def _run_crispasr_tts(
     *,
     entry: Optional[downloader.CatalogModelEntry],
@@ -1375,6 +1381,7 @@ def _run_crispasr_tts(
     voice: Optional[str] = None,
     ref_audio: Optional[Path] = None,
     ref_text: Optional[str] = None,
+    instruct: Optional[str] = None,
     device: str = "gpu",
     force_stop_captions: bool = False,
     preferred_quant: Optional[str] = None,
@@ -1444,26 +1451,26 @@ def _run_crispasr_tts(
             force_stop_captions=force_stop_captions,
         )
 
-    prepped_ref = ref_audio
-    if ref_audio is not None and ref_audio.is_file():
+    instruct_text = (instruct or "").strip() or None
+    # VoiceDesign uses --instruct only; never force a clone reference into CrispASR.
+    prepped_ref = None if instruct_text else ref_audio
+    if prepped_ref is not None and prepped_ref.is_file():
         from .audio_adaptation import get_engine_audio_spec
 
         spec = get_engine_audio_spec(engine)
         # Engine-adapted refs (Fish 44.1 kHz, XTTS 22.05 kHz, …) must not be forced to 24 kHz.
-        already_engine_adapted = ref_audio.name.startswith("adapted_")
+        already_engine_adapted = prepped_ref.name.startswith("adapted_")
         skip_force_24k = already_engine_adapted or (
             spec.target_sample_rate_hz is not None and spec.target_sample_rate_hz != 24000
         )
-        if skip_force_24k:
-            prepped_ref = ref_audio
-        else:
-            dst_24k = ref_audio.with_name(f"{ref_audio.stem}_24k.wav")
-            if ref_audio.name in ("ref_24k.wav", "ref_trim_24k.wav"):
-                dst_24k = ref_audio
+        if not skip_force_24k:
+            dst_24k = prepped_ref.with_name(f"{prepped_ref.stem}_24k.wav")
+            if prepped_ref.name in ("ref_24k.wav", "ref_trim_24k.wav"):
+                dst_24k = prepped_ref
             try:
-                prepped_ref, _ = audio_prep.ensure_ref_24k(ref_audio, dst=dst_24k)
+                prepped_ref, _ = audio_prep.ensure_ref_24k(prepped_ref, dst=dst_24k)
             except Exception:
-                prepped_ref = ref_audio
+                pass
 
     try:
         res = crispasr.synthesize_tts(
@@ -1477,6 +1484,7 @@ def _run_crispasr_tts(
             voice=voice,
             ref_audio=prepped_ref,
             ref_text=ref_text,
+            instruct=instruct_text,
             device=dev,
         )
     except InterruptedError as exc:
@@ -1650,6 +1658,28 @@ def _run_tts(
         voice_mode = entry.capabilities.voice_mode if entry.capabilities else "clone_profile"
         prefer_crispasr = (entry.active_runtime or "crispasr") != "python"
         if prefer_crispasr and crispasr.supports_engine(entry.engine, model_dir=model_dir, device=tts_dev):
+            if _is_voicedesign_entry(entry):
+                instruct = (getattr(prof, "design_instruct", None) or "").strip() if prof else ""
+                if not instruct:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            "VoiceDesign needs a Personalizada profile with saved instructions. "
+                            "Open Personalizada, design a voice, and save it — or switch to Qwen Base to clone a WAV profile."
+                        ),
+                    )
+                return _run_crispasr_tts(
+                    entry=entry,
+                    engine=entry.engine,
+                    speaker_name=prof.name if prof else entry.name,
+                    text=text,
+                    lang=lang,
+                    out_path=out_path,
+                    instruct=instruct,
+                    device=tts_dev,
+                    force_stop_captions=force_stop_captions,
+                    preferred_quant=preferred_quant,
+                )
             if voice_mode == "builtin_voices" or (
                 entry.engine in ("f5", "f5-tts") and "gguf" in entry.id.lower() and prof is None
             ):

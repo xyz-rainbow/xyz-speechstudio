@@ -126,6 +126,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
         name: voiceName.trim(),
         language,
         sample_text: sampleText.trim(),
+        instructions: instructions.trim(),
         engine: "qwen",
       });
       onSaved(prof);

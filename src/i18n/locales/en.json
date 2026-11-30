@@ -61,7 +61,9 @@
     "removeLanguage": "Remove language pack",
     "profileReady": "Ready",
     "profileWillAdapt": "Will adapt",
-    "profileNoCloning": "No cloning"
+    "profileNoCloning": "No cloning",
+    "voiceDesignRequiredHint": "VoiceDesign only uses Custom (Personalizada) profiles. Design and save a voice, or switch to Qwen Base to clone a WAV profile.",
+    "voiceDesignConfigureCta": "Open Custom"
   },
   "profiles": {
     "title": "Voice Profiles",

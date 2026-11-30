@@ -117,6 +117,10 @@ export interface VoiceProfile {
   spk_path: string;
   rvq_path: string;
   ready: boolean;
+  /** "voice_design" when created via Personalizada (Qwen VoiceDesign). */
+  source?: string;
+  /** CrispASR --instruct text for VoiceDesign synthesis. */
+  design_instruct?: string;
   created_at: number;
   updated_at: number;
 }

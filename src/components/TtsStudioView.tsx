@@ -410,8 +410,14 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
 
   const installMode = activeEntry?.capabilities?.install_mode ?? "shared_weights";
   const voiceMode = activeEntry?.capabilities?.voice_mode ?? "clone_profile";
-  const usesCloneProfiles = !isEndpointMode && voiceMode === "clone_profile";
-  const usesBuiltinVoices = !isEndpointMode && voiceMode === "builtin_voices";
+  const isVoiceDesignModel =
+    !isEndpointMode &&
+    ((activeEntry?.id || "").toLowerCase().includes("voicedesign") ||
+      (settings.active_tts_model || "").toLowerCase().includes("voicedesign") ||
+      (activeModelId || "").toLowerCase().includes("voicedesign"));
+  const usesVoiceDesignProfiles = isVoiceDesignModel;
+  const usesCloneProfiles = !isEndpointMode && !isVoiceDesignModel && voiceMode === "clone_profile";
+  const usesBuiltinVoices = !isEndpointMode && !isVoiceDesignModel && voiceMode === "builtin_voices";
 
   useEffect(() => {
     if (!baseUrl || !usesBuiltinVoices || !activeEntry?.id) {
@@ -548,6 +554,13 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   const userCloneProfiles = usesCloneProfiles
     ? profiles.filter((p) => Boolean((p.ref_audio_path || "").trim()))
     : [];
+  const voiceDesignProfiles = usesVoiceDesignProfiles
+    ? profiles.filter(
+        (p) =>
+          (p.source || "").trim() === "voice_design" &&
+          Boolean((p.design_instruct || "").trim())
+      )
+    : [];
   const packAsProfiles: VoiceProfile[] = isXyzIoquendoModel
     ? packVoices.map((v) => ({
         id: v.id,
@@ -563,11 +576,13 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
         updated_at: 0,
       }))
     : [];
-  const visibleProfiles = usesCloneProfiles
-    ? isXyzIoquendoModel
-      ? packAsProfiles
-      : userCloneProfiles
-    : [];
+  const visibleProfiles = usesVoiceDesignProfiles
+    ? voiceDesignProfiles
+    : usesCloneProfiles
+      ? isXyzIoquendoModel
+        ? packAsProfiles
+        : userCloneProfiles
+      : [];
   const selectedProfile =
     visibleProfiles.find((p) => p.id === selectedProfileId) || visibleProfiles[0];
 
@@ -579,6 +594,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     activeEntry?.capabilities
   );
   const profileAdaptChip: "ready" | "will_adapt" | "no_cloning" | null = (() => {
+    if (usesVoiceDesignProfiles) return selectedProfile ? "ready" : null;
     if (usesBuiltinVoices || !activeCloneReq.supports_cloning) return "no_cloning";
     if (!usesCloneProfiles || !selectedProfile) return null;
     if (isXyzIoquendoModel) return "ready";
@@ -667,7 +683,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   };
 
   useEffect(() => {
-    if (!usesCloneProfiles) return;
+    if (!usesCloneProfiles && !usesVoiceDesignProfiles) return;
     if (visibleProfiles.some((p) => p.id === selectedProfileId)) return;
     if (visibleProfiles[0]) onSelectProfileId(visibleProfiles[0].id);
   }, [
@@ -677,6 +693,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     onSelectProfileId,
     visibleProfiles,
     usesCloneProfiles,
+    usesVoiceDesignProfiles,
   ]);
 
   useEffect(() => {
@@ -729,11 +746,13 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     !!text.trim() &&
     (isEndpointMode
       ? !!activeEp
-      : usesCloneProfiles
+      : usesVoiceDesignProfiles
         ? !!activeLocal?.runtime_supported && !!selectedProfile
-        : usesBuiltinVoices
-          ? !!activeLocal?.runtime_supported && availableLanguages.length > 0
-          : false);
+        : usesCloneProfiles
+          ? !!activeLocal?.runtime_supported && !!selectedProfile
+          : usesBuiltinVoices
+            ? !!activeLocal?.runtime_supported && availableLanguages.length > 0
+            : false);
 
   const buildSessionSignature = (targetText: string) =>
     [
@@ -755,7 +774,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   ) => {
     if (!baseUrl) return;
     if (isEndpointMode && !activeEp) return;
-    if (!isEndpointMode && usesCloneProfiles && !selectedProfile) return;
+    if (!isEndpointMode && (usesCloneProfiles || usesVoiceDesignProfiles) && !selectedProfile) return;
     if (!isEndpointMode && usesBuiltinVoices && !activeLocal?.runtime_supported) return;
 
     const targetText = textOverride ?? text;
@@ -1269,8 +1288,24 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                   {activeEp.voice || activeEp.model || t("synthesize.endpointActive")}
                 </span>
               )
-            ) : usesCloneProfiles ? (
+            ) : usesCloneProfiles || usesVoiceDesignProfiles ? (
               <>
+                {profileAdaptChip === "ready" && (
+                  <span
+                    className="whitespace-nowrap shrink-0 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200"
+                    title={t("synthesize.profileReady")}
+                  >
+                    {t("synthesize.profileReady")}
+                  </span>
+                )}
+                {profileAdaptChip === "will_adapt" && (
+                  <span
+                    className="whitespace-nowrap shrink-0 rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200"
+                    title={t("synthesize.profileWillAdapt")}
+                  >
+                    {t("synthesize.profileWillAdapt")}
+                  </span>
+                )}
                 <select
                   value={selectedProfile?.id || ""}
                   onChange={(e) => onSelectProfileId(e.target.value)}
@@ -1291,23 +1326,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                     ))
                   )}
                 </select>
-                {profileAdaptChip === "ready" && (
-                  <span
-                    className="whitespace-nowrap shrink-0 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200"
-                    title={t("synthesize.profileReady")}
-                  >
-                    {t("synthesize.profileReady")}
-                  </span>
-                )}
-                {profileAdaptChip === "will_adapt" && (
-                  <span
-                    className="whitespace-nowrap shrink-0 rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200"
-                    title={t("synthesize.profileWillAdapt")}
-                  >
-                    {t("synthesize.profileWillAdapt")}
-                  </span>
-                )}
-                {modelFamily === "qwen" && !isXyzIoquendoModel && (
+                {(usesVoiceDesignProfiles || (modelFamily === "qwen" && !isXyzIoquendoModel)) && (
                   <button
                     type="button"
                     onClick={() => setVoiceDesignOpen(true)}
@@ -1502,6 +1521,19 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
           </div>
         )}
 
+        {usesVoiceDesignProfiles && !selectedProfile && (
+          <div className="shrink-0 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-center justify-between gap-2">
+            <span>{t("synthesize.voiceDesignRequiredHint")}</span>
+            <button
+              type="button"
+              onClick={() => setVoiceDesignOpen(true)}
+              className="shrink-0 rounded-lg border border-amber-400/40 px-2.5 py-1 text-[11px] font-medium hover:bg-amber-500/20"
+            >
+              {t("synthesize.voiceDesignConfigureCta")}
+            </button>
+          </div>
+        )}
+
         {usesCloneProfiles && !selectedProfile && text.trim() && (
           <div className="shrink-0 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-center justify-between gap-2">
             <span>{t("synthesize.profileRequiredHint")}</span>
@@ -1580,7 +1612,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                 <Loader2 className="w-4 h-4 animate-spin" />
                 {t("synthesize.stop")}
               </BorderBeamButton>
-            ) : (
+            ) : usesVoiceDesignProfiles && !selectedProfile ? null : (
               <BorderBeamButton
                 disabled={!canSynthesize}
                 onClick={() => runSynth("play")}
@@ -1590,6 +1622,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
               </BorderBeamButton>
             )}
 
+            {!(usesVoiceDesignProfiles && !selectedProfile) && (
             <BorderBeamButton
               variant="emerald"
               disabled={!canSynthesize}
@@ -1602,6 +1635,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
               )}
               {t("synthesize.save")}
             </BorderBeamButton>
+            )}
           </div>
 
           <button
