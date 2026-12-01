@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::mem::{size_of, zeroed};
 use std::ptr::{self, null_mut};
@@ -496,8 +496,10 @@ fn list_audio_apps_inner() -> Result<Vec<AudioApp>, String> {
             .map_err(|e| e.to_string())?;
         scan.rows.retain(|row| row.pid != self_pid);
 
-        // Collect active audio session root PIDs (best-effort)
-        let mut audio_pids: HashSet<u32> = HashSet::new();
+        // Map app-tree root → WASAPI session process id (the process that is actually playing).
+        // Capturing a random Edge window PID misses sibling audio processes; loopback must
+        // target the session PID (or at least the app root that owns that tree).
+        let mut audio_session_by_root: HashMap<u32, u32> = HashMap::new();
         if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) {
             if let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
                 if let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) {
@@ -515,13 +517,13 @@ fn list_audio_apps_inner() -> Result<Vec<AudioApp>, String> {
                                 if control2.IsSystemSoundsSession().0 == 0 {
                                     continue;
                                 }
-                                let Ok(pid) = control2.GetProcessId() else {
+                                let Ok(session_pid) = control2.GetProcessId() else {
                                     continue;
                                 };
-                                if pid != 0 {
-                                    let root = app_root(pid, &scan.tree);
+                                if session_pid != 0 {
+                                    let root = app_root(session_pid, &scan.tree);
                                     if root != self_pid {
-                                        audio_pids.insert(root);
+                                        audio_session_by_root.insert(root, session_pid);
                                     }
                                 }
                             }
@@ -531,9 +533,11 @@ fn list_audio_apps_inner() -> Result<Vec<AudioApp>, String> {
             }
         }
 
-        // (label, exe_stem, hwnd, visible, minimized, has_audio)
-        let mut found: HashMap<u32, (String, String, isize, bool, bool, bool)> = HashMap::new();
+        // Key by app root so one Edge card maps to the audio-session capture PID.
+        // (label, exe_stem, hwnd, visible, minimized, has_audio, capture_pid)
+        let mut found: HashMap<u32, (String, String, isize, bool, bool, bool, u32)> = HashMap::new();
         for row in scan.rows {
+            let root = app_root(row.pid, &scan.tree);
             let exe = scan
                 .tree
                 .get(&row.pid)
@@ -541,38 +545,55 @@ fn list_audio_apps_inner() -> Result<Vec<AudioApp>, String> {
                 .unwrap_or_default();
             let stem = exe_stem(&exe);
             let label = window_label(&exe, &row.title);
-            let has_audio = audio_pids.contains(&row.pid);
-            let replace = match found.get(&row.pid) {
+            let capture_pid = audio_session_by_root
+                .get(&root)
+                .copied()
+                .unwrap_or(root);
+            let has_audio = audio_session_by_root.contains_key(&root);
+            let replace = match found.get(&root) {
                 None => true,
-                Some((_, _, _, prev_vis, prev_min, _)) => {
-                    (row.visible && !prev_vis) || (!row.minimized && *prev_min)
+                Some((_, _, _, prev_vis, prev_min, prev_audio, _)) => {
+                    (has_audio && !prev_audio)
+                        || (row.visible && !prev_vis)
+                        || (!row.minimized && *prev_min)
                 }
             };
             if replace {
                 found.insert(
-                    row.pid,
-                    (label, stem, row.hwnd, row.visible, row.minimized, has_audio),
+                    root,
+                    (
+                        label,
+                        stem,
+                        row.hwnd,
+                        row.visible,
+                        row.minimized,
+                        has_audio,
+                        capture_pid,
+                    ),
                 );
             }
         }
 
-        for pid in audio_pids {
-            if found.contains_key(&pid) {
+        for (root, session_pid) in &audio_session_by_root {
+            if found.contains_key(root) {
                 continue;
             }
             let exe = scan
                 .tree
-                .get(&pid)
+                .get(session_pid)
                 .map(|(_, name)| name.clone())
                 .filter(|name| !name.is_empty() && !is_shell_exe(name))
-                .unwrap_or_else(|| format!("pid {pid}"));
+                .unwrap_or_else(|| format!("pid {session_pid}"));
             let stem = exe_stem(&exe);
-            found.insert(pid, (stem.clone(), stem, 0, false, false, true));
+            found.insert(
+                *root,
+                (stem.clone(), stem, 0, false, false, true, *session_pid),
+            );
         }
 
         let mut apps: Vec<AudioApp> = found
             .into_iter()
-            .map(|(pid, (name, stem, hwnd, _, _, has_audio))| {
+            .map(|(_root, (name, stem, hwnd, _, _, has_audio, capture_pid))| {
                 let thumbnail = if hwnd != 0 {
                     capture_window_thumbnail(hwnd)
                 } else {
@@ -584,7 +605,7 @@ fn list_audio_apps_inner() -> Result<Vec<AudioApp>, String> {
                     None
                 };
                 AudioApp {
-                    pid,
+                    pid: capture_pid,
                     name,
                     app_name: Some(stem),
                     stream_index: None,
@@ -1017,6 +1038,9 @@ fn capture_stream_loop<S: std::io::Read + std::io::Write + Send + 'static>(
     let reader_stop = stop.clone();
     let reader_app = app.clone();
     let reader_socket = socket.clone();
+    let mut voiced_frames: u64 = 0;
+    let mut total_frames: u64 = 0;
+    let mut silence_warned = false;
     let reader = thread::spawn(move || loop {
         if reader_stop.load(Ordering::SeqCst) {
             break;
@@ -1069,6 +1093,7 @@ fn capture_stream_loop<S: std::io::Read + std::io::Write + Send + 'static>(
             break;
         }
         let mut mono = Vec::with_capacity(count as usize);
+        let mut peak = 0.0f32;
         if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 == 0 && !data.is_null() && block > 0 {
             for frame in 0..count as usize {
                 let mut sum = 0.0f32;
@@ -1077,13 +1102,27 @@ fn capture_stream_loop<S: std::io::Read + std::io::Write + Send + 'static>(
                     let sample_i16 = unsafe { *data.add(offset).cast::<i16>() };
                     sum += sample_i16 as f32 / 32768.0;
                 }
-                mono.push(sum / channels as f32);
+                let sample = sum / channels as f32;
+                peak = peak.max(sample.abs());
+                mono.push(sample);
             }
         } else {
             mono.resize(count as usize, 0.0);
         }
         unsafe { capture.ReleaseBuffer(count).ok() };
         for frame in resampler.push_mono(&mono) {
+            total_frames = total_frames.saturating_add(1);
+            if peak >= 0.01 {
+                voiced_frames = voiced_frames.saturating_add(1);
+            }
+            // ~3 s of 100 ms frames with no measurable audio → wrong PID / paused media.
+            if !silence_warned && total_frames >= 30 && voiced_frames == 0 {
+                silence_warned = true;
+                emit_json(
+                    &app,
+                    r#"{"type":"status","text":"no_audio"}"#,
+                );
+            }
             let mut sock = socket.lock().unwrap();
             if sock.send(Message::Binary(frame)).is_err() {
                 stop.store(true, Ordering::SeqCst);
@@ -1112,11 +1151,17 @@ pub fn start_live_captions(
         return Err("Pick an application first".into());
     }
     stop_live_captions()?;
+    // Resolve to app-tree root so a child HWND/PID still covers Edge audio siblings
+    // when the UI did not already pass the WASAPI session PID.
+    let tree = process_tree();
+    let capture_pid = app_root(pid, &tree);
     let stop = Arc::new(AtomicBool::new(false));
     let done = Arc::new((Mutex::new(false), Condvar::new()));
     let thread_stop = stop.clone();
     let thread_done = done.clone();
-    thread::spawn(move || capture_loop(app, pid, ws_url, language, thread_stop, thread_done));
+    thread::spawn(move || {
+        capture_loop(app, capture_pid, ws_url, language, thread_stop, thread_done)
+    });
     *RUN.lock().unwrap() = Some(Run { stop, done });
     Ok(())
 }

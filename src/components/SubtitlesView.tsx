@@ -184,6 +184,10 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
         }
         return;
       }
+      if (body.type === "status" && body.text === "no_audio") {
+        setError(t("subtitles.noAudio"));
+        return;
+      }
       if (body.type === "partial") {
         setLive(body.text);
         setError("");
@@ -207,7 +211,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       disposed = true;
       unlisten?.();
     };
-  }, [settings.captions_max_history, stopSession]);
+  }, [settings.captions_max_history, stopSession, t]);
 
   // Overlay X / Overlay toggle-off → stop captions and eject STT.
   useEffect(() => {
@@ -316,26 +320,44 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
   const onSelectWindow = useCallback(
     (row: AudioAppRow) => {
       const key = rowKey(row);
+      const prev = apps.find((item) => rowKey(item) === selected) || null;
       setSelected(key);
-      // Keep the clicked row (incl. hwnd) even if a later refresh reshuffles apps[].
-      setApps((prev) => {
-        const idx = prev.findIndex((item) => rowKey(item) === key);
-        if (idx < 0) return [row, ...prev];
-        const next = prev.slice();
+      // Keep the clicked row (incl. hwnd/capture pid) even if a later refresh reshuffles apps[].
+      setApps((list) => {
+        const idx = list.findIndex((item) => rowKey(item) === key);
+        if (idx < 0) return [row, ...list];
+        const next = list.slice();
         next[idx] = { ...next[idx], ...row };
         return next;
       });
       const hwnd = row.hwnd ?? null;
-      if (hwnd == null) return;
-      if (runningRef.current || startedViaStartRef.current) {
-        // Active session: snap without leaving the media app unfocused.
-        void snapOverlayToSelection(hwnd);
-      } else {
-        // Preview only: move if already visible (no activate).
-        void positionOverlayWindow(hwnd);
+      if (hwnd != null) {
+        if (runningRef.current || startedViaStartRef.current) {
+          void snapOverlayToSelection(hwnd);
+        } else {
+          void positionOverlayWindow(hwnd);
+        }
+      }
+      // Hot-swap capture when the selected process changes mid-session.
+      // Overlay-only moves left audio stuck on the previous PID (Edge siblings).
+      if (runningRef.current && baseUrl && row.pid && row.pid !== prev?.pid) {
+        void (async () => {
+          try {
+            let modelQuery = "";
+            if (settings.stt_source === "local" && settings.active_stt_model) {
+              modelQuery = `?model_id=${encodeURIComponent(settings.active_stt_model)}`;
+            }
+            const wsUrl = baseUrl.replace(/^http/i, "ws") + `/api/captions/stream${modelQuery}`;
+            await stopLiveCaptions().catch(() => {});
+            await startLiveCaptions(row.pid, wsUrl, "auto", row.stream_index);
+            if (hwnd != null) await snapOverlayToSelection(hwnd);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          }
+        })();
       }
     },
-    [snapOverlayToSelection]
+    [apps, baseUrl, selected, settings.active_stt_model, settings.stt_source, snapOverlayToSelection]
   );
 
   // Re-anchor overlay while captions run (window move / multi-monitor / window change).

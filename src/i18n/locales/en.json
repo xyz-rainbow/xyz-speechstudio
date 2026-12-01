@@ -264,6 +264,7 @@
     "noApps": "No windows found",
     "refreshApps": "Refresh",
     "waiting": "Waiting for speech",
+    "noAudio": "No audio from this window. Pick a source with the Audio badge and keep media playing.",
     "history": "Session",
     "copySession": "Copy session",
     "copied": "Copied",

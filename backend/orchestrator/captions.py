@@ -74,7 +74,7 @@ def _selected_local_is_runnable() -> Optional[str]:
     return None
 
 
-async def _proxy_local(ws: WebSocket, supervisor_inst=None) -> None:
+async def _proxy_local(ws: WebSocket, supervisor_inst=None, model_id: Optional[str] = None) -> None:
     if supervisor_inst is None:
         from .main import supervisor as supervisor_inst
     blocked = _selected_local_is_runnable()
@@ -84,7 +84,8 @@ async def _proxy_local(ws: WebSocket, supervisor_inst=None) -> None:
     try:
         from .main import ensure_stt_loaded
 
-        handle = await asyncio.to_thread(ensure_stt_loaded)
+        # Honor ?model_id= from the Live Captions socket (same id SubtitlesView just loaded).
+        handle = await asyncio.to_thread(ensure_stt_loaded, model_id=model_id or None)
     except Exception as exc:
         await _send(ws, "error", str(exc))
         return
@@ -361,6 +362,10 @@ async def handle_caption_socket(
                     supervisor_inst=supervisor_inst,
                 )
             else:
-                await _proxy_local(ws, supervisor_inst=supervisor_inst)
+                await _proxy_local(
+                    ws,
+                    supervisor_inst=supervisor_inst,
+                    model_id=entry.id if entry is not None else (model_id or None),
+                )
     finally:
         supervisor_inst.live_captions_active = False

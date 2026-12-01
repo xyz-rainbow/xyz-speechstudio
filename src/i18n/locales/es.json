@@ -264,6 +264,7 @@
     "noApps": "No hay ventanas disponibles",
     "refreshApps": "Actualizar",
     "waiting": "Esperando voz",
+    "noAudio": "No llega audio de esta ventana. Elige una fuente con badge Audio y mantén el medio en reproducción.",
     "history": "Sesión",
     "copySession": "Copiar sesión",
     "copied": "Copiado",
