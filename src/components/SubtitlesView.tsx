@@ -274,11 +274,11 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       const wsUrl = baseUrl.replace(/^http/i, "ws") + `/api/captions/stream${query}`;
 
       // Listener must be attached before native capture can emit `started`.
+      // Start capture BEFORE showing the overlay so we do not steal focus from Edge
+      // (focus steal pauses media → endless "Waiting for speech").
       gate = await armCaptionStartGate(12_000);
-      await showOverlayWindow(selectedRow.hwnd ?? null);
       await startLiveCaptions(selectedRow.pid, wsUrl, "auto", selectedRow.stream_index);
       await gate.wait;
-      // Re-assert visibility/position after capture is ready (WebView create can race).
       await showOverlayWindow(selectedRow.hwnd ?? null);
       await setCaptionsLock(baseUrl, true);
       armed = true;
@@ -328,10 +328,10 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       const hwnd = row.hwnd ?? null;
       if (hwnd == null) return;
       if (runningRef.current || startedViaStartRef.current) {
-        // Active captions session: force show + bottom-center on the new HWND.
+        // Active session: snap without leaving the media app unfocused.
         void snapOverlayToSelection(hwnd);
       } else {
-        // Overlay preview only: move if already visible (SetWindowPos in Rust).
+        // Preview only: move if already visible (no activate).
         void positionOverlayWindow(hwnd);
       }
     },
@@ -339,12 +339,12 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
   );
 
   // Re-anchor overlay while captions run (window move / multi-monitor / window change).
+  // Use position only (no show/activate) so we never pause the target app's media.
   useEffect(() => {
     if (!running || selectedRow?.hwnd == null) return;
     const hwnd = selectedRow.hwnd;
     const gen = ++anchorGenRef.current;
-    // Force snap immediately when the selected HWND changes (do not keep old drag pos).
-    void snapOverlayToSelection(hwnd);
+    void positionOverlayWindow(hwnd);
     const tick = () => {
       if (anchorGenRef.current !== gen || !runningRef.current) return;
       void positionOverlayWindow(hwnd);
@@ -354,7 +354,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       anchorGenRef.current += 1;
       window.clearInterval(id);
     };
-  }, [running, selectedRow?.hwnd, snapOverlayToSelection]);
+  }, [running, selectedRow?.hwnd]);
 
   const sessionText = [...history, live.trim()].filter(Boolean).join("\n");
 

@@ -178,13 +178,20 @@ fn windows_overlay_physical(hwnd_raw: i64) -> Option<(i32, i32)> {
 
 /// Move the overlay with Win32 SetWindowPos. Tauri set_position alone often leaves
 /// transparent always-on-top windows stuck on the previous monitor/drag position.
-fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32) {
+///
+/// Important: never activate the overlay. Activating it steals focus from Edge/Discord
+/// and many players pause → Live Captions stay on "Waiting for speech".
+fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32, reveal: bool) {
     #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
             SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW,
         };
         if let Ok(overlay_hwnd) = win.hwnd() {
+            let mut flags = SWP_NOSIZE | SWP_NOACTIVATE;
+            if reveal {
+                flags |= SWP_SHOWWINDOW;
+            }
             unsafe {
                 let _ = SetWindowPos(
                     overlay_hwnd,
@@ -193,7 +200,7 @@ fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32) {
                     y,
                     0,
                     0,
-                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    flags,
                 );
             }
         }
@@ -201,12 +208,39 @@ fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32) {
     let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
 }
 
+#[cfg(windows)]
+fn restore_focus_to_target(hwnd_raw: i64) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IsIconic, IsWindow, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+    if hwnd_raw == 0 {
+        return;
+    }
+    unsafe {
+        let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return;
+        }
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+#[cfg(not(windows))]
+fn restore_focus_to_target(_hwnd_raw: i64) {}
+
 async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Result<tauri::WebviewWindow, String> {
     let (x, y) = resolve_overlay_placement_physical(app, hwnd);
     if let Some(win) = app.get_webview_window("overlay") {
-        apply_overlay_screen_pos(&win, x, y);
-        win.show().map_err(|e| e.to_string())?;
+        // Reveal without activating (SWP_NOACTIVATE). Avoid win.show() focus steal.
+        apply_overlay_screen_pos(&win, x, y, true);
         let _ = win.set_always_on_top(true);
+        if let Some(target) = hwnd.filter(|h| *h != 0) {
+            restore_focus_to_target(target);
+        }
         return Ok(win);
     }
 
@@ -222,12 +256,15 @@ async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Res
     .always_on_top(true)
     .skip_taskbar(true)
     .resizable(true)
-    .shadow(false);
+    .shadow(false)
+    .focused(false);
 
     let win = builder.build().map_err(|e| e.to_string())?;
-    apply_overlay_screen_pos(&win, x, y);
-    let _ = win.show();
+    apply_overlay_screen_pos(&win, x, y, true);
     let _ = win.set_always_on_top(true);
+    if let Some(target) = hwnd.filter(|h| *h != 0) {
+        restore_focus_to_target(target);
+    }
     Ok(win)
 }
 
@@ -276,7 +313,8 @@ async fn position_overlay(app: tauri::AppHandle, hwnd: Option<i64>) -> Result<()
         if !win.is_visible().unwrap_or(false) {
             return Ok(());
         }
-        apply_overlay_screen_pos(&win, x, y);
+        // Move only — do not SHOWWINDOW/activate (keeps Edge/Discord audio playing).
+        apply_overlay_screen_pos(&win, x, y, false);
         let _ = win.set_always_on_top(true);
     }
     Ok(())
