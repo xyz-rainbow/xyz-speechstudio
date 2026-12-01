@@ -185,7 +185,8 @@ fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32, reveal: 
     #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW,
+            SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW,
+            SW_SHOWNOACTIVATE,
         };
         if let Ok(overlay_hwnd) = win.hwnd() {
             let mut flags = SWP_NOSIZE | SWP_NOACTIVATE;
@@ -202,6 +203,10 @@ fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32, reveal: 
                     0,
                     flags,
                 );
+                // After Tauri hide(), SWP_SHOWWINDOW alone is often not enough for WebView2.
+                if reveal {
+                    let _ = ShowWindow(overlay_hwnd, SW_SHOWNOACTIVATE);
+                }
             }
         }
     }
@@ -235,8 +240,9 @@ fn restore_focus_to_target(_hwnd_raw: i64) {}
 async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Result<tauri::WebviewWindow, String> {
     let (x, y) = resolve_overlay_placement_physical(app, hwnd);
     if let Some(win) = app.get_webview_window("overlay") {
-        // Reveal without activating (SWP_NOACTIVATE). Avoid win.show() focus steal.
         apply_overlay_screen_pos(&win, x, y, true);
+        // Required to reverse a previous hide_overlay() — native flags alone can leave it hidden.
+        let _ = win.show();
         let _ = win.set_always_on_top(true);
         if let Some(target) = hwnd.filter(|h| *h != 0) {
             restore_focus_to_target(target);
@@ -261,6 +267,7 @@ async fn ensure_overlay_window(app: &tauri::AppHandle, hwnd: Option<i64>) -> Res
 
     let win = builder.build().map_err(|e| e.to_string())?;
     apply_overlay_screen_pos(&win, x, y, true);
+    let _ = win.show();
     let _ = win.set_always_on_top(true);
     if let Some(target) = hwnd.filter(|h| *h != 0) {
         restore_focus_to_target(target);

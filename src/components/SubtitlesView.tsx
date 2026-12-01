@@ -278,9 +278,10 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       const wsUrl = baseUrl.replace(/^http/i, "ws") + `/api/captions/stream${query}`;
 
       // Listener must be attached before native capture can emit `started`.
-      // Start capture BEFORE showing the overlay so we do not steal focus from Edge
-      // (focus steal pauses media → endless "Waiting for speech").
       gate = await armCaptionStartGate(12_000);
+      // Show overlay up front (and again after start). show_overlay restores focus to the
+      // target HWND so Edge/Discord keep playing after Stop→Start.
+      await showOverlayWindow(selectedRow.hwnd ?? null);
       await startLiveCaptions(selectedRow.pid, wsUrl, "auto", selectedRow.stream_index);
       await gate.wait;
       await showOverlayWindow(selectedRow.hwnd ?? null);
