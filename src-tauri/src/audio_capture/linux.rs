@@ -240,7 +240,7 @@ fn capture_loop(
             serde_json::to_string(&language).unwrap_or_else(|_| "\"auto\"".into())
         );
         socket
-            .send(Message::Text(start))
+            .send(Message::Text(start.into()))
             .map_err(|err| err.to_string())?;
         let socket = Arc::new(Mutex::new(socket));
         let reader_stop = stop.clone();
@@ -280,7 +280,7 @@ fn capture_loop(
                     while pending.len() >= FRAME_BYTES {
                         let frame: Vec<u8> = pending.drain(..FRAME_BYTES).collect();
                         let mut sock = socket.lock().unwrap();
-                        if sock.send(Message::Binary(frame)).is_err() {
+                        if sock.send(Message::Binary(frame.into())).is_err() {
                             stop.store(true, Ordering::SeqCst);
                             break;
                         }
