@@ -88,7 +88,7 @@ jobs:
           cp "$FOUND" ".packaging/dist/${OUT_NAME}"
           test -s ".packaging/dist/${OUT_NAME}"
           shasum -a 256 ".packaging/dist/${OUT_NAME}" 2>/dev/null || sha256sum ".packaging/dist/${OUT_NAME}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: SpeechStudio-${{ matrix.os }}
           path: .packaging/dist/*
@@ -144,7 +144,7 @@ jobs:
           $setup = "installer\Output\SpeechStudio_${ver}_Setup.exe"
           if (-not (Test-Path -LiteralPath $setup)) { throw "Missing $setup" }
           Get-FileHash -LiteralPath $setup -Algorithm SHA256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: SpeechStudio-Windows-x64
           path: installer/Output/SpeechStudio_${{ steps.ver.outputs.version }}_Setup.exe
