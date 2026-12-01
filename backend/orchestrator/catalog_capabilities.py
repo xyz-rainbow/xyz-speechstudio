@@ -118,13 +118,16 @@ _ENGINE_DEFAULTS: dict[str, dict[str, Any]] = {
     "parakeet": {
         "install_mode": "shared_weights",
         "voice_mode": "builtin_voices",
-        "quant_policy": "onnx",
-        "languages": [],
+        "quant_policy": "gguf",
+        "languages": [
+            "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "uk", "cs", "sk",
+            "sl", "hr", "bg", "ro", "hu", "el", "sv", "da", "fi", "et", "lv", "lt", "mt",
+        ],
     },
     "moonshine": {
         "install_mode": "shared_weights",
         "voice_mode": "builtin_voices",
-        "quant_policy": "onnx",
+        "quant_policy": "gguf",
         "languages": ["en"],
     },
 }

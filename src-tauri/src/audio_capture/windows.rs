@@ -918,7 +918,10 @@ fn connect_ws_with_timeout(
         if let Ok(addrs) = std::net::ToSocketAddrs::to_socket_addrs(&authority) {
             for addr in addrs {
                 if let Ok(stream) = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(3)) {
+                    // Short timeouts keep the shared read/write mutex from stalling captions.
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(40)));
+                    let _ = stream.set_write_timeout(Some(Duration::from_millis(80)));
+                    let _ = stream.set_nodelay(true);
                     let (sock, _) = tungstenite::client(ws_url, stream).map_err(|e| e.to_string())?;
                     return Ok(sock);
                 }
@@ -1112,7 +1115,8 @@ fn capture_stream_loop<S: std::io::Read + std::io::Write + Send + 'static>(
         unsafe { capture.ReleaseBuffer(count).ok() };
         for frame in resampler.push_mono(&mono) {
             total_frames = total_frames.saturating_add(1);
-            if peak >= 0.01 {
+            // Loopback peaks are often quieter than mic input after mixing/ducking.
+            if peak >= 0.004 {
                 voiced_frames = voiced_frames.saturating_add(1);
             }
             // ~3 s of 100 ms frames with no measurable audio → wrong PID / paused media.
@@ -1123,7 +1127,11 @@ fn capture_stream_loop<S: std::io::Read + std::io::Write + Send + 'static>(
                     r#"{"type":"status","text":"no_audio"}"#,
                 );
             }
-            let mut sock = socket.lock().unwrap();
+            // Try-lock so a blocked write cannot starve the reader thread that delivers
+            // partial/final captions back to the UI (shared Mutex on one WebSocket).
+            let Ok(mut sock) = socket.try_lock() else {
+                continue;
+            };
             if sock.send(Message::Binary(frame)).is_err() {
                 stop.store(true, Ordering::SeqCst);
                 break;
@@ -1132,9 +1140,10 @@ fn capture_stream_loop<S: std::io::Read + std::io::Write + Send + 'static>(
     }
     unsafe { client.Stop().ok() };
     {
-        let mut sock = socket.lock().unwrap();
-        let _ = sock.send(Message::Text("{\"type\":\"stop\"}".into()));
-        let _ = sock.close(None);
+        if let Ok(mut sock) = socket.lock() {
+            let _ = sock.send(Message::Text("{\"type\":\"stop\"}".into()));
+            let _ = sock.close(None);
+        }
     }
     stop.store(true, Ordering::SeqCst);
     let _ = reader.join();
@@ -1151,10 +1160,9 @@ pub fn start_live_captions(
         return Err("Pick an application first".into());
     }
     stop_live_captions()?;
-    // Resolve to app-tree root so a child HWND/PID still covers Edge audio siblings
-    // when the UI did not already pass the WASAPI session PID.
-    let tree = process_tree();
-    let capture_pid = app_root(pid, &tree);
+    // `list_audio_apps` already stores the WASAPI session PID (or app root) in `AudioApp.pid`.
+    // Re-walking the tree here used to replace a good session PID with a quieter parent.
+    let capture_pid = pid;
     let stop = Arc::new(AtomicBool::new(false));
     let done = Arc::new((Mutex::new(false), Condvar::new()));
     let thread_stop = stop.clone();

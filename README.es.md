@@ -4,11 +4,11 @@
 
 Aplicación local de escritorio en Windows para síntesis de voz, clonación de voz y transcripción — publicada por **Rainbow Technology**.
 
-El árbol de trabajo apunta a la versión **0.2.3** (última release pública en GitHub: `v0.2.2`). El instalador de Windows para usuario final embebe Python autónomo y CrispASR CPU sin exigir Python del sistema ni `uv`; la validación en máquinas limpias de `.deb` Linux y `.dmg` macOS sigue pendiente. Consulta el [plan de entrega actual](docs/roadmap/continuidad-qwen.md) y la [matriz multiplataforma](docs/roadmap/platform-delivery-matrix.md) para ver lo verificado y los bloqueos abiertos.
+El árbol de trabajo apunta a la versión **0.2.4**. El instalador de Windows para usuario final embebe Python autónomo y CrispASR CPU sin exigir Python del sistema ni `uv`; la validación en máquinas limpias de `.deb` Linux y `.dmg` macOS sigue pendiente. Consulta el [plan de entrega actual](docs/roadmap/continuidad-qwen.md) y la [matriz multiplataforma](docs/roadmap/platform-delivery-matrix.md) para ver lo verificado y los bloqueos abiertos.
 
 [![CI](https://github.com/xyz-rainbow/xyz-speechstudio/actions/workflows/ci.yml/badge.svg)](https://github.com/xyz-rainbow/xyz-speechstudio/actions/workflows/ci.yml) [![Release v0.2.2](https://img.shields.io/badge/release-v0.2.2-39ff14?style=flat-square)](https://github.com/xyz-rainbow/xyz-speechstudio/releases/tag/v0.2.2) [![License: Proprietary](https://img.shields.io/badge/license-Proprietary-red?style=flat-square)](LICENSE) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square&logo=windows&logoColor=white)](https://www.microsoft.com/windows) [![Tauri](https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/) [![Python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 
-Speech Studio (objetivo `0.2.3`) es un shell de escritorio [Tauri 2](https://tauri.app/) (React + TypeScript + Rust) conectado a un orquestador FastAPI en Python, con **[CrispASR](https://github.com/CrispStrobe/CrispASR)** integrado (C++ CPU/CUDA en modo `--server` persistente en VRAM), entorno opcional **`pytts`** y motor nativo CPU **eSpeak NG** (`espeakng-loader`). Windows 10/11 (x64) es la plataforma principal; existen workflows para **Ubuntu 24.04** y **macOS**, quedando pendientes las pruebas reales de escritorio, captura de audio y paquetes limpios por plataforma.
+Speech Studio (objetivo `0.2.4`) es un shell de escritorio [Tauri 2](https://tauri.app/) (React + TypeScript + Rust) conectado a un orquestador FastAPI en Python, con **[CrispASR](https://github.com/CrispStrobe/CrispASR)** integrado (C++ CPU/CUDA en modo `--server` persistente en VRAM), entorno opcional **`pytts`** y motor nativo CPU **eSpeak NG** (`espeakng-loader`). Windows 10/11 (x64) es la plataforma principal; existen workflows para **Ubuntu 24.04** y **macOS**, quedando pendientes las pruebas reales de escritorio, captura de audio y paquetes limpios por plataforma.
 
 ![Banner de Speech Studio](docs/assets/banner.svg)
 
@@ -29,7 +29,7 @@ Speech Studio (objetivo `0.2.3`) es un shell de escritorio [Tauri 2](https://tau
 - **API local compatible con OpenAI y Endpoints externos** — `POST /v1/audio/speech` (con perfiles de usuario y voces `pack:xyz-ioquendo/...`) y `POST /v1/audio/transcriptions` (`127.0.0.1` o `0.0.0.0` con token Bearer obligatorio), además de plantillas OpenAI, Groq, ElevenLabs y Deepgram.
 - **Shell de escritorio y Update** — ventana redimensionable y maximizable (`880×580` por defecto), bandeja del sistema, diálogo al cerrar (**Minimizar** / **Cerrar y Apagar**), inicio automático, medidor de VRAM NVIDIA, selectores GPU/CPU, atajo global UI Automation, actualizador honesto por arquitectura (**iniciado** vs **completado**) y notificaciones toast mediante `scripts/notify.ps1`.
 
-### Motores TTS y STT (objetivo `0.2.3`)
+### Motores TTS y STT (objetivo `0.2.4`)
 
 | Runtime | Motores | Notas |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Speech Studio (objetivo `0.2.3`) es un shell de escritorio [Tauri 2](https://tau
 
 ## Requisitos
 
-- **Usuarios finales (Windows 10/11 x64):** instala **`SpeechStudio_0.2.3_Setup.exe`** (o la última release publicada [`v0.2.2`](https://github.com/xyz-rainbow/xyz-speechstudio/releases/tag/v0.2.2)). Incluye Python 3.12 autónomo (`runtime/python`), CrispASR CPU (`runtime/bin/cpu/`) y eSpeak NG — **no requiere Python del sistema, `uv` ni Vite**. CUDA opcional descargable bajo demanda (`scripts/fetch-crispasr.ps1`). Compatible con modo portable (`/PORTABLE=1`).
+- **Usuarios finales (Windows 10/11 x64):** instala **`SpeechStudio_0.2.4_Setup.exe`** (o la última release publicada). Incluye Python 3.12 autónomo (`runtime/python`), CrispASR CPU (`runtime/bin/cpu/`) y eSpeak NG — **no requiere Python del sistema, `uv` ni Vite**. CUDA opcional descargable bajo demanda (`scripts/fetch-crispasr.ps1`). Compatible con modo portable (`/PORTABLE=1`).
 - **Solo desarrollo / compilación desde código fuente:** [`uv`](https://docs.astral.sh/uv/), Python 3.12 de 64 bits, [Node.js](https://nodejs.org/) 20+, Rust estable y [requisitos de Tauri 2](https://v2.tauri.app/start/prerequisites/).
 - Opcional: GPU NVIDIA con driver reciente (`nvidia-smi` / NVML) para aceleración CUDA y medidor de VRAM; módulo PowerShell [BurntToast](https://github.com/Windos/BurntToast) para notificaciones toast.
 

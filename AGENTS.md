@@ -16,7 +16,7 @@
 ## Learned Workspace Facts
 
 - Workspace `N:\` is **xyz-speechstudio** (Speech Studio); the same tree is also used from `Z:\[🛠️] [Tools]\xyz-speech-studio`.
-- Stack is Tauri 2 + React/TypeScript + Rust shell with a Python FastAPI orchestrator; publisher Rainbow Technology; working tree targets 0.2.3.
+- Stack is Tauri 2 + React/TypeScript + Rust shell with a Python FastAPI orchestrator; publisher Rainbow Technology; working tree targets 0.2.4.
 - Remote is `github.com/xyz-rainbow/xyz-speechstudio`.
 - Primary platform is Windows 10/11 x64; Ubuntu 24.04 can build/run shell + Python backend for TTS/STT; Live Captions (WASAPI loopback) and UI Automation read-selection are Windows-focused.
 - Speech runtimes include CrispASR (CUDA + CPU under `runtime/bin`), unified `pytts`, and native eSpeak NG; dual-runtime cards exist for engines such as Qwen3-TTS and F5-TTS.

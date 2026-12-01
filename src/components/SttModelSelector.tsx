@@ -158,12 +158,30 @@ export const SttModelSelector: React.FC<SttModelSelectorProps> = ({
         m.id.endsWith("-int8_float16")
     ) ||
     localOptions.find((m) => m.baseId === settings.active_stt_model) ||
+    localOptions.find((m) => settings.active_stt_model.startsWith(`${m.baseId}-`)) ||
     localOptions[0];
   const sourceLabel = isEndpointMode
     ? `${t("models.externalGroup")} · ${activeEp ? activeEp.name : t("transcriber.unconfigured")}`
     : activeLocal
       ? `${t("models.local")} · ${activeLocal.name} (${settings.stt_device.toUpperCase()})`
       : `${t("models.local")} · ${t("models.noLocalInstalled")}`;
+
+  // If settings still point at an uninstallable/unsupported STT (e.g. old Parakeet ONNX),
+  // persist the displayed runnable option so Live Captions does not keep routing wrong.
+  useEffect(() => {
+    if (settings.stt_source !== "local" || !activeLocal) return;
+    if (activeLocal.id === settings.active_stt_model) return;
+    const known =
+      localOptions.some((m) => m.id === settings.active_stt_model) ||
+      localOptions.some((m) => m.baseId === settings.active_stt_model) ||
+      localOptions.some((m) => settings.active_stt_model.startsWith(`${m.baseId}-`));
+    if (known) return;
+    void onSaveSettings({
+      ...settings,
+      stt_source: "local",
+      active_stt_model: activeLocal.id,
+    });
+  }, [activeLocal, localOptions, onSaveSettings, settings]);
 
   const selectLocalModel = async (id: string) => {
     setMenuOpen(false);

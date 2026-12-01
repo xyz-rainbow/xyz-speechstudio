@@ -281,7 +281,9 @@ fn capture_loop(
                     pending.extend_from_slice(&buf[..n]);
                     while pending.len() >= FRAME_BYTES {
                         let frame: Vec<u8> = pending.drain(..FRAME_BYTES).collect();
-                        let mut sock = socket.lock().unwrap();
+                        let Ok(mut sock) = socket.try_lock() else {
+                            continue;
+                        };
                         if sock.send(Message::Binary(frame)).is_err() {
                             stop.store(true, Ordering::SeqCst);
                             break;

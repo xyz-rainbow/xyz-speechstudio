@@ -61,14 +61,51 @@ async def _send(ws: WebSocket, kind: str, text: str) -> None:
     await ws.send_text(json.dumps({"type": kind, "text": text}, ensure_ascii=False))
 
 
-def _selected_local_is_runnable() -> Optional[str]:
+def _resolve_stt_entry(settings, model_id: Optional[str] = None):
+    """Match catalog STT by exact id or `<id>-<quant>` suffix (faster-whisper compute types)."""
+    catalog = [m for m in downloader.build_catalog(settings) if m.kind == "stt"]
+    target = (model_id or settings.active_stt_model or "").strip()
+    if not target:
+        return None
+    entry = next((m for m in catalog if m.id == target), None)
+    if entry is not None:
+        return entry
+    return next(
+        (
+            m
+            for m in catalog
+            if any(target == f"{m.id}-{q.id}" for q in m.quants)
+        ),
+        None,
+    )
+
+
+def _selected_local_is_runnable(model_id: Optional[str] = None) -> Optional[str]:
+    """Return an error string when the *requested* local STT cannot run."""
     settings = load_settings()
     if settings.stt_source != "local":
         return None
-    entry = downloader.BUILTIN_BY_ID.get(settings.active_stt_model)
-    if entry and entry.get("kind") == "stt" and not entry.get("runtime_supported", True):
+    entry = _resolve_stt_entry(settings, model_id)
+    if entry is not None:
+        if not entry.runtime_supported:
+            return (
+                f"{entry.name} is in the catalog, "
+                "but this build cannot run it locally."
+            )
+        return None
+    # Fall back to raw builtin lookup for clearer errors on unknown ids.
+    target = (model_id or settings.active_stt_model or "").strip()
+    builtin = downloader.BUILTIN_BY_ID.get(target)
+    if builtin is None:
+        for candidate in downloader.BUILTIN_MODELS:
+            if candidate.get("kind") != "stt":
+                continue
+            if any(target == f"{candidate['id']}-{q['id']}" for q in candidate.get("quants", [])):
+                builtin = candidate
+                break
+    if builtin and builtin.get("kind") == "stt" and not downloader._runtime_supported_for_builtin(builtin):
         return (
-            f"{entry.get('name', settings.active_stt_model)} is in the catalog, "
+            f"{builtin.get('name', target)} is in the catalog, "
             "but this build cannot run it locally."
         )
     return None
@@ -77,7 +114,7 @@ def _selected_local_is_runnable() -> Optional[str]:
 async def _proxy_local(ws: WebSocket, supervisor_inst=None, model_id: Optional[str] = None) -> None:
     if supervisor_inst is None:
         from .main import supervisor as supervisor_inst
-    blocked = _selected_local_is_runnable()
+    blocked = _selected_local_is_runnable(model_id)
     if blocked:
         await _send(ws, "error", blocked)
         return
@@ -191,7 +228,7 @@ async def _run_endpoint(ws: WebSocket, supervisor_inst=None) -> None:
                 continue
             pcm.extend(chunk)
             now = loop.time()
-            if _rms(chunk) >= 0.015:
+            if _rms(chunk) >= 0.008:
                 speech = True
                 last_voice = now
                 if last_partial == 0.0:
@@ -236,6 +273,8 @@ async def _run_crispasr_local(
     transcribe_lock = asyncio.Lock()
     inflight: set[asyncio.Task] = set()
 
+    pending: dict[str, Optional[bytes]] = {"partial": None, "final": None}
+
     async def run_clip(kind: str, payload: bytes) -> None:
         if len(payload) < int(SAMPLE_RATE * 0.35) * 2:
             return
@@ -270,14 +309,39 @@ async def _run_crispasr_local(
                 return
             except Exception as exc:
                 try:
-                    await _send(ws, "error", str(exc))
+                    # Overlay/UI choke on multi-KB CrispASR stderr dumps.
+                    msg = str(exc).strip().replace("\n", " ")
+                    if len(msg) > 280:
+                        msg = msg[:277] + "..."
+                    await _send(ws, "error", msg)
                 except Exception:
                     pass
 
+    def pump_pending(_task: Optional[asyncio.Task] = None) -> None:
+        if _task is not None:
+            inflight.discard(_task)
+        if transcribe_lock.locked():
+            return
+        final_payload = pending.get("final")
+        if isinstance(final_payload, (bytes, bytearray)):
+            pending["final"] = None
+            pending["partial"] = None
+            task = asyncio.create_task(run_clip("final", bytes(final_payload)))
+            inflight.add(task)
+            task.add_done_callback(pump_pending)
+            return
+        partial_payload = pending.get("partial")
+        if isinstance(partial_payload, (bytes, bytearray)):
+            pending["partial"] = None
+            task = asyncio.create_task(run_clip("partial", bytes(partial_payload)))
+            inflight.add(task)
+            task.add_done_callback(pump_pending)
+
     def schedule_clip(kind: str, payload: bytes) -> None:
-        task = asyncio.create_task(run_clip(kind, payload))
-        inflight.add(task)
-        task.add_done_callback(inflight.discard)
+        pending[kind] = payload
+        if kind == "final":
+            pending["partial"] = None
+        pump_pending()
 
     try:
         while True:
@@ -307,7 +371,7 @@ async def _run_crispasr_local(
                 continue
             pcm.extend(chunk)
             now = loop.time()
-            if _rms(chunk) >= 0.008:
+            if _rms(chunk) >= 0.004:
                 speech = True
                 last_voice = now
                 if last_partial == 0.0:
@@ -317,10 +381,11 @@ async def _run_crispasr_local(
                     del pcm[:-SAMPLE_RATE]
                 continue
             seconds = len(pcm) / (SAMPLE_RATE * 2)
-            if now - last_partial >= 1.2 and seconds >= 0.35 and not transcribe_lock.locked():
+            # Queue latest snapshot even while busy so partials keep refining (0.2.3 feel).
+            if now - last_partial >= 0.8 and seconds >= 0.35:
                 last_partial = now
                 schedule_clip("partial", bytes(pcm))
-            elif now - last_voice >= 0.55 and seconds >= 0.35:
+            elif now - last_voice >= 0.45 and seconds >= 0.35:
                 snapshot = bytes(pcm)
                 pcm.clear()
                 speech = False
@@ -348,24 +413,77 @@ async def handle_caption_socket(
         if settings.stt_source == "endpoint":
             await _run_endpoint(ws, supervisor_inst=supervisor_inst)
         else:
-            installed_stt = [m for m in downloader.build_catalog(settings) if m.kind == "stt" and m.installed]
-            target = (model_id or settings.active_stt_model or "").strip()
-            entry = next((m for m in installed_stt if m.id == target), None)
-            if entry is None and installed_stt:
-                entry = installed_stt[0]
-            if entry is not None and crispasr.is_available() and crispasr.stt_backend_for_model(entry.id):
+            requested = (model_id or settings.active_stt_model or "").strip() or None
+            req_low = (requested or "").strip().lower()
+            wants_faster_whisper = req_low.startswith("faster-whisper")
+            entry = _resolve_stt_entry(settings, requested)
+
+            def _pick_installed(*, faster_whisper_only: bool = False):
+                for m in downloader.build_catalog(settings):
+                    if m.kind != "stt" or not m.installed or not m.runtime_supported:
+                        continue
+                    if faster_whisper_only and m.engine != "faster-whisper":
+                        continue
+                    return m
+                return None
+
+            if entry is not None and not entry.installed:
+                # Never replace a requested faster-whisper id with Parakeet/Moonshine.
+                entry = _pick_installed(faster_whisper_only=wants_faster_whisper)
+            if entry is None:
+                entry = _pick_installed(faster_whisper_only=wants_faster_whisper)
+            if entry is None and not wants_faster_whisper:
+                entry = _pick_installed(faster_whisper_only=False)
+            if wants_faster_whisper and (entry is None or entry.engine != "faster-whisper"):
+                await _send(
+                    ws,
+                    "error",
+                    "faster-whisper is not installed. Install a Faster-Whisper model in Models first.",
+                )
+                return
+            if entry is not None and not entry.runtime_supported:
+                await _send(
+                    ws,
+                    "error",
+                    f"{entry.name} is in the catalog, but this build cannot run it locally.",
+                )
+                return
+            engine_low = (entry.engine if entry is not None else "").strip().lower()
+            wants_faster_whisper = wants_faster_whisper or engine_low == "faster-whisper"
+            proxy_model_id = requested if entry is None else (
+                requested
+                if requested
+                and (
+                    requested == entry.id
+                    or requested.startswith(f"{entry.id}-")
+                    or (wants_faster_whisper and req_low.startswith("faster-whisper"))
+                )
+                else entry.id
+            )
+            # Live Captions must never route faster-whisper into CrispASR.
+            use_crispasr = (
+                not wants_faster_whisper
+                and entry is not None
+                and crispasr.is_available()
+                and bool(crispasr.stt_backend_for_model(entry.id))
+            )
+            if use_crispasr:
+                # Always use CrispASR registry (-m auto): Hub "transcribe.cpp" GGUFs and
+                # non-ASCII install paths under this workspace break explicit -m paths.
                 await _run_crispasr_local(
                     ws,
                     model_id=entry.id,
-                    model_dir=Path(entry.install_dir) if entry.install_dir else None,
+                    model_dir=None,
                     device=settings.stt_device,
                     supervisor_inst=supervisor_inst,
                 )
             else:
+                # Keep the requested FW id (incl. compute suffix); never inherit Parakeet from fallback.
+                fw_id = requested if wants_faster_whisper and req_low.startswith("faster-whisper") else proxy_model_id
                 await _proxy_local(
                     ws,
                     supervisor_inst=supervisor_inst,
-                    model_id=entry.id if entry is not None else (model_id or None),
+                    model_id=fw_id,
                 )
     finally:
         supervisor_inst.live_captions_active = False

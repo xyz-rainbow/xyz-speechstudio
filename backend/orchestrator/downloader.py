@@ -1156,49 +1156,78 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
         "id": "parakeet-tdt-0.6b-v3",
         "name": "NVIDIA Parakeet TDT 0.6B v3",
         "kind": "stt",
-        "engine": "onnx-asr",
+        "engine": "parakeet",
         "family_id": "parakeet-v3",
         "family_name": "NVIDIA Parakeet v3",
-        "variant_label": "TDT 0.6B v3 (ONNX)",
-        "repo_id": "istupakov/parakeet-tdt-0.6b-v3-onnx",
-        "description": "Fast ONNX ASR model (downloadable; sherpa-onnx worker upcoming).",
+        "variant_label": "TDT 0.6B v3 (GGUF)",
+        # CrispASR registry default (`-m auto`) uses this repo; Hub "transcribe.cpp"
+        # packs (handy-computer/*) are rejected by CrispASR as unsupported schema.
+        "repo_id": "cstr/parakeet-tdt-0.6b-v3-GGUF",
+        "description": (
+            "Fast multilingual ASR via CrispASR (registry GGUF). "
+            "Live Captions uses CrispASR `-m auto` (cached under ~/.cache/crispasr)."
+        ),
+        # Promoted to runnable when CrispASR binary is present.
         "runtime_supported": False,
+        "quant_policy": "gguf",
+        "install_mode": "shared_weights",
+        "voice_mode": "builtin_voices",
+        "languages": [
+            "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "uk", "cs", "sk",
+            "sl", "hr", "bg", "ro", "hu", "el", "sv", "da", "fi", "et", "lv", "lt", "mt",
+        ],
         "quants": [
             {
-                "id": "int8",
-                "label": "INT8 ONNX",
-                "disk_mb": 660,
-                "vram_mib": 950,
-                "files": ["encoder-model.int8.onnx", "decoder_joint-model.int8.onnx", "vocab.txt", "nemo128.onnx", "config.json"],
+                "id": "q4_k",
+                "label": "Q4_K GGUF (CrispASR)",
+                "disk_mb": 420,
+                "vram_mib": 700,
+                "files": ["parakeet-tdt-0.6b-v3-q4_k.gguf"],
                 "recommended": True,
             },
             {
-                "id": "fp32",
-                "label": "FP32 ONNX",
-                "disk_mb": 2480,
-                "vram_mib": 2700,
-                "files": ["encoder-model.onnx", "decoder_joint-model.onnx", "vocab.txt", "nemo128.onnx", "config.json"],
+                "id": "q8_0",
+                "label": "Q8_0 GGUF (CrispASR)",
+                "disk_mb": 675,
+                "vram_mib": 950,
+                "files": ["parakeet-tdt-0.6b-v3-q8_0.gguf"],
+            },
+            {
+                "id": "f16",
+                "label": "F16 GGUF (CrispASR)",
+                "disk_mb": 1300,
+                "vram_mib": 1600,
+                "files": ["parakeet-tdt-0.6b-v3.gguf"],
             },
         ],
     },
     {
         "id": "moonshine-base",
-        "name": "Moonshine Base ONNX",
+        "name": "Moonshine Tiny",
         "kind": "stt",
-        "engine": "onnx-asr",
+        "engine": "moonshine",
         "family_id": "moonshine",
         "family_name": "Moonshine",
-        "variant_label": "Base ONNX",
-        "repo_id": "onnx-community/moonshine-base-ONNX",
-        "description": "Lightweight edge English STT (downloadable; ONNX worker upcoming).",
+        "variant_label": "Tiny GGUF (CrispASR)",
+        # Matches CrispASR `-m auto` registry for --backend moonshine.
+        "repo_id": "cstr/moonshine-tiny-GGUF",
+        "description": (
+            "Lightweight English STT via CrispASR. "
+            "Live Captions uses CrispASR `-m auto` (cached under ~/.cache/crispasr)."
+        ),
+        # Promoted to runnable when CrispASR binary is present.
         "runtime_supported": False,
+        "quant_policy": "gguf",
+        "install_mode": "shared_weights",
+        "voice_mode": "builtin_voices",
+        "languages": ["en"],
         "quants": [
             {
-                "id": "int8",
-                "label": "INT8 ONNX",
-                "disk_mb": 95,
-                "vram_mib": 280,
-                "files": ["onnx/encoder_model_quantized.onnx", "onnx/decoder_model_merged_quantized.onnx", "config.json", "tokenizer.json"],
+                "id": "q4_k",
+                "label": "Q4_K GGUF (CrispASR)",
+                "disk_mb": 20,
+                "vram_mib": 120,
+                "files": ["moonshine-tiny-q4_k.gguf"],
                 "recommended": True,
             },
         ],
@@ -1334,16 +1363,50 @@ def _detect_builtin_install(
                     meta_q = json.loads(mf.read_text(encoding="utf-8")).get("quant") or meta_q
                 except Exception:
                     pass
-            has_weights = (direct_dir / "model.bin").is_file() or any(
-                direct_dir.rglob("*.onnx")
+            quant_files = [
+                f
+                for q in entry.get("quants", [])
+                for f in (q.get("files") or [])
+            ]
+            has_listed = bool(quant_files) and any((direct_dir / f).is_file() for f in quant_files)
+            has_weights = (
+                has_listed
+                or (direct_dir / "model.bin").is_file()
+                or any(direct_dir.rglob("*.gguf"))
+                or any(direct_dir.rglob("*.onnx"))
             )
             if has_weights:
+                if has_listed:
+                    for q in entry.get("quants", []):
+                        q_files = q.get("files") or []
+                        if q_files and all((direct_dir / f).is_file() for f in q_files):
+                            meta_q = q["id"]
+                            break
                 return True, meta_q, direct_dir, False, _dir_size_mb(direct_dir)
 
         repo_cache_name = f"models--{entry['repo_id'].replace('/', '--')}"
         cache_dir = stt_root / repo_cache_name
-        if cache_dir.is_dir() and any(cache_dir.rglob("model.bin")):
-            return True, "int8_float16", cache_dir, False, _dir_size_mb(cache_dir)
+        if cache_dir.is_dir():
+            if any(cache_dir.rglob("model.bin")):
+                return True, "int8_float16", cache_dir, False, _dir_size_mb(cache_dir)
+            if any(cache_dir.rglob("*.gguf")):
+                cache_q = entry["quants"][0]["id"] if entry.get("quants") else "default"
+                return True, cache_q, cache_dir, False, _dir_size_mb(cache_dir)
+
+        # CrispASR STT backends can run from the registry cache (`-m auto`) without a
+        # project-local copy — critical when models_dir paths contain non-ASCII chars.
+        engine_l = (engine or "").lower()
+        if engine_l in ("parakeet", "moonshine"):
+            crisp_cache = Path.home() / ".cache" / "crispasr"
+            registry_names = {
+                "parakeet": ("parakeet-tdt-0.6b-v3-q4_k.gguf", "parakeet-tdt-0.6b-v3-q8_0.gguf"),
+                "moonshine": ("moonshine-tiny-q4_k.gguf", "moonshine-base-q4_k.gguf"),
+            }
+            for name in registry_names.get(engine_l, ()):
+                hit = crisp_cache / name
+                if hit.is_file():
+                    qid = entry["quants"][0]["id"] if entry.get("quants") else "auto"
+                    return True, qid, crisp_cache, False, max(1, round(hit.stat().st_size / (1024 * 1024)))
         return False, None, None, False, 0
 
     # Other TTS (xtts-v2, fish-speech-1.5, f5-tts, kokoro, piper, kitten, etc.)
@@ -1511,10 +1574,17 @@ def _runtime_supported_for_builtin(m: dict) -> bool:
         # Non-GGUF F5 checkpoints (.pt / .safetensors) require a dedicated Python checkpoint setup.
         if engine in ("f5", "f5-tts") and quant_policy != "gguf":
             return False
-        # Parakeet & Moonshine catalog entries currently point to HF ONNX repos while CrispASR requires GGUF
-        # and no sherpa/onnx-asr worker is bundled. Do not claim they are runnable until supported.
+        # Legacy ONNX-only ASR catalog stubs (no bundled ONNX worker).
         if engine == "onnx-asr":
             return False
+        # CrispASR STT backends (Parakeet / Moonshine / …) become runnable when the binary exists.
+        try:
+            from .crispasr import stt_backend_for_model
+
+            if stt_backend_for_model(mid) or stt_backend_for_model(engine):
+                return True
+        except Exception:
+            pass
         if engine in CRISPASR_READY_ENGINES or engine == "kitten":
             return True
     except Exception:
@@ -1543,6 +1613,11 @@ def _runtimes_for_model(m: dict, settings: AppSettings) -> tuple[list[str], str]
             available = ["python"]
         elif engine in ("espeak", "sapi5"):
             available = []
+    elif m.get("kind") == "stt":
+        if engine == "faster-whisper":
+            available = ["python"]
+        elif engine in ("parakeet", "moonshine") or quant_policy == "gguf":
+            available = ["crispasr"]
     default_rt = available[0] if available else ""
     preferred = (settings.model_runtimes or {}).get(m["id"], "")
     active = preferred if preferred in available else default_rt

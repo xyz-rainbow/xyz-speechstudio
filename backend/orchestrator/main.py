@@ -1091,10 +1091,29 @@ def load_stt_worker(req: LoadSttRequest):
 
     s = load_settings()
     target_id = req.model_id or s.active_stt_model
-    if crispasr.is_available() and crispasr.stt_backend_for_model(target_id):
-        entry = next((m for m in downloader.build_catalog(s) if m.kind == "stt" and m.id == target_id), None)
+    catalog_stt = [m for m in downloader.build_catalog(s) if m.kind == "stt"]
+    entry = next((m for m in catalog_stt if m.id == target_id), None)
+    if entry is None:
+        entry = next(
+            (
+                m
+                for m in catalog_stt
+                if any(target_id == f"{m.id}-{q.id}" for q in m.quants)
+            ),
+            None,
+        )
+    backend_key = entry.id if entry is not None else target_id
+    if crispasr.is_available() and (
+        crispasr.stt_backend_for_model(backend_key) or crispasr.stt_backend_for_model(target_id)
+    ):
         if entry is None or not entry.installed:
             raise HTTPException(status_code=404, detail=f"STT model '{target_id}' is not installed.")
+        if not entry.runtime_supported:
+            raise HTTPException(
+                status_code=501,
+                detail=f"STT model '{entry.name}' does not have a supported local runtime yet.",
+            )
+        # CrispASR STT is invoked per clip (no persistent Python worker).
         return supervisor.status_snapshot()
     ensure_stt_loaded(
         model_id=target_id,
@@ -2367,6 +2386,10 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
             detail=f"STT model '{stt_entry.name}' does not have a supported local runtime yet.",
         )
     stt_dir = Path(stt_entry.install_dir) if (stt_entry and stt_entry.install_dir) else None
+    # Non-ASCII model roots (emoji paths) and Hub "transcribe.cpp" GGUFs break CrispASR;
+    # registry `-m auto` is the reliable path for Parakeet/Moonshine.
+    if stt_dir is not None and not str(stt_dir).isascii():
+        stt_dir = None
     stt_key = (stt_entry.engine if stt_entry else target_id) or target_id
     if (crispasr.stt_backend_for_model(stt_key) or crispasr.stt_backend_for_model(target_id)) and crispasr.is_available(device=stt_dev):
         try:

@@ -23,6 +23,7 @@ import {
   type AudioAppRow,
 } from "../services/api";
 import type { AppSettings, CatalogModelEntry } from "../types";
+import { buildLocalSttOptions } from "../utils/sttOptions";
 
 interface CaptionEvent {
   type: "partial" | "final" | "error" | "status";
@@ -124,7 +125,11 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
   const hwndRef = useRef<number | null>(null);
   /** Overlay was shown by Iniciar — Detener must hide it. */
   const startedViaStartRef = useRef(false);
+  /** STT id actually loaded for the active captions session (may differ from settings). */
+  const sessionSttModelRef = useRef<string>("");
   const anchorGenRef = useRef(0);
+  /** After the user drags the overlay, do not force bottom-center until Start / window change. */
+  const userPlacedOverlayRef = useRef(false);
 
   const selectedRow = apps.find((item) => rowKey(item) === selected) || null;
   hwndRef.current = selectedRow?.hwnd ?? null;
@@ -226,6 +231,18 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
     return () => unlisten?.();
   }, [liveCaptionsSupported, stopSession]);
 
+  // User dragged the overlay → keep that screen position (stop fighting with re-anchor).
+  useEffect(() => {
+    if (!liveCaptionsSupported) return;
+    let unlisten: (() => void) | undefined;
+    listen("overlay-user-moved", () => {
+      userPlacedOverlayRef.current = true;
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, [liveCaptionsSupported]);
+
   const refreshApps = async () => {
     setError("");
     setLoadingApps(true);
@@ -260,16 +277,29 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       let chosenModelId = settings.active_stt_model;
       if (settings.stt_source === "local") {
         const cat = await fetchModelsCatalog(baseUrl);
-        const runnable = cat.models.filter(
-          (m) => m.kind === "stt" && m.installed && m.runtime_supported
-        );
-        if (runnable.length === 0) {
+        const options = buildLocalSttOptions(cat.models);
+        if (options.length === 0) {
           throw new Error(t("subtitles.noSttInstalled"));
         }
-        chosenModelId =
-          runnable.find((m) => m.id === settings.active_stt_model)?.id || runnable[0].id;
+        const activeOpt =
+          options.find((m) => m.id === settings.active_stt_model) ||
+          options.find((m) => m.baseId === settings.active_stt_model) ||
+          options.find(
+            (m) =>
+              settings.active_stt_model.startsWith(`${m.baseId}-`) ||
+              m.id.startsWith(`${settings.active_stt_model}-`)
+          ) ||
+          options[0];
+        chosenModelId = activeOpt.id;
+        sessionSttModelRef.current = chosenModelId;
+        if (chosenModelId !== settings.active_stt_model) {
+          // Persist a runnable selection so Hub/Transcriber/captions stay aligned.
+          await onSaveSettings({ ...settings, active_stt_model: chosenModelId });
+        }
         await loadSttWorker(baseUrl, chosenModelId, settings.stt_device);
         onAfterGpuAction();
+      } else {
+        sessionSttModelRef.current = "";
       }
       const query =
         settings.stt_source === "local" && chosenModelId
@@ -279,12 +309,15 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
 
       // Listener must be attached before native capture can emit `started`.
       gate = await armCaptionStartGate(12_000);
-      // Show overlay up front (and again after start). show_overlay restores focus to the
-      // target HWND so Edge/Discord keep playing after Stop→Start.
+      // Fresh session: snap once to the target window; user can drag freely afterwards.
+      userPlacedOverlayRef.current = false;
       await showOverlayWindow(selectedRow.hwnd ?? null);
       await startLiveCaptions(selectedRow.pid, wsUrl, "auto", selectedRow.stream_index);
       await gate.wait;
-      await showOverlayWindow(selectedRow.hwnd ?? null);
+      // Only re-show if still at the default anchor (do not yank a drag that happened during start).
+      if (!userPlacedOverlayRef.current) {
+        await showOverlayWindow(selectedRow.hwnd ?? null);
+      }
       await setCaptionsLock(baseUrl, true);
       armed = true;
       startedViaStartRef.current = true;
@@ -314,7 +347,8 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
 
   const snapOverlayToSelection = useCallback(async (hwnd?: number | null) => {
     if (hwnd == null || !Number.isFinite(hwnd) || hwnd === 0) return;
-    // show_overlay recomputes bottom-center from HWND (ignores prior drag position).
+    // Explicit snap (Start / window change) resets free-drag placement.
+    userPlacedOverlayRef.current = false;
     await showOverlayWindow(hwnd).catch(() => {});
   }, []);
 
@@ -332,10 +366,13 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
         return next;
       });
       const hwnd = row.hwnd ?? null;
-      if (hwnd != null) {
+      const windowChanged = !prev || rowKey(prev) !== key || prev.pid !== row.pid;
+      if (hwnd != null && windowChanged) {
+        // Changing the source window re-snaps once; afterwards the user may drag again.
         if (runningRef.current || startedViaStartRef.current) {
           void snapOverlayToSelection(hwnd);
         } else {
+          userPlacedOverlayRef.current = false;
           void positionOverlayWindow(hwnd);
         }
       }
@@ -344,9 +381,11 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       if (runningRef.current && baseUrl && row.pid && row.pid !== prev?.pid) {
         void (async () => {
           try {
+            const sessionModel =
+              sessionSttModelRef.current || settings.active_stt_model || "";
             let modelQuery = "";
-            if (settings.stt_source === "local" && settings.active_stt_model) {
-              modelQuery = `?model_id=${encodeURIComponent(settings.active_stt_model)}`;
+            if (settings.stt_source === "local" && sessionModel) {
+              modelQuery = `?model_id=${encodeURIComponent(sessionModel)}`;
             }
             const wsUrl = baseUrl.replace(/^http/i, "ws") + `/api/captions/stream${modelQuery}`;
             await stopLiveCaptions().catch(() => {});
@@ -361,22 +400,12 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
     [apps, baseUrl, selected, settings.active_stt_model, settings.stt_source, snapOverlayToSelection]
   );
 
-  // Re-anchor overlay while captions run (window move / multi-monitor / window change).
-  // Use position only (no show/activate) so we never pause the target app's media.
+  // Do NOT re-anchor on an interval: that fights free drag every ~500ms.
+  // Snap only on Start and when the selected window changes (see onSelectWindow).
   useEffect(() => {
     if (!running || selectedRow?.hwnd == null) return;
-    const hwnd = selectedRow.hwnd;
-    const gen = ++anchorGenRef.current;
-    void positionOverlayWindow(hwnd);
-    const tick = () => {
-      if (anchorGenRef.current !== gen || !runningRef.current) return;
-      void positionOverlayWindow(hwnd);
-    };
-    const id = window.setInterval(tick, 500);
-    return () => {
-      anchorGenRef.current += 1;
-      window.clearInterval(id);
-    };
+    if (userPlacedOverlayRef.current) return;
+    void positionOverlayWindow(selectedRow.hwnd);
   }, [running, selectedRow?.hwnd]);
 
   const sessionText = [...history, live.trim()].filter(Boolean).join("\n");

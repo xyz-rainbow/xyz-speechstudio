@@ -1239,7 +1239,12 @@ def transcribe_stt(
         raise FileNotFoundError(f"Audio file not found: {audio_path}")
 
     gguf = find_gguf_model(model_dir)
-    model_arg = str(gguf) if gguf else "auto"
+    # CrispASR cannot open many Hub "transcribe.cpp" GGUFs, and paths with non-ASCII
+    # (e.g. emoji folder names) fail existence checks. Prefer registry `-m auto`.
+    if gguf is not None and str(gguf).isascii() and gguf.is_file():
+        model_arg = str(gguf)
+    else:
+        model_arg = "auto"
 
     use_ascii_tmp = not str(audio_path).isascii()
     tmp_ctx = tempfile.TemporaryDirectory(prefix="crispasr_stt_") if use_ascii_tmp else None
@@ -1256,13 +1261,16 @@ def transcribe_stt(
             backend,
             "-m",
             model_arg,
+            "--auto-download",
             "-nt",
             "-np",
         ]
         if language and language.strip().lower() not in ("", "auto"):
             cmd.extend(["-l", language_code(language)])
         else:
-            cmd.extend(["--lid-backend", "off"])
+            # Live Captions uses language=auto: enable Whisper LID instead of forcing
+            # the backend default (often English) via --lid-backend off.
+            cmd.extend(["--lid-backend", "whisper"])
         if force_no_gpu:
             cmd.append("--no-gpu")
         cmd.append(str(cli_audio))

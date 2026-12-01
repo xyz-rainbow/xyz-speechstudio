@@ -53,6 +53,29 @@ export const CaptionOverlay: React.FC = () => {
     document.body.classList.add("app-overlay");
   }, []);
 
+  // Tell the main Subtitles UI the user repositioned the overlay so it stops re-snapping.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    let lastEmit = 0;
+    getCurrentWindow()
+      .onMoved(() => {
+        const now = Date.now();
+        if (now - lastEmit < 120) return;
+        lastEmit = now;
+        void emit("overlay-user-moved");
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   const togglePin = async () => {
     const next = !pinned;
     setPinned(next);

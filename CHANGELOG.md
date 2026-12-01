@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-01
+
+### Fixed
+
+- Live Captions: free overlay drag (no 500 ms re-snap), WASAPI session PID capture, Stop→Start overlay restore without focus steal.
+- Captions text path: faster-whisper `/stream` no longer blocks PCM drain (TCP/mutex deadlock); Parakeet/Moonshine use CrispASR `-m auto` + Whisper LID; soft RMS gate aligned with loopback.
+- Captions routing never substitutes a requested faster-whisper model with Parakeet; refining partials (~0.7 s) with session language lock after stable auto-detect.
+
+### Changed
+
+- Parakeet/Moonshine catalog points at CrispASR-compatible `cstr/*-GGUF` registries (not Hub “transcribe.cpp” packs).
+
 ## [0.2.3] - 2026-12-01
 
 ### Added

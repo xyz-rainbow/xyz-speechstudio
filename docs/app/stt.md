@@ -16,8 +16,8 @@ Tamaños que el runtime acepta: `tiny`, `base`, `small`, `medium`, `large-v3-tur
 
 `POST /v1/audio/transcriptions` hace lo mismo para un cliente externo, con la API local apagada por defecto.
 
-## Pendiente
+## Parakeet / Moonshine (CrispASR GGUF)
 
-Parakeet y Moonshine están en el catálogo con `runtime_supported: false` y `engine: onnx-asr` (bloqueados a propósito). El camino previsto es entradas GGUF CrispASR (`STT_MODEL_BACKEND` ya mapea `parakeet`/`moonshine`) más tests que reemplacen el 501 actual; no promover ONNX sin worker dedicado.
+Con `runtime/bin/{cuda,cpu}/crispasr` presente, el catálogo promueve Parakeet TDT 0.6B v3 y Moonshine (`engine: parakeet|moonshine`, repos CrispASR `cstr/*-GGUF`). Live Captions/Transcriber llaman `crispasr.transcribe_stt` con `-m auto` (cache `~/.cache/crispasr`); no se usan packs Hub “transcribe.cpp” ni rutas de modelo con caracteres no ASCII. Sin binario CrispASR siguen en `runtime_supported: false`.
 
-El camino en vivo local no usa `/transcribe`. El detalle, incluido el endpoint externo, está en [live-captions.md](live-captions.md).
+El camino en vivo local de faster-whisper usa `WebSocket /stream` (no `/transcribe`). El detalle, incluido el endpoint externo, está en [live-captions.md](live-captions.md).

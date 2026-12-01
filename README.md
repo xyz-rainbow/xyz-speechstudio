@@ -4,11 +4,11 @@
 
 Local Windows desktop app for text-to-speech, voice cloning, and transcription — published by **Rainbow Technology**.
 
-The working tree targets version **0.2.3** (latest published GitHub release: `v0.2.2`). End-user Windows installers bundle standalone Python and CrispASR CPU without requiring system Python or `uv`; Linux `.deb` and macOS `.dmg` validation on clean machines is still pending. See the [current delivery plan](docs/roadmap/continuidad-qwen.md) and [platform matrix](docs/roadmap/platform-delivery-matrix.md) for verified coverage and open gates.
+The working tree targets version **0.2.4**. End-user Windows installers bundle standalone Python and CrispASR CPU without requiring system Python or `uv`; Linux `.deb` and macOS `.dmg` validation on clean machines is still pending. See the [current delivery plan](docs/roadmap/continuidad-qwen.md) and [platform matrix](docs/roadmap/platform-delivery-matrix.md) for verified coverage and open gates.
 
 [![CI](https://github.com/xyz-rainbow/xyz-speechstudio/actions/workflows/ci.yml/badge.svg)](https://github.com/xyz-rainbow/xyz-speechstudio/actions/workflows/ci.yml) [![Release v0.2.2](https://img.shields.io/badge/release-v0.2.2-39ff14?style=flat-square)](https://github.com/xyz-rainbow/xyz-speechstudio/releases/tag/v0.2.2) [![License: Proprietary](https://img.shields.io/badge/license-Proprietary-red?style=flat-square)](LICENSE) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square&logo=windows&logoColor=white)](https://www.microsoft.com/windows) [![Tauri](https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/) [![Python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 
-Speech Studio (`0.2.3` target) is a [Tauri 2](https://tauri.app/) desktop shell (React + TypeScript + Rust) paired with a Python FastAPI orchestrator, bundled **[CrispASR](https://github.com/CrispStrobe/CrispASR)** (C++ CPU/CUDA, persistent `--server` VRAM mode), optional **`pytts`** Python environment, and native CPU **eSpeak NG** (`espeakng-loader`). Windows 10/11 (x64) is the primary platform; **Ubuntu 24.04** and **macOS** workflows exist in `.github/workflows/`, while Live Captions, UI Automation read-selection, and desktop packages still require clean-machine testing per OS.
+Speech Studio (`0.2.4` target) is a [Tauri 2](https://tauri.app/) desktop shell (React + TypeScript + Rust) paired with a Python FastAPI orchestrator, bundled **[CrispASR](https://github.com/CrispStrobe/CrispASR)** (C++ CPU/CUDA, persistent `--server` VRAM mode), optional **`pytts`** Python environment, and native CPU **eSpeak NG** (`espeakng-loader`). Windows 10/11 (x64) is the primary platform; **Ubuntu 24.04** and **macOS** workflows exist in `.github/workflows/`, while Live Captions, UI Automation read-selection, and desktop packages still require clean-machine testing per OS.
 
 ![Speech Studio banner](docs/assets/banner.svg)
 
@@ -29,7 +29,7 @@ Speech Studio (`0.2.3` target) is a [Tauri 2](https://tauri.app/) desktop shell 
 - **Optional OpenAI-compatible Local API & External Endpoints** — `POST /v1/audio/speech` (supporting user profiles and `pack:xyz-ioquendo/...` voices) and `POST /v1/audio/transcriptions` (`127.0.0.1` or `0.0.0.0` with required Bearer token), plus presets for OpenAI, Groq, ElevenLabs, and Deepgram with connection testing and cURL snippet generation.
 - **Desktop shell & Update** — resizable/maximizable window (`880×580` default), system tray, close confirmation popup (**Minimize App** vs **Close & Shut Down**), system autostart toggle, NVIDIA VRAM meter, GPU/CPU device toggles, global UI Automation read-selection hotkey, architecture-aware verified release updater (**launched** vs **completed** feedback), and download toast alerts via `scripts/notify.ps1`.
 
-### Supported TTS & STT Engines (`0.2.3` target)
+### Supported TTS & STT Engines (`0.2.4` target)
 
 | Runtime | Engines | Notes |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Speech Studio (`0.2.3` target) is a [Tauri 2](https://tauri.app/) desktop shell 
 
 ## Requirements
 
-- **End users (Windows 10/11 x64):** run **`SpeechStudio_0.2.3_Setup.exe`** (or latest GitHub Release [`v0.2.2`](https://github.com/xyz-rainbow/xyz-speechstudio/releases/tag/v0.2.2)). Bundles standalone Python 3.12 (`runtime/python`), CrispASR CPU (`runtime/bin/cpu/`), and eSpeak NG — **no system Python, `uv`, or Vite required**. Optional CUDA binaries are fetched on demand (`scripts/fetch-crispasr.ps1`). Portable Mode supported (`/PORTABLE=1`).
+- **End users (Windows 10/11 x64):** run **`SpeechStudio_0.2.4_Setup.exe`** (or latest GitHub Release). Bundles standalone Python 3.12 (`runtime/python`), CrispASR CPU (`runtime/bin/cpu/`), and eSpeak NG — **no system Python, `uv`, or Vite required**. Optional CUDA binaries are fetched on demand (`scripts/fetch-crispasr.ps1`). Portable Mode supported (`/PORTABLE=1`).
 - **From source / development only:** [`uv`](https://docs.astral.sh/uv/), 64-bit Python 3.12, [Node.js](https://nodejs.org/) 20+, Rust stable, and [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/).
 - Optional: NVIDIA GPU + driver (`nvidia-smi` / NVML) for CUDA acceleration & VRAM meter; [BurntToast](https://github.com/Windos/BurntToast) PowerShell module for Windows toast notifications.
 

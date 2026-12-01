@@ -40,9 +40,10 @@ evento Tauri "caption"  →  overlay + pestaña Subtitles
 4. **No** marca `running` ni `captions/lock` hasta recibir `{"type":"status","text":"started"}` (emitido tras WASAPI/`parec`/`ffmpeg` + WebSocket `start`).
 5. Si llega `error` o timeout (~12 s), UI limpia, **oculta overlay**, para captura y no deja la sesión “activa”.
 6. **Parar** (UI, bandeja, o cerrar overlay): `stop_live_captions` + **`hide_overlay`** + unlock + **eject STT**.
-7. Mientras corre, re-ancla el overlay ~cada 500 ms al `hwnd` seleccionado (multi-monitor).
-8. Al cambiar la ventana elegida, el overlay salta al abajo-centro del nuevo `hwnd` (no conserva un arrastre previo).
+7. Tras Iniciar, el overlay se puede arrastrar libremente; un intervalo de re-anclaje ya **no** lo devuelve al sitio.
+8. Al cambiar la ventana elegida (o al reiniciar), el overlay vuelve a abajo-centro del nuevo `hwnd` una sola vez.
 9. La sesión en la pestaña Subtítulos es seleccionable/copiable (`Copiar sesión`).
+10. El worker faster-whisper `/stream` transcribe **sin bloquear** el drenaje PCM (evita backpressure/deadlock con el mutex WS de Rust).
 
 ### Smoke audio real (Windows)
 
@@ -72,4 +73,5 @@ Silencio: no emite partial/final. Parar: `stop_live_captions` + `captions/lock=f
 
 - Linux PipeWire / Pulse sesión interactiva.
 - macOS con BlackHole instalado.
-- Parakeet/Moonshine en vivo cuando el runtime CrispASR STT esté completo.
+
+Parakeet/Moonshine GGUF ya entran por CrispASR en el mismo socket de captions cuando el modelo está instalado y el binario está presente.

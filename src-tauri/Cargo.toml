@@ -2,7 +2,7 @@
 license-file = "../LICENSE"
 publish = false
 name = "speech-studio"
-version = "0.2.3"
+version = "0.2.4"
 description = "Speech Studio - Local TTS, Voice Cloning, STT and Live Captions"
 authors = ["xyz-rainbow"]
 edition = "2021"

@@ -152,9 +152,11 @@ def test_post_quantize_and_unsupported_runtimes_blocked(tmp_path: Path, monkeypa
     settings = AppSettings(models_dir=str(tmp_path / "models"))
     cat = {e.id: e for e in downloader.build_catalog(settings)}
 
-    # Parakeet/Moonshine ONNX and non-GGUF F5 variants must NOT be falsely promoted
-    assert cat["parakeet-tdt-0.6b-v3"].runtime_supported is False
-    assert cat["moonshine-base"].runtime_supported is False
+    # CrispASR present → Parakeet/Moonshine GGUF STT are promoted; non-GGUF F5 stays blocked.
+    assert cat["parakeet-tdt-0.6b-v3"].runtime_supported is True
+    assert cat["moonshine-base"].runtime_supported is True
+    assert cat["parakeet-tdt-0.6b-v3"].engine == "parakeet"
+    assert cat["moonshine-base"].engine == "moonshine"
     assert cat["f5-tts-v1-base"].runtime_supported is False
     assert cat["f5-tts-french"].runtime_supported is False
     assert cat["f5-tts-spanish"].runtime_supported is True
@@ -165,10 +167,15 @@ def test_post_quantize_and_unsupported_runtimes_blocked(tmp_path: Path, monkeypa
         mgr.start_catalog_download(settings, "fish-speech-1.5", quant_id="int8")
     with pytest.raises(ValueError, match="Post-quantize"):
         mgr.start_catalog_download(settings, "fish-speech-1.5", quant_id="int4")
-    with pytest.raises(ValueError, match="compatible local runtime"):
-        mgr.start_catalog_download(settings, "parakeet-tdt-0.6b-v3", quant_id="int8")
+    # GGUF Parakeet is downloadable when CrispASR is available (job is created, not blocked).
+    job = mgr.start_catalog_download(settings, "parakeet-tdt-0.6b-v3", quant_id="q4_k")
+    assert job.model_id == "parakeet-tdt-0.6b-v3"
+    mgr.cancel_job(job.job_id)
 
-    # _run_stt must refuse unsupported onnx-asr entries with 501 rather than misrouting
+    # Without CrispASR, Parakeet must not claim a local runtime.
+    monkeypatch.setattr(crispasr, "is_available", lambda *a, **kw: False)
+    cat_off = {e.id: e for e in downloader.build_catalog(settings)}
+    assert cat_off["parakeet-tdt-0.6b-v3"].runtime_supported is False
     wav = tmp_path / "sample.wav"
     wav.write_bytes(b"RIFF")
     monkeypatch.setattr(main, "load_settings", lambda: settings.model_copy(update={"active_stt_model": "parakeet-tdt-0.6b-v3"}))
