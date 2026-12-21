@@ -330,14 +330,14 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
   );
 
   const handleSaveSourceConfig = () => {
-    if (modeDraft === "remote_k3s") {
+    if (modeDraft === "remote") {
       const check = validatePersonaLibraryUrl(urlDraft);
       if (!check.valid) {
         setError(check.error || t("persona.invalidUrl"));
         return;
       }
       const saved = savePersonaConfig({
-        source_mode: "remote_k3s",
+        source_mode: "remote",
         library_url: check.normalized,
         auth_token_header: authDraft.trim() || undefined,
       });
@@ -613,27 +613,27 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
               className="rounded-full px-2 py-0.5 text-[10px] font-mono border truncate max-w-[200px] transition-colors hover:brightness-110"
               style={{
                 borderColor:
-                  config.source_mode === "remote_k3s"
+                  config.source_mode === "remote"
                     ? "rgba(6, 182, 212, 0.45)"
                     : sourceWarning === "local_pack"
                       ? "rgba(16, 185, 129, 0.45)"
                       : "rgba(245, 158, 11, 0.45)",
                 color:
-                  config.source_mode === "remote_k3s"
+                  config.source_mode === "remote"
                     ? "#67e8f9"
                     : sourceWarning === "local_pack"
                       ? "#6ee7b7"
                       : "#fcd34d",
                 backgroundColor:
-                  config.source_mode === "remote_k3s"
+                  config.source_mode === "remote"
                     ? "rgba(6, 182, 212, 0.1)"
                     : sourceWarning === "local_pack"
                       ? "rgba(16, 185, 129, 0.1)"
                       : "rgba(245, 158, 11, 0.1)",
               }}
             >
-              {config.source_mode === "remote_k3s"
-                ? `${t("persona.sourceK3sBadge")}: ${config.library_url || "—"}`
+              {config.source_mode === "remote"
+                ? `${t("persona.sourceRemoteBadge")}: ${config.library_url || "—"}`
                 : sourceWarning === "local_pack"
                   ? t("models.local")
                   : t("persona.sourcePreviewBadge")}
@@ -716,15 +716,15 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setModeDraft("remote_k3s")}
+                  onClick={() => setModeDraft("remote")}
                   className={clsx(
                     "rounded-lg border px-2.5 py-1 text-[11px] font-medium",
-                    modeDraft === "remote_k3s"
+                    modeDraft === "remote"
                       ? "border-cyan-400/60 text-cyan-200 bg-cyan-500/15"
                       : "border-white/10"
                   )}
                 >
-                  {t("persona.modeRemoteK3s")}
+                  {t("persona.modeRemote")}
                 </button>
               </div>
             </div>
@@ -737,7 +737,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 <input
                   value={urlDraft}
                   onChange={(e) => setUrlDraft(e.target.value)}
-                  placeholder="https://persona.k3s.local"
+                  placeholder="https://huggingface.co/datasets/owner/personas"
                   className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
                   style={{
                     backgroundColor: "var(--bg-input)",
@@ -784,7 +784,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 {t("persona.testConnection")}
               </button>
               <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                {t("persona.k3sNotDeployedHint")}
+                {t("persona.remoteNotDeployedHint")}
               </span>
             </div>
 
@@ -899,7 +899,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
             >
               {t("persona.retry")}
             </button>
-            {config.source_mode === "remote_k3s" && (
+            {config.source_mode === "remote" && (
               <button
                 type="button"
                 onClick={handleResetToPreview}

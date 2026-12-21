@@ -36,13 +36,13 @@ def _meta(consent: bool = True, *, pid: str = "demo-clara", lang: str = "Spanish
     return json.dumps(
         {
             "id": pid,
-            "name": "Clara K3s Test",
+            "name": "Clara Service Test",
             "language": lang,
             "locale": "es-ES" if lang == "Spanish" else "en-US",
             "origin": "shared",
-            "description": "Synthesized test payload validating k3s upload & download contract.",
-            "ref_text": "Hola, comprobando el servicio Persona en k3s.",
-            "tags": ["test", "k3s"],
+            "description": "Synthesized test payload validating upload & download contract.",
+            "ref_text": "Hola, comprobando el servicio Persona.",
+            "tags": ["test", "service"],
             "consent": {
                 "speaker_consent_confirmed": consent,
                 "provenance_type": "self_recorded",
@@ -54,8 +54,8 @@ def _meta(consent: bool = True, *, pid: str = "demo-clara", lang: str = "Spanish
     )
 
 
-def test_k3s_service_publish_query_download_and_delete(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "svc", write_token="secret-k3s-token")
+def test_persona_service_publish_query_download_and_delete(tmp_path: Path) -> None:
+    app = create_app(data_dir=tmp_path / "svc", write_token="secret-persona-token")
     client = TestClient(app)
 
     # Starts empty with no bundled audio
@@ -85,7 +85,7 @@ def test_k3s_service_publish_query_download_and_delete(tmp_path: Path) -> None:
     # Consent enforcement
     no_consent = client.post(
         "/v1/personas",
-        headers={"Authorization": "Bearer secret-k3s-token"},
+        headers={"Authorization": "Bearer secret-persona-token"},
         data={"metadata": _meta(False)},
         files={"audio": ("clara.wav", wav, "audio/wav")},
     )
@@ -94,7 +94,7 @@ def test_k3s_service_publish_query_download_and_delete(tmp_path: Path) -> None:
     # Invalid file signature rejected
     bad_magic = client.post(
         "/v1/personas",
-        headers={"Authorization": "Bearer secret-k3s-token"},
+        headers={"Authorization": "Bearer secret-persona-token"},
         data={"metadata": _meta(True)},
         files={"audio": ("fake.wav", b"not-a-wav-file", "audio/wav")},
     )
@@ -103,7 +103,7 @@ def test_k3s_service_publish_query_download_and_delete(tmp_path: Path) -> None:
     # Valid upload
     created = client.post(
         "/v1/personas",
-        headers={"Authorization": "Bearer secret-k3s-token"},
+        headers={"Authorization": "Bearer secret-persona-token"},
         data={"metadata": _meta(True)},
         files={"audio": ("clara.wav", wav, "audio/wav")},
     )
@@ -128,13 +128,13 @@ def test_k3s_service_publish_query_download_and_delete(tmp_path: Path) -> None:
     # Delete
     deleted = client.delete(
         "/v1/personas/demo-clara",
-        headers={"Authorization": "Bearer secret-k3s-token"},
+        headers={"Authorization": "Bearer secret-persona-token"},
     )
     assert deleted.status_code == 200
     assert client.get("/v1/personas/demo-clara/audio").status_code == 404
 
 
-def test_k3s_service_fails_closed_without_token_and_enforces_size_limit(tmp_path: Path) -> None:
+def test_persona_service_fails_closed_without_token_and_enforces_size_limit(tmp_path: Path) -> None:
     app_no_token = create_app(data_dir=tmp_path / "no-token", write_token="")
     c1 = TestClient(app_no_token)
     wav = _wav_bytes()
@@ -161,24 +161,10 @@ def test_k3s_service_fails_closed_without_token_and_enforces_size_limit(tmp_path
     assert too_big.status_code == 413
 
 
-def test_k3s_manifests_present_and_hardened() -> None:
-    k8s_dir = ROOT / "services" / "persona" / "k8s"
-    expected = {
-        "namespace.yaml",
-        "pvc.yaml",
-        "deployment.yaml",
-        "service.yaml",
-        "ingress.yaml",
-        "kustomization.yaml",
-        "secret.example.yaml",
-    }
-    assert expected.issubset({p.name for p in k8s_dir.iterdir()})
-
-    dep = (k8s_dir / "deployment.yaml").read_text(encoding="utf-8")
-    assert "runAsNonRoot: true" in dep
-    assert "readOnlyRootFilesystem: true" in dep
-    assert "/v1/health" in dep
-    assert "persona-data-pvc" in dep
-
-    kust = (k8s_dir / "kustomization.yaml").read_text(encoding="utf-8")
-    assert "secret.example.yaml" not in kust
+def test_persona_service_files_present_without_k8s() -> None:
+    svc_dir = ROOT / "services" / "persona"
+    assert (svc_dir / "app.py").is_file()
+    assert (svc_dir / "storage.py").is_file()
+    assert (svc_dir / "Dockerfile").is_file()
+    assert (svc_dir / "README.md").is_file()
+    assert not (svc_dir / "k8s").exists()
