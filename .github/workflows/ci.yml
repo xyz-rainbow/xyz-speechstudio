@@ -75,7 +75,7 @@ jobs:
         run: python scripts/sync_version.py --check
 
       - name: Pytest
-        run: pytest -q
+        run: python -m pytest -q
 
       - name: Check Unix launchers
         if: runner.os != 'Windows'
