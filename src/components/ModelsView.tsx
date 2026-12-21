@@ -678,6 +678,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                 return (
                   <CatalogModelCard
                     key={card.id}
+                    accentKey={card.kind === "tts" ? (["fish-s2-pro-gguf", "fish-s2-pro-weights"].includes(card.id) ? "fish-s2-pro" : card.id) : undefined}
                     className={clsx(
                       "transition-colors",
                       isLoaded
