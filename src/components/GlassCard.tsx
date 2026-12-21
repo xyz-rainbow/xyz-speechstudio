@@ -18,14 +18,12 @@ export const GlassCard: React.FC<GlassCardProps> = ({
     <div
       className={clsx(
         "relative rounded-[20px] transition-all duration-300 border",
-        translucent ? "backdrop-blur-md" : "backdrop-blur-xl",
+        translucent ? "glass-card-translucent backdrop-blur-md" : "backdrop-blur-xl",
         alertRipple && "ring-2 ring-rose-500/60 animate-pulse",
         className
       )}
       style={{
-        backgroundColor: translucent
-          ? "color-mix(in srgb, var(--bg-surface) 72%, transparent)"
-          : "var(--bg-surface)",
+        backgroundColor: translucent ? undefined : "var(--bg-surface)",
         borderColor: alertRipple ? "rgba(244, 63, 94, 0.55)" : "var(--border-neon)",
         boxShadow: "var(--glow-card)",
       }}
