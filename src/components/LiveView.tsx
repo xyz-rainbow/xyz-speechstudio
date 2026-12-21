@@ -99,6 +99,19 @@ const QUICK_EMOJIS = ["👍", "😂", "❤️", "😮", "🤔", "👏", "🔥"];
 const EXTRA_EMOJIS = ["😊", "🎉", "😢", "🙏", "😎", "🤩", "👀", "💯", "✨", "🫡", "😴", "🤯"];
 
 const LIVE_PRESET_STORAGE_KEY = "live.lastPresetId";
+function localQuantKey(profile: string, kind: "live" | "stt", model: string) {
+  return "live.localQuant." + JSON.stringify([profile || "_draft", kind, model]);
+}
+function readLocalQuant(profile: string, kind: "live" | "stt", model: string): string {
+  if (!model) return "";
+  try { return localStorage.getItem(localQuantKey(profile, kind, model)) || ""; }
+  catch { return ""; }
+}
+function rememberLocalQuant(profile: string, kind: "live" | "stt", model: string, quant: string) {
+  if (!model || !quant) return;
+  try { localStorage.setItem(localQuantKey(profile, kind, model), quant); }
+  catch { /* Unavailable in this session. */ }
+}
 const LIVE_PRESET_COLORS = ["#7c3aed", "#2563eb", "#0e7490", "#047857", "#a16207", "#be185d", "#b45309", "#4338ca"];
 
 function randomLivePresetColor() {
@@ -381,6 +394,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
         liveModels[0];
       setSelectedLiveModelId(preferred.id);
       setSelectedLiveQuant(
+        readLocalQuant(selectedPresetId, "live", preferred.id) ||
         (preferred.id === settings.active_live_model && settings.active_live_quant &&
           preferred.installed_quants.includes(settings.active_live_quant) && settings.active_live_quant) ||
         preferred.installed_quant ||
@@ -388,16 +402,21 @@ export const LiveView: React.FC<LiveViewProps> = ({
           preferred.quants[0]?.id ||
           ""
       );
+    } else if (!current.quants.some(q => q.id === selectedLiveQuant)) {
+      const saved = readLocalQuant(selectedPresetId, "live", current.id);
+      const fallback = current.id === settings.active_live_model ? settings.active_live_quant : "";
+      const choices = [saved, fallback, current.installed_quant, current.quants.find(q => q.recommended)?.id, current.quants[0]?.id];
+      setSelectedLiveQuant(choices.find(q => current.quants.some(option => option.id === q)) ?? "");
     }
-  }, [liveModels, selectedLiveModelId, settings.active_live_model, settings.active_live_quant]);
+  }, [liveModels, selectedLiveModelId, selectedLiveQuant, selectedPresetId, settings.active_live_model, settings.active_live_quant]);
 
   useEffect(() => {
     if (!selectedSttId && sttOptions.length > 0) {
       const first = sttOptions[0];
       setSelectedSttId(first.baseId);
-      setSelectedSttQuant(first.id.replace(`${first.baseId}-`, ""));
+      setSelectedSttQuant(readLocalQuant(selectedPresetId, "stt", first.baseId) || first.id.replace(`${first.baseId}-`, ""));
     }
-  }, [sttOptions, selectedSttId]);
+  }, [sttOptions, selectedSttId, selectedPresetId]);
 
   useEffect(() => {
     setSelectedLlmSource(settings.llm_source || "local");
@@ -884,7 +903,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
     name: contactName.trim() || "Preset",
     mode,
     model_id: mode === "session" ? selectedLiveModelId : selectedLlmModel,
-    quant_id: mode === "session" ? selectedLiveQuant : selectedSttQuant,
+    quant_id: presets.find(p => p.id === selectedPresetId)?.quant_id || "",
     profile_id: profileId,
     params: {
       ...(isHaru ? presetTemplate(formValues) : formValues),
@@ -924,6 +943,8 @@ export const LiveView: React.FC<LiveViewProps> = ({
         : await createLivePreset(baseUrl, profilePayload);
       setSavedProfileSignature(profileSignature);
       if (!selectedPresetId) {
+        rememberLocalQuant(saved.id, "live", selectedLiveModelId, selectedLiveQuant);
+        rememberLocalQuant(saved.id, "stt", selectedSttId, selectedSttQuant);
         try { localStorage.setItem("live.profileColor." + saved.id, draftProfileColor); }
         catch { /* Storage unavailable. */ }
       }
@@ -960,7 +981,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
     setContactName(p.name);
     if (p.mode === "session" && p.model_id) {
       setSelectedLiveModelId(p.model_id);
-      setSelectedLiveQuant(p.quant_id || "");
+      setSelectedLiveQuant(readLocalQuant(pid, "live", p.model_id) || p.quant_id || "");
     } else if (p.model_id) {
       setSelectedLlmModel(p.model_id);
     }
@@ -972,8 +993,9 @@ export const LiveView: React.FC<LiveViewProps> = ({
     setParams(p.model_id === "haru-4b" ? presetTemplate(engineParams) : engineParams);
     setContinuous(p.mode === "session" && ui.infinity === true);
     setDevice(ui.device === "cpu" ? "cpu" : "gpu");
-    setSelectedSttId(typeof ui.sttModel === "string" ? ui.sttModel : "");
-    setSelectedSttQuant(p.mode === "live_call" ? (p.quant_id || "") : "");
+    const sttModel = typeof ui.sttModel === "string" ? ui.sttModel : "";
+    setSelectedSttId(sttModel);
+    setSelectedSttQuant(p.mode === "live_call" ? (readLocalQuant(pid, "stt", sttModel) || p.quant_id || "") : "");
     setSelectedLlmSource(ui.llmSource === "ollama" || ui.llmSource === "lmstudio" || ui.llmSource === "endpoint" || ui.llmSource === "local"
       ? ui.llmSource : settings.llm_source || "local");
     setSelectedLanguage(typeof p.params?.language === "string" ? p.params.language : "es");
@@ -1845,14 +1867,17 @@ export const LiveView: React.FC<LiveViewProps> = ({
                   const m = liveModels.find((x) => x.id === id);
                   if (m) {
                     setSelectedLiveQuant(
-                      m.installed_quant || m.quants.find((q) => q.recommended)?.id || m.quants[0]?.id || ""
+                      readLocalQuant(selectedPresetId, "live", m.id) || m.installed_quant || m.quants.find((q) => q.recommended)?.id || m.quants[0]?.id || ""
                     );
                   }
                 }}
                 quantValue={selectedLiveQuant}
                 quantMenuWidth={310}
                 quantOptions={liveQuantChoices}
-                onQuantChange={setSelectedLiveQuant}
+                onQuantChange={(quant) => {
+                  setSelectedLiveQuant(quant);
+                  rememberLocalQuant(selectedPresetId, "live", selectedLiveModelId, quant);
+                }}
                 leadingIcon={<Radio className="w-3.5 h-3.5 text-cyan-400" />}
                 modelPlaceholder={t("live.noLiveModel")}
               />
@@ -1919,11 +1944,14 @@ export const LiveView: React.FC<LiveViewProps> = ({
                   onModelChange={(id) => {
                     setSelectedSttId(id);
                     const firstQ = sttBaseGroups.get(id)?.quants[0]?.value || "";
-                    setSelectedSttQuant(firstQ);
+                    setSelectedSttQuant(readLocalQuant(selectedPresetId, "stt", id) || firstQ);
                   }}
                   quantValue={selectedSttQuant}
                   quantOptions={sttQuantChoices}
-                  onQuantChange={setSelectedSttQuant}
+                  onQuantChange={(quant) => {
+                    setSelectedSttQuant(quant);
+                    rememberLocalQuant(selectedPresetId, "stt", selectedSttId, quant);
+                  }}
                   leadingIcon={<Mic className="w-3.5 h-3.5 text-cyan-400" />}
                 />
               </div>
