@@ -191,76 +191,91 @@ export class LiveCallController {
 
   async start(): Promise<void> {
     this.closed = false;
-    this.audioCtx = new AudioContext({ sampleRate: 16000 });
-    await this.audioCtx.resume();
-
-    const constraints = microphoneConstraints(this.cfg.micDeviceId);
-    this.micStream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
-    this.sourceNode = this.audioCtx.createMediaStreamSource(this.micStream);
-    this.processor = this.audioCtx.createScriptProcessor(2048, 1, 1);
-
-    this.processor.onaudioprocess = (ev) => {
-      if (this.closed) return;
-      const input = ev.inputBuffer.getChannelData(0);
-      const copy = new Float32Array(input);
-      let sum = 0;
-      for (let i = 0; i < copy.length; i++) sum += copy[i] * copy[i];
-      const rms = Math.sqrt(sum / copy.length);
-      this.cb.onLevels?.(this.muted ? 0 : Math.min(1, rms * 5), 0);
-
-      if (this.muted) return;
-      const now = performance.now();
-      const above = rms >= this.cfg.vadThreshold;
-
-      // Barge-in: interrupt AI response when user speaks continuously >= 220ms
-      if (this.busyState === "thinking" || this.busyState === "speaking") {
-        if (above) {
-          if (!this.bargeInStartMs) this.bargeInStartMs = now;
-          else if (now - this.bargeInStartMs >= 220) {
-            this.bargeInStartMs = 0;
-            this.interruptTurn();
-            this.inSpeech = true;
-            this.speechStartMs = now;
-            this.lastVoiceMs = now;
-            this.uttChunks = [copy];
-          }
-        } else {
-          this.bargeInStartMs = 0;
-        }
+    try {
+      this.audioCtx = new AudioContext({ sampleRate: 16000 });
+      await this.audioCtx.resume();
+      if (this.closed) {
+        await this.stop();
         return;
       }
 
-      if (above) {
-        if (!this.inSpeech) {
-          this.inSpeech = true;
-          this.speechStartMs = now;
-          this.uttChunks = [];
+      const constraints = microphoneConstraints(this.cfg.micDeviceId);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
+      if (this.closed || !this.audioCtx) {
+        stream.getTracks().forEach((t) => t.stop());
+        await this.stop();
+        return;
+      }
+      this.micStream = stream;
+      this.sourceNode = this.audioCtx.createMediaStreamSource(this.micStream);
+      this.processor = this.audioCtx.createScriptProcessor(2048, 1, 1);
+
+      this.processor.onaudioprocess = (ev) => {
+        if (this.closed) return;
+        const input = ev.inputBuffer.getChannelData(0);
+        const copy = new Float32Array(input);
+        let sum = 0;
+        for (let i = 0; i < copy.length; i++) sum += copy[i] * copy[i];
+        const rms = Math.sqrt(sum / copy.length);
+        this.cb.onLevels?.(this.muted ? 0 : Math.min(1, rms * 5), 0);
+
+        if (this.muted) return;
+        const now = performance.now();
+        const above = rms >= this.cfg.vadThreshold;
+
+        // Barge-in: interrupt AI response when user speaks continuously >= 220ms
+        if (this.busyState === "thinking" || this.busyState === "speaking") {
+          if (above) {
+            if (!this.bargeInStartMs) this.bargeInStartMs = now;
+            else if (now - this.bargeInStartMs >= 220) {
+              this.bargeInStartMs = 0;
+              this.interruptTurn();
+              this.inSpeech = true;
+              this.speechStartMs = now;
+              this.lastVoiceMs = now;
+              this.uttChunks = [copy];
+            }
+          } else {
+            this.bargeInStartMs = 0;
+          }
+          return;
         }
-        this.lastVoiceMs = now;
-        this.uttChunks.push(copy);
-      } else if (this.inSpeech) {
-        this.uttChunks.push(copy);
-        if (now - this.lastVoiceMs >= 580) {
-          const dur = now - this.speechStartMs;
-          const chunks = this.uttChunks;
-          this.inSpeech = false;
-          this.uttChunks = [];
-          if (dur >= 280) {
-            void this.handleUtterance(chunks, this.audioCtx?.sampleRate || 16000);
+
+        if (above) {
+          if (!this.inSpeech) {
+            this.inSpeech = true;
+            this.speechStartMs = now;
+            this.uttChunks = [];
+          }
+          this.lastVoiceMs = now;
+          this.uttChunks.push(copy);
+        } else if (this.inSpeech) {
+          this.uttChunks.push(copy);
+          if (now - this.lastVoiceMs >= 580) {
+            const dur = now - this.speechStartMs;
+            const chunks = this.uttChunks;
+            this.inSpeech = false;
+            this.uttChunks = [];
+            if (dur >= 280) {
+              void this.handleUtterance(chunks, this.audioCtx?.sampleRate || 16000);
+            }
           }
         }
+      };
+
+      const silentGain = this.audioCtx.createGain();
+      silentGain.gain.value = 0;
+      this.sourceNode.connect(this.processor);
+      this.processor.connect(silentGain);
+      silentGain.connect(this.audioCtx.destination);
+
+      this.setState("listening");
+      if (this.cfg.speakFirst) {
+        void this.runAssistantTurn({ speakFirst: true });
       }
-    };
-
-    const silentGain = this.audioCtx.createGain();
-    silentGain.gain.value = 0;
-    this.sourceNode.connect(this.processor);
-    this.processor.connect(silentGain);
-    silentGain.connect(this.audioCtx.destination);
-
-    this.setState("listening");
-    if (this.cfg.speakFirst) {
-      void this.runAssistantTurn({ speakFirst: true });
+    } catch (err) {
+      await this.stop();
+      throw err;
     }
   }
 
@@ -353,6 +368,10 @@ export class LiveCallController {
           if (this.closed || seq !== this.turnSeq) return;
           await this.playUrl(`${this.cfg.baseUrl}${synth.audio_url}`, seq);
         }
+      } catch (err) {
+        if (!this.closed && seq === this.turnSeq) {
+          this.cb.onError?.(err instanceof Error ? err.message : String(err));
+        }
       } finally {
         playing = false;
         this.cb.onLevels?.(0, 0);
@@ -409,7 +428,7 @@ export class LiveCallController {
     }
   }
 
-  private async playUrl(url: string, seq: number): Promise<void> {
+  private async playUrl(url: string, seq: number, retried = false): Promise<void> {
     if (this.closed || seq !== this.turnSeq) return;
     const recording = this.historyRecorder;
     const context = this.audioCtx, output = this.historyOutput;
@@ -459,10 +478,12 @@ export class LiveCallController {
       const done = () => { cleanup(); resolve(); };
       const failed = () => {
         if (finished) return;
-        if (media && !this.closed && seq === this.turnSeq) {
-          recording?.discard(); cleanup();
+        if (media && !retried && !this.closed && seq === this.turnSeq) {
+          this.historyRecorder = null;
+          recording?.discard();
+          cleanup();
           // Preserve sequential sentence playback even when retrying the original URL.
-          void this.playUrl(url, seq).then(resolve, resolve);
+          void this.playUrl(url, seq, true).then(resolve, resolve);
         } else done();
       };
       this.historyPlaybackDone = done;

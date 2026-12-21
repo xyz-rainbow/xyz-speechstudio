@@ -35,3 +35,11 @@ class TestHistoryLocalSTT(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "tokenizer"):
                     transcribe_local(local, path)
                 self.assertEqual(len(seen), 2)
+
+    def test_rejects_unc_before_filesystem_resolve(self):
+        with patch("backend.orchestrator.history_local_stt.Path.resolve") as mock_resolve:
+            with self.assertRaisesRegex(ValueError, "Network paths"):
+                transcribe_local(r"\\server\share\model", r"C:\tmp\a.wav")
+            with self.assertRaisesRegex(ValueError, "Network paths"):
+                transcribe_local(r"C:\tmp\model", r"//server/share/a.wav")
+            mock_resolve.assert_not_called()

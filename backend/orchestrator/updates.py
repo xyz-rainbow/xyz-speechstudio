@@ -7,6 +7,7 @@ The version check itself is the same on every desktop.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import hashlib
 import platform as host_platform
@@ -301,11 +302,7 @@ def _open_url(url: str) -> None:
     if not release_page_allowed(url):
         raise UpdateError("bad-url")
     if sys.platform == "win32":
-        subprocess.Popen(  # noqa: S603
-            ["cmd", "/c", "start", "", url],
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            close_fds=True,
-        )
+        os.startfile(url)  # noqa: S606
         return
     if sys.platform == "darwin":
         subprocess.Popen(["open", url], start_new_session=True)  # noqa: S603

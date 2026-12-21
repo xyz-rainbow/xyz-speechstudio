@@ -74,6 +74,8 @@ def _resolve_model_gguf(settings, model_id: str, expected_kind: Literal["live", 
     entry = next((m for m in catalog if m.id == model_id and m.kind == expected_kind), None)
     if entry is None:
         raise FileNotFoundError(f"Unknown {expected_kind} model: {model_id}")
+    if entry.download_only:
+        raise HTTPException(status_code=501, detail="These weights are downloadable, but local runtime compatibility is not verified.")
     if not entry.installed or not entry.install_dir:
         raise FileNotFoundError(f"Model is not installed locally: {model_id}")
 
@@ -256,6 +258,7 @@ def get_runtimes_status():
             "devices": speech_cpp_manager.list_devices() if speech_cpp_manager.is_available() else [],
         },
         "llama_cpp": llama_cpp_manager.status(),
+        "ptts": runtime_manager.metadata("ptts"),
         "llm_providers": llm_registry.providers_status(settings),
         "installs": [j.model_dump() for j in runtime_manager.list_jobs()],
         "vram": vram_arbiter.snapshot(settings, supervisor=sup),
@@ -555,6 +558,9 @@ def start_live_session(req: LiveSessionStartRequest):
 
 def _start_live_session_locked(req: LiveSessionStartRequest):
     settings = load_settings()
+    entry = next((m for m in downloader.build_catalog(settings) if m.id == req.model_id and m.kind == "live"), None)
+    if entry is not None and entry.download_only:
+        raise HTTPException(status_code=501, detail="These dialogue weights are downloadable, but local runtime compatibility is not verified.")
     if not speech_cpp_manager.is_available():
         runtime_manager.start_install("speech.cpp")
         raise HTTPException(
@@ -664,6 +670,8 @@ async def proxy_live_dialogue_ws(ws: WebSocket):
             done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for t in pending:
                 t.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
             for t in done:
                 exc = t.exception()
                 if exc and not isinstance(exc, (WebSocketDisconnect, asyncio.CancelledError)):
@@ -692,13 +700,29 @@ async def transcribe_live_call_utterance(
 
     DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)
     tmp_wav = DEFAULT_TMP_DIR / f"call_utt_{uuid.uuid4().hex[:10]}.wav"
+    max_bytes = 25 * 1024 * 1024
     try:
-        raw = await file.read()
-        if not raw:
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            piece = await file.read(1024 * 1024)
+            if not piece:
+                break
+            total += len(piece)
+            if total > max_bytes:
+                raise HTTPException(status_code=413, detail="Audio upload exceeds 25 MiB limit.")
+            chunks.append(piece)
+        if total == 0:
             return {"text": "", "language": language}
-        tmp_wav.write_bytes(raw)
+        raw = b"".join(chunks)
+        await asyncio.to_thread(tmp_wav.write_bytes, raw)
         lang_opt = None if not language or language.lower() == "auto" else language
-        res = _run_stt(tmp_wav, language=lang_opt, model_id=model_id.strip() or None)
+        res = await asyncio.to_thread(
+            _run_stt,
+            tmp_wav,
+            language=lang_opt,
+            model_id=model_id.strip() or None,
+        )
         return {
             "text": str(res.get("text") or "").strip(),
             "language": str(res.get("language") or language),
@@ -818,17 +842,24 @@ def _native_pick_path_win32(directory: bool = False, title: Optional[str] = None
         shell32.SHGetPathFromIDListW.restype = wintypes.BOOL
         shell32.SHGetPathFromIDListW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR]
         ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+        ole32.CoInitializeEx.restype = ctypes.c_long
+        ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
 
-        pidl = shell32.SHBrowseForFolderW(ctypes.byref(bi))
-        if not pidl:
-            return None
+        hr = ole32.CoInitializeEx(None, 0x2)  # COINIT_APARTMENTTHREADED required for BIF_NEWDIALOGSTYLE
         try:
-            path_buf = ctypes.create_unicode_buffer(max_path)
-            if shell32.SHGetPathFromIDListW(pidl, path_buf):
-                return path_buf.value or None
-            return None
+            pidl = shell32.SHBrowseForFolderW(ctypes.byref(bi))
+            if not pidl:
+                return None
+            try:
+                path_buf = ctypes.create_unicode_buffer(max_path)
+                if shell32.SHGetPathFromIDListW(pidl, path_buf):
+                    return path_buf.value or None
+                return None
+            finally:
+                ole32.CoTaskMemFree(pidl)
         finally:
-            ole32.CoTaskMemFree(pidl)
+            if hr in (0, 1):
+                ole32.CoUninitialize()
 
     class OPENFILENAMEW(ctypes.Structure):
         _fields_ = [

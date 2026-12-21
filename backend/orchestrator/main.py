@@ -1019,17 +1019,26 @@ def delete_installed_model(model_id: str, quant_id: Optional[str] = None):
             download_manager.cancel_job(job.job_id)
             time.sleep(0.2)
 
-    # Eject loaded worker if it matches this model before unlinking files on Windows
-    qwen_w = supervisor.active_workers.get("qwen")
-    if qwen_w and qwen_w.model_id.startswith(model_id):
-        supervisor.eject("qwen")
-    xtts_w = supervisor.active_workers.get("xtts")
-    if xtts_w and xtts_w.model_id.startswith(model_id):
-        supervisor.eject("xtts")
+    # Eject any loaded worker/runtime matching this model before unlinking files on Windows
+    for fam in ("qwen", "xtts", "f5", "fish", "kitten"):
+        w = supervisor.active_workers.get(fam)
+        if w and (w.model_id == model_id or w.model_id.startswith(model_id + "-")):
+            supervisor.eject(fam)
     stt_w = supervisor.active_workers.get("stt")
-    if stt_w and stt_w.model_id == model_id:
+    if stt_w and (stt_w.model_id == model_id or stt_w.model_id.startswith(model_id + "-")):
         supervisor.eject("stt")
         supervisor.live_captions_active = False
+    try:
+        from .runtimes import llama_cpp_manager, speech_cpp_manager
+
+        sc_st = speech_cpp_manager.status()
+        if sc_st.get("running") and str(sc_st.get("model_id") or "").startswith(model_id):
+            speech_cpp_manager.eject()
+        lc_st = llama_cpp_manager.status()
+        if lc_st.get("running") and str(lc_st.get("model_id") or "").startswith(model_id):
+            llama_cpp_manager.eject()
+    except Exception:
+        pass
 
     target = next((entry for entry in downloader.build_catalog(s) if entry.id == model_id), None)
     if target and target.kind == "tts" and target.install_dir:
@@ -1161,6 +1170,12 @@ def eject_worker_group(group: str):
         targets = ("qwen", "xtts", "f5", "fish", "kitten", "crispasr")
     elif group == "stt":
         targets = ("stt",)
+    elif group == "live":
+        targets = ("speech_cpp",)
+    elif group == "llm":
+        targets = ("llama_cpp",)
+    elif group == "all":
+        targets = ("qwen", "xtts", "f5", "fish", "kitten", "crispasr", "stt", "speech_cpp", "llama_cpp")
     else:
         raise HTTPException(status_code=404, detail=f"Unknown worker group: {group}")
     ejected = [fam for fam in targets if supervisor.eject(fam)]
@@ -1171,7 +1186,7 @@ def eject_worker_group(group: str):
 
 @app.post("/api/workers/{family}/eject")
 def eject_worker(family: str):
-    if family not in ("qwen", "stt", "xtts", "f5", "fish", "kitten", "crispasr"):
+    if family not in ("qwen", "stt", "xtts", "f5", "fish", "kitten", "crispasr", "speech_cpp", "llama_cpp"):
         raise HTTPException(status_code=404, detail=f"Unknown worker family: {family}")
     stopped = supervisor.eject(family)
     if family == "stt" and stopped:
@@ -2576,8 +2591,19 @@ async def openai_transcriptions(
     DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)
     suffix = Path(file.filename or "audio.wav").suffix or ".wav"
     tmp_in = DEFAULT_TMP_DIR / f"stt_api_{uuid.uuid4().hex[:10]}{suffix}"
+    max_bytes = 100 * 1024 * 1024
     try:
-        tmp_in.write_bytes(await file.read())
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            piece = await file.read(1024 * 1024)
+            if not piece:
+                break
+            total += len(piece)
+            if total > max_bytes:
+                raise HTTPException(status_code=413, detail="Audio upload exceeds 100 MiB limit.")
+            chunks.append(piece)
+        await asyncio.to_thread(tmp_in.write_bytes, b"".join(chunks))
         known_stt_ids = {
             m_id
             for m_id, entry in downloader.BUILTIN_BY_ID.items()
@@ -2588,7 +2614,7 @@ async def openai_transcriptions(
             if c.get("kind") == "stt"
         }
         target_model = model if model in known_stt_ids else None
-        return _run_stt(tmp_in, language=language, model_id=target_model)
+        return await asyncio.to_thread(_run_stt, tmp_in, language=language, model_id=target_model)
     finally:
         tmp_in.unlink(missing_ok=True)
 

@@ -269,7 +269,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
     const map = new Map<string, FamilyGroup>();
     for (const m of catalog) {
       if (m.kind !== kind || m.custom || ["loquendo-tts7", "xyz-ioquendo", "windows-sapi5"].includes(m.id)) continue;
-      const fid = m.family_id || m.id;
+      const fid = kind === "live" ? m.id : m.family_id || m.id;
       const existing = map.get(fid);
       if (existing) {
         existing.variants.push(m);
@@ -668,13 +668,13 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                     : variantForLanguage(fam.variants, selectedLang);
                   const recQuant =
                     variant.quants.find((q) => q.recommended) || variant.quants[0];
-                  const chosenQId = quantChoice[variant.id] || recQuant?.id || "";
-                  const quant =
-                    variant.quants.find((q) => q.id === chosenQId) || recQuant;
+                  const explicitChoice = variant.kind === "live" && variant.download_only && variant.quants.length > 1;
+                  const chosenQId = quantChoice[variant.id] || (explicitChoice ? "" : recQuant?.id || "");
+                  const quant = variant.quants.find(q => q.id === chosenQId) ?? (explicitChoice ? undefined : recQuant);
                   const isComputeMode = Boolean(quant?.compute_type);
                   const isPostQuantUnavailable =
                     variant.capabilities?.quant_policy === "post_quantize" &&
-                    Boolean(quant) &&
+                    !!quant &&
                     quant.files.length === 0;
                   const quantHeading = isComputeMode
                     ? t("models.computeTypeLabel")
@@ -699,8 +699,8 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                       "kitten",
                     ].includes(variant.engine);
                   const activeJob = activeJobFor(variant.id);
-                  const fitsVram =
-                    !vram?.available || !quant || quant.vram_mib <= vram.total_mib - 400;
+                  const fitKnown = Boolean(vram?.available && quant && quant.vram_mib > 0);
+                  const fitsVram = fitKnown && !!quant && !!vram && quant.vram_mib <= vram.total_mib - 400;
                   const readyLangs = new Set<string>([
                     ...(installedLanguages[fam.familyId] ?? []),
                     ...fam.variants
@@ -876,10 +876,11 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                               color: "var(--text-primary)",
                             }}
                           >
+                            {explicitChoice && <option value="" disabled>{t("models.quantization")}</option>}
                             {variant.quants.map((q) => (
                               <option key={q.id} value={q.id}>
                                 {q.label} · {formatDiskSize(q.disk_mb)} ·{" "}
-                                {formatVramSize(q.vram_mib)} VRAM
+                                {q.vram_mib > 0 ? formatVramSize(q.vram_mib) + " VRAM" : "—"}
                               </option>
                             ))}
                           </select>
@@ -899,10 +900,10 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                       {quant && (
                         <div className="flex items-center justify-between text-[10px] font-mono">
                           <span className={fitsVram ? "text-emerald-300" : "text-amber-300"}>
-                            {fitsVram ? t("models.fitsVram") : t("models.tightVram")}
+                            {!fitKnown ? t("live.gpuFit.unknown") : fitsVram ? t("models.fitsVram") : t("models.tightVram")}
                           </span>
                           <span style={{ color: "var(--text-muted)" }}>
-                            {formatDiskSize(quant.disk_mb)} · {formatVramSize(quant.vram_mib)} VRAM
+                            {formatDiskSize(quant.disk_mb)} · {quant.vram_mib > 0 ? formatVramSize(quant.vram_mib) + " VRAM" : "—"}
                           </span>
                         </div>
                       )}

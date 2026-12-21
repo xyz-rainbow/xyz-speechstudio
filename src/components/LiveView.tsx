@@ -345,20 +345,20 @@ export const LiveView: React.FC<LiveViewProps> = ({
   }, [baseUrl, mode, selectedLlmSource]);
 
   // Load declarative ParameterSchema from backend
+  const schemaTargetId =
+    mode === "session"
+      ? selectedLiveModelId
+      : llmCatalogModels[0]?.id || "";
   useEffect(() => {
     if (!baseUrl) return;
-    const targetId =
-      mode === "session"
-        ? selectedLiveModelId
-        : llmCatalogModels[0]?.id || "";
-    if (!targetId) {
+    if (!schemaTargetId) {
       setSchema([]);
       return;
     }
-    fetchLiveSchema(baseUrl, targetId)
+    fetchLiveSchema(baseUrl, schemaTargetId)
       .then((res) => setSchema(res.parameter_schema || []))
       .catch(() => setSchema([]));
-  }, [baseUrl, mode, selectedLiveModelId, llmCatalogModels]);
+  }, [baseUrl, schemaTargetId]);
 
   const formValues = mode === "session"
     ? { ...params, name: contactName, language: selectedLanguage, speak_first: speakFirst, voice: profileId }
@@ -375,22 +375,45 @@ export const LiveView: React.FC<LiveViewProps> = ({
 
   // Compute VRAM placement preview
   const activeLiveEntry = liveModels.find((m) => m.id === selectedLiveModelId) || liveModels[0];
+  const liveVramEst =
+    activeLiveEntry?.quants.find((x) => x.id === selectedLiveQuant)?.vram_mib ??
+    activeLiveEntry?.vram_mib ??
+    4800;
+  const llmVramEst =
+    selectedLlmSource === "local"
+      ? llmCatalogModels.find((m) => m.id === selectedLlmModel)?.vram_mib ?? 2900
+      : 0;
+  const ttsVramEst =
+    ttsModels.find((m) => settings.active_tts_model.startsWith(m.id))?.vram_mib ?? 1400;
   useEffect(() => {
     if (!baseUrl) return;
-    const q = activeLiveEntry?.quants.find((x) => x.id === selectedLiveQuant);
-    const liveVram = q?.vram_mib ?? activeLiveEntry?.vram_mib ?? 4800;
-    const activeLlm = llmCatalogModels.find((m) => m.id === selectedLlmModel);
-    const activeTts = ttsModels.find((m) => settings.active_tts_model.startsWith(m.id));
     planLiveVram(baseUrl, {
       mode,
-      live_vram_mib: liveVram,
+      live_vram_mib: liveVramEst,
       stt_vram_mib: 650,
-      llm_vram_mib: selectedLlmSource === "local" ? activeLlm?.vram_mib ?? 2900 : 0,
-      tts_vram_mib: activeTts?.vram_mib ?? 1400,
+      llm_vram_mib: llmVramEst,
+      tts_vram_mib: ttsVramEst,
     })
       .then(setVramPlan)
       .catch(() => setVramPlan(null));
-  }, [baseUrl, mode, activeLiveEntry, selectedLiveQuant, selectedLlmModel, selectedLlmSource, llmCatalogModels, ttsModels, settings.active_tts_model]);
+  }, [baseUrl, mode, liveVramEst, llmVramEst, ttsVramEst]);
+
+  // Clean up timers, sounds, and active call handles on unmount
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      if (bubbleTimerRef.current) {
+        window.clearTimeout(bubbleTimerRef.current);
+        bubbleTimerRef.current = null;
+      }
+      stopConnectingSound();
+      void sessionClientRef.current?.hangUp();
+      void callCtrlRef.current?.stop();
+    };
+  }, []);
 
   // Timer & FloatingCallIsland synchronization
   useEffect(() => {
@@ -614,6 +637,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             device: vramPlan?.placements?.llm || "gpu",
             force_stop_captions: forceStopCaptions,
           });
+          if (generation !== sessionGeneration.current) return;
         }
         const sttModelId = selectedSttId && selectedSttQuant
           ? `${selectedSttId}-${selectedSttQuant}`
@@ -906,7 +930,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
   // ───────────────────────────────────────────────────────────────────────────
   // ACTIVE CALL STAGE (FaceTime-inspired centered canvas, ZERO tooltips)
   // ───────────────────────────────────────────────────────────────────────────
-  const historyLabel = selectedLanguage === "es" ? "Historial" : "History";
+  const historyLabel = t("liveHistory.title");
   const toggleHistoryRecording = () => {
     if (capture.recording) { void capture.stop(); return; }
     const client = mode === "session" ? sessionClientRef.current : callCtrlRef.current;
@@ -1156,7 +1180,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 "w-12 h-12 rounded-full border flex items-center justify-center transition-colors",
                 muted
                   ? "bg-white text-slate-900 border-white"
-                  : "bg-white/10 border-white/15 hover:bg-white/20 text-white"
+                  : "bg-[var(--bg-input)] border-[var(--border-glass)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)]"
               )}
             >
               {muted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
@@ -1171,7 +1195,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 "w-12 h-12 rounded-full border flex items-center justify-center transition-colors",
                 speakerMuted
                   ? "bg-white text-slate-900 border-white"
-                  : "bg-white/10 border-white/15 hover:bg-white/20 text-white"
+                  : "bg-[var(--bg-input)] border-[var(--border-glass)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)]"
               )}
             >
               {speakerMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
@@ -1186,7 +1210,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 "w-12 h-12 rounded-full border flex items-center justify-center transition-colors",
                 inlineCaptions
                   ? "bg-cyan-500/25 border-cyan-400/60 text-cyan-200"
-                  : "bg-white/10 border-white/15 hover:bg-white/20 text-white"
+                  : "bg-[var(--bg-input)] border-[var(--border-glass)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)]"
               )}
             >
               <Captions className="w-5 h-5" />
@@ -1205,7 +1229,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 canInjectText &&
                   (reactionOpen
                     ? "bg-purple-500/30 border-purple-400/60 text-purple-100"
-                    : "bg-white/10 border-white/15 hover:bg-white/20 text-white")
+                    : "bg-[var(--bg-input)] border-[var(--border-glass)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)]")
               )}
               style={!canInjectText ? { color: "var(--text-muted)" } : undefined}
             >
@@ -1214,8 +1238,8 @@ export const LiveView: React.FC<LiveViewProps> = ({
 
             <button type="button" onClick={toggleHistoryRecording}
               disabled={capture.busy || callStatus === "connecting"}
-              aria-pressed={capture.recording} className="min-h-10 rounded-full border border-white/20 px-3 text-xs">
-              {capture.recording ? "Detener grabación" : "Grabar"}
+              aria-pressed={capture.recording} className="min-h-10 rounded-full border border-[var(--border-glass)] bg-[var(--bg-input)] text-[var(--text-primary)] px-3 text-xs">
+              {capture.recording ? t("liveHistory.stopRecording") : t("liveHistory.record")}
             </button>
             {capture.recordingNotice && <span role="status" className="text-xs">{capture.recordingNotice}</span>}
                         <button
@@ -1291,7 +1315,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             className={clsx(
               "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all",
               mode === "live_call"
-                ? "bg-gradient-to-r from-purple-500/30 to-cyan-500/25 text-white border border-purple-400/50"
+                ? "bg-gradient-to-r from-purple-500/30 to-cyan-500/25 text-[var(--text-primary)] border border-purple-400/50"
                 : "border border-transparent opacity-65 hover:opacity-100"
             )}
           >
@@ -1305,7 +1329,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             className={clsx(
               "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all",
               mode === "session"
-                ? "bg-gradient-to-r from-cyan-500/30 to-purple-500/25 text-white border border-cyan-400/50"
+                ? "bg-gradient-to-r from-cyan-500/30 to-purple-500/25 text-[var(--text-primary)] border border-cyan-400/50"
                 : "border border-transparent opacity-65 hover:opacity-100"
             )}
           >
@@ -1317,7 +1341,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
         <button type="button" onClick={() => setHistoryOpen(open => !open)}
           aria-pressed={historyOpen} className={clsx(
             "inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
-            historyOpen ? "border-violet-400/55 bg-violet-500/15 text-violet-100" : "border-white/15 bg-white/5 text-white/80 hover:border-violet-400/40 hover:bg-violet-500/10"
+            historyOpen ? "border-violet-400/55 bg-violet-500/15 text-[var(--text-primary)]" : "border-[var(--border-glass)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:border-violet-400/40 hover:bg-violet-500/10"
           )}>
           <History className="h-3.5 w-3.5" aria-hidden="true" />
           {historyLabel}
@@ -1378,9 +1402,9 @@ export const LiveView: React.FC<LiveViewProps> = ({
 
         {/* Model and language options */}
         <details open className="w-full rounded-2xl border border-white/10 bg-white/[0.025] text-xs">
-          <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-white/85 font-medium">
+          <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-[var(--text-primary)] font-medium">
             <span className="inline-flex items-center gap-2"><Radio className="w-4 h-4 text-cyan-300" />{t("live.modelOptions")}</span>
-            <span aria-hidden="true" className="text-white/50">▾</span>
+            <span aria-hidden="true" className="text-[var(--text-muted)]">▾</span>
           </summary>
           <div className="border-t border-white/10 p-3 sm:p-4">
         {mode === "session" ? (
@@ -1540,13 +1564,13 @@ export const LiveView: React.FC<LiveViewProps> = ({
         </details>
         {/* Footer controls */}
         <details open onToggle={event => setMicPanelOpen(event.currentTarget.open)} className="w-full rounded-2xl border border-white/10 bg-white/[0.025] text-xs">
-          <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-white/85 font-medium">
+          <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-[var(--text-primary)] font-medium">
             <span className="inline-flex items-center gap-2"><Mic className="w-4 h-4 text-cyan-300" />{t("live.microphone")}</span>
-            <span aria-hidden="true" className="text-white/50">▾</span>
+            <span aria-hidden="true" className="text-[var(--text-muted)]">▾</span>
           </summary>
           <div className="flex flex-col gap-2 border-t border-white/10 px-3 sm:px-4 py-3">
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-white/75">
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-[var(--text-secondary)]">
               <Mic className="w-4 h-4" /> {t("live.microphone")}
             </span>
             <StudioSelect className="w-full min-w-0 sm:flex-1" value={micDeviceId}

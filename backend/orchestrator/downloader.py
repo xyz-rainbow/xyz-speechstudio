@@ -1547,6 +1547,32 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
     },
     # --- Live Full-Duplex Speech-to-Speech Models (speech.cpp) ---
     {
+        "id": "haru-122b-preview",
+        "name": "Haru 122B A10B Preview",
+        "kind": "live",
+        "engine": "haru-122b-preview",
+        "family_id": "haru",
+        "family_name": "Haru",
+        "repo_id": "sakasegawa/Haru-122B-A10B-Preview-GGUF",
+        "description": "Research preview: full-duplex dialogue in nine languages. Exact speech.cpp v0.12.0 model bundles. Weights only; local hardware and runtime are not verified.",
+        "runtime_supported": False,
+        "download_only": True,
+        "quant_policy": "gguf",
+        "license_url": "https://huggingface.co/higurashi-ai/Haru-122B-A10B-Preview-GGUF",
+        "languages": ["de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh"],
+        "revision": "4df278f5797684705e4ec0b392c5c4c4a50df7cd",
+        "asset_sha256": {
+            "Haru-122B-A10B-Preview-NVFP4.gguf": "67de60ada4e39de0599417145eae3eeb90d76a6a05ad069f5ed2a4cceb936d30",
+            "Haru-122B-A10B-Preview-IQ2_S-IQ4_XS.gguf": "bdc72e7284682e65455035ab52691f01c32102fad5939569aacb43204eacb64f",
+        },
+        "quants": [
+            {"id": "nvfp4", "label": "NVFP4", "disk_mb": 80076, "vram_mib": 0,
+             "files": ["Haru-122B-A10B-Preview-NVFP4.gguf"]},
+            {"id": "iq2_s", "label": "IQ2_S + IQ4_XS", "disk_mb": 54561, "vram_mib": 0,
+             "files": ["Haru-122B-A10B-Preview-IQ2_S-IQ4_XS.gguf"], "recommended": True},
+        ],
+    },
+    {
         "id": "haru-4b",
         "name": "Haru 4B",
         "kind": "live",
@@ -3271,6 +3297,8 @@ class DownloadManager:
             )
 
         quants = entry.get("quants", [])
+        if model_id == "haru-122b-preview" and not any(q["id"] == quant_id for q in quants):
+            raise ValueError("Choose the exact Haru 122B weight variant before downloading.")
         chosen = next((q for q in quants if q["id"] == quant_id), None) or next(
             (q for q in quants if q.get("recommended")), quants[0]
         )
@@ -3303,10 +3331,12 @@ class DownloadManager:
         try:
             from .runtimes import runtime_manager
 
-            if entry["kind"] == "live" and not runtime_manager.is_installed("speech.cpp"):
+            if entry["kind"] == "live" and not entry.get("download_only") and not runtime_manager.is_installed("speech.cpp"):
                 runtime_manager.start_install("speech.cpp")
             elif entry["kind"] == "llm" and not entry.get("download_only") and not runtime_manager.is_installed("llama.cpp"):
                 runtime_manager.start_install("llama.cpp")
+            elif entry.get("engine") == "phonon-40m-es" and not runtime_manager.is_installed("ptts"):
+                runtime_manager.start_install("ptts")
         except Exception:
             pass
 

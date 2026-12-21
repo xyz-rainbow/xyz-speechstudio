@@ -44,13 +44,17 @@ jobs:
       - name: Typecheck and Vite build
         run: npm run build
 
+      - name: Run Node frontend tests
+        run: node --test tests/*.mjs
+
   python:
     name: Python lint and test
     strategy:
       fail-fast: false
       matrix:
         platform: [linux, windows, macos]
-    runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || matrix.platform == 'macos' && 'macos-latest' || (inputs.use_github_hosted && 'ubuntu-24.04' || 'arc-xyz-speechstudio') }}
+    if: ${{ matrix.platform != 'windows' || inputs.use_github_hosted }}
+    runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || matrix.platform == 'macos' && (inputs.use_github_hosted && 'macos-latest' || fromJSON('["self-hosted","macOS","k3s"]')) || (inputs.use_github_hosted && 'ubuntu-24.04' || 'arc-xyz-speechstudio') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -123,6 +127,10 @@ jobs:
         working-directory: src-tauri
         run: cargo build --locked
 
+      - name: Cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
   rust-macos:
     name: Rust check (macOS)
     runs-on: ${{ inputs.use_github_hosted && 'macos-latest' || fromJSON('["self-hosted","macOS","k3s"]') }}
@@ -148,8 +156,13 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      - name: Cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
   rust-windows:
     name: Production build and Rust tests (Windows)
+    if: ${{ inputs.use_github_hosted }}
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -157,6 +170,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -166,6 +181,10 @@ jobs:
       - name: Cargo check
         working-directory: src-tauri
         run: cargo check --locked
+
+      - name: Cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Setup Node
         uses: actions/setup-node@v7

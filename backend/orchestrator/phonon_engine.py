@@ -43,6 +43,12 @@ def resolve_phonon_bin(app_root: Optional[Path] = None) -> Optional[Path]:
                 return cand
 
     exe_name = _exe_name()
+    if app_root is None:
+        from .runtimes import runtime_manager
+
+        managed = runtime_manager.resolve_binary("ptts")
+        if managed is not None:
+            return managed
     root = app_root or APP_ROOT
     candidates = [
         DATA_DIR / "runtimes" / "ptts",

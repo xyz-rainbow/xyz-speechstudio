@@ -31,6 +31,7 @@ class LlamaCppServerManager:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._op_lock = threading.Lock()
         self._proc: Optional[subprocess.Popen] = None
         self._port: int = 0
         self._model_id: str = ""
@@ -99,75 +100,80 @@ class LlamaCppServerManager:
         if not model_path.is_file():
             raise FileNotFoundError(f"LLM GGUF file not found: {model_path}")
 
-        self.eject()
-        port = _find_free_port()
-        device_flag = "cpu" if device == "cpu" else "gpu"
-        ngl = "99" if device_flag == "gpu" else "0"
+        with self._op_lock:
+            self._eject_unlocked()
+            port = _find_free_port()
+            device_flag = "cpu" if device == "cpu" else "gpu"
+            ngl = "99" if device_flag == "gpu" else "0"
 
-        cmd = [
-            str(exe),
-            "-m",
-            str(model_path),
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "-c",
-            str(max(512, min(32768, ctx_size))),
-            "-ngl",
-            ngl,
-        ]
+            cmd = [
+                str(exe),
+                "-m",
+                str(model_path),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "-c",
+                str(max(512, min(32768, ctx_size))),
+                "-ngl",
+                ngl,
+            ]
 
-        DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)
-        stderr_log = DEFAULT_TMP_DIR / "llama_cpp.stderr.log"
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)
+            stderr_log = DEFAULT_TMP_DIR / "llama_cpp.stderr.log"
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-        with open(stderr_log, "w", encoding="utf-8") as err_fh:
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(model_path.parent),
-                stdout=subprocess.DEVNULL,
-                stderr=err_fh,
-                creationflags=creationflags,
-            )
+            with open(stderr_log, "w", encoding="utf-8") as err_fh:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(model_path.parent),
+                    stdout=subprocess.DEVNULL,
+                    stderr=err_fh,
+                    creationflags=creationflags,
+                )
 
-        deadline = time.time() + timeout_s
-        ready = False
-        while time.time() < deadline:
-            if proc.poll() is not None:
+            deadline = time.time() + timeout_s
+            ready = False
+            while time.time() < deadline:
+                if proc.poll() is not None:
+                    err_txt = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
+                    raise RuntimeError(f"llama-server exited early ({proc.returncode}): {err_txt}")
+                try:
+                    with httpx.Client(timeout=1.5, trust_env=False) as client:
+                        resp = client.get(f"http://127.0.0.1:{port}/health")
+                        if resp.status_code == 200:
+                            ready = True
+                            break
+                except Exception:
+                    pass
+                time.sleep(0.35)
+
+            if not ready:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=4)
+                except Exception:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=3)
+                    except Exception:
+                        pass
                 err_txt = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
-                raise RuntimeError(f"llama-server exited early ({proc.returncode}): {err_txt}")
-            try:
-                with httpx.Client(timeout=1.5, trust_env=False) as client:
-                    resp = client.get(f"http://127.0.0.1:{port}/health")
-                    if resp.status_code == 200:
-                        ready = True
-                        break
-            except Exception:
-                pass
-            time.sleep(0.35)
+                raise TimeoutError(f"Timed out waiting for llama-server health check: {err_txt}")
 
-        if not ready:
-            try:
-                proc.terminate()
-                proc.wait(timeout=4)
-            except Exception:
-                proc.kill()
-            err_txt = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
-            raise TimeoutError(f"Timed out waiting for llama-server health check: {err_txt}")
+            with self._lock:
+                self._proc = proc
+                self._port = port
+                self._model_id = model_id
+                self._model_path = str(model_path)
+                self._device = device_flag
+                self._vram_est_mib = vram_est_mib if device_flag == "gpu" else 0
+                self._started_at = time.time()
 
-        with self._lock:
-            self._proc = proc
-            self._port = port
-            self._model_id = model_id
-            self._model_path = str(model_path)
-            self._device = device_flag
-            self._vram_est_mib = vram_est_mib if device_flag == "gpu" else 0
-            self._started_at = time.time()
+            return self.status()
 
-        return self.status()
-
-    def eject(self) -> bool:
+    def _eject_unlocked(self) -> bool:
         with self._lock:
             proc = self._proc
             self._clear_locked()
@@ -186,6 +192,10 @@ class LlamaCppServerManager:
             except Exception:
                 pass
         return True
+
+    def eject(self) -> bool:
+        with self._op_lock:
+            return self._eject_unlocked()
 
 
 llama_cpp_manager = LlamaCppServerManager()

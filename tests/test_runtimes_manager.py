@@ -174,3 +174,99 @@ def test_import_local_model_recognizes_builtin_gguf_and_preserves_source(tmp_pat
     assert not canonical.exists()
     assert src_gguf.is_file()
     assert src_gguf.read_bytes() == payload
+
+
+def test_select_ptts_asset_digest_and_sha256sums_fallback() -> None:
+    from backend.orchestrator.runtimes.manager import _select_ptts_asset
+
+    fake_sha = "b" * 64
+    base_url = "https://github.com/gradium-ai/xn-ptts/releases/download/v0.1.0"
+
+    # 1. Direct GitHub asset.digest (Windows x64)
+    rel_digest = {
+        "tag_name": "v0.1.0",
+        "assets": [
+            {
+                "name": "ptts-0.1.0-x86_64-pc-windows-msvc.zip",
+                "browser_download_url": f"{base_url}/ptts-0.1.0-x86_64-pc-windows-msvc.zip",
+                "size": 100,
+                "digest": f"sha256:{fake_sha}",
+            }
+        ],
+    }
+    choice = _select_ptts_asset(rel_digest, system="Windows", arch="AMD64")
+    assert choice is not None and choice.sha256 == fake_sha
+
+    # 2. Fallback to sibling SHA256SUMS (Linux x64 & macOS arm64)
+    rel_sums = {
+        "tag_name": "v0.1.0",
+        "assets": [
+            {
+                "name": "ptts-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+                "browser_download_url": f"{base_url}/ptts-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+                "size": 200,
+            },
+            {
+                "name": "ptts-0.1.0-aarch64-apple-darwin.tar.gz",
+                "browser_download_url": f"{base_url}/ptts-0.1.0-aarch64-apple-darwin.tar.gz",
+                "size": 300,
+            },
+            {
+                "name": "SHA256SUMS",
+                "browser_download_url": f"{base_url}/SHA256SUMS",
+                "size": 256,
+            },
+        ],
+    }
+    sums_text = (
+        f"{'c' * 64}  ptts-0.1.0-x86_64-unknown-linux-gnu.tar.gz\n"
+        f"{'d' * 64} *./ptts-0.1.0-aarch64-apple-darwin.tar.gz\n"
+    )
+    linux_choice = _select_ptts_asset(rel_sums, system="Linux", arch="x86_64", checksums_fetcher=lambda _u: sums_text)
+    mac_choice = _select_ptts_asset(rel_sums, system="Darwin", arch="arm64", checksums_fetcher=lambda _u: sums_text)
+    assert linux_choice is not None and linux_choice.sha256 == "c" * 64
+    assert mac_choice is not None and mac_choice.sha256 == "d" * 64
+
+    # 3. Fail closed when digest and checksums are missing
+    assert _select_ptts_asset(rel_sums, system="Linux", arch="x86_64", checksums_fetcher=None) is None
+    assert _select_ptts_asset(rel_sums, system="Linux", arch="x86_64", checksums_fetcher=lambda _u: "no match") is None
+
+    # 4. Reject foreign host even with valid digest
+    rel_foreign = {
+        "tag_name": "v0.1.0",
+        "assets": [
+            {
+                "name": "ptts-0.1.0-x86_64-pc-windows-msvc.zip",
+                "browser_download_url": "https://evil.example/ptts-0.1.0-x86_64-pc-windows-msvc.zip",
+                "size": 100,
+                "digest": f"sha256:{fake_sha}",
+            }
+        ],
+    }
+    assert _select_ptts_asset(rel_foreign, system="Windows", arch="AMD64") is None
+
+
+def test_resolve_ptts_binary_prefers_user_data_and_ignores_path(tmp_path: Path, monkeypatch) -> None:
+    fake_path = tmp_path / "sysbin"
+    fake_path.mkdir()
+    (fake_path / "ptts.exe").write_bytes(b"sys")
+    (fake_path / "ptts").write_bytes(b"sys")
+    monkeypatch.setenv("PATH", str(fake_path))
+
+    app_root = tmp_path / "app"
+    data_dir = tmp_path / "data"
+    exe = "ptts.exe" if sys.platform == "win32" else "ptts"
+    mgr = ManagedRuntimeManager(app_root=app_root, data_dir=data_dir)
+    assert mgr.resolve_binary("ptts") is None
+
+    bundled = app_root / "runtime" / "bin" / "ptts"
+    bundled.mkdir(parents=True)
+    (bundled / exe).write_bytes(b"bundled")
+    assert mgr.resolve_binary("ptts") == bundled / exe
+    assert mgr.metadata("ptts")["source"] == "bundled"
+
+    user_dir = data_dir / "runtimes" / "ptts"
+    user_dir.mkdir(parents=True)
+    (user_dir / exe).write_bytes(b"user")
+    assert mgr.resolve_binary("ptts") == user_dir / exe
+    assert mgr.metadata("ptts")["source"] == "user_data"

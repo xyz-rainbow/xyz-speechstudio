@@ -31,10 +31,10 @@ from pydantic import BaseModel
 
 from ..config import APP_ROOT, DATA_DIR
 
-ManagedEngine = Literal["speech.cpp", "llama.cpp"]
+ManagedEngine = Literal["speech.cpp", "llama.cpp", "ptts"]
 
 _USER_AGENT = "SpeechStudio-RuntimeManager"
-_ALLOWED_ENGINES: tuple[ManagedEngine, ...] = ("speech.cpp", "llama.cpp")
+_ALLOWED_ENGINES: tuple[ManagedEngine, ...] = ("speech.cpp", "llama.cpp", "ptts")
 
 
 class RuntimeInstallJob(BaseModel):
@@ -74,6 +74,8 @@ def _executable_name(engine: ManagedEngine, system: Optional[str] = None) -> str
     is_win = sys_name.startswith("win")
     if engine == "speech.cpp":
         return "speech.exe" if is_win else "speech"
+    if engine == "ptts":
+        return "ptts.exe" if is_win else "ptts"
     return "llama-server.exe" if is_win else "llama-server"
 
 
@@ -149,6 +151,94 @@ def _select_llama_cpp_asset(
         if choice is not None:
             return choice
     return None
+
+
+def _parse_sha256sums(text: str) -> dict[str, str]:
+    sums: dict[str, str] = {}
+    for line in (text or "").splitlines():
+        m = re.match(r"^\s*([0-9a-fA-F]{64})\s+\*?\.?/?([^\s]+)\s*$", line)
+        if not m:
+            continue
+        digest, fname = m.group(1).lower(), m.group(2)
+        sums[fname] = digest
+        sums[Path(fname).name] = digest
+    return sums
+
+
+def _select_ptts_asset(
+    release: dict[str, Any],
+    *,
+    system: Optional[str] = None,
+    arch: Optional[str] = None,
+    checksums_fetcher: Optional[Callable[[str], str]] = None,
+) -> Optional[ReleaseAssetChoice]:
+    sys_name = (system or _platform.system()).lower()
+    cpu_arch = _normalize_arch(arch)
+    assets = release.get("assets") or []
+    tag = str(release.get("tag_name") or "")
+
+    patterns: list[str]
+    if sys_name.startswith("win") and cpu_arch == "x64":
+        patterns = [r"^ptts-.*x86_64-pc-windows-msvc\.zip$", r"^ptts-.*windows.*(x64|x86_64).*\.zip$"]
+    elif sys_name == "linux" and cpu_arch == "x64":
+        patterns = [r"^ptts-.*x86_64-unknown-linux-.*\.(tar\.gz|tar\.xz|zip)$", r"^ptts-.*linux.*(x64|x86_64).*\.(tar\.gz|zip)$"]
+    elif sys_name == "linux" and cpu_arch == "arm64":
+        patterns = [r"^ptts-.*aarch64-unknown-linux-.*\.(tar\.gz|tar\.xz|zip)$", r"^ptts-.*linux.*(arm64|aarch64).*\.(tar\.gz|zip)$"]
+    elif sys_name == "darwin" and cpu_arch == "arm64":
+        patterns = [r"^ptts-.*aarch64-apple-darwin\.(tar\.gz|tar\.xz|zip)$", r"^ptts-.*macos.*(arm64|aarch64).*\.(tar\.gz|zip)$"]
+    elif sys_name == "darwin" and cpu_arch == "x64":
+        patterns = [r"^ptts-.*x86_64-apple-darwin\.(tar\.gz|tar\.xz|zip)$", r"^ptts-.*macos.*(x64|x86_64).*\.(tar\.gz|zip)$"]
+    else:
+        return None
+
+    expected_host = "https://github.com/gradium-ai/xn-ptts/releases/download/"
+    direct = _pick_asset_matching(tag, assets, patterns, expected_host=expected_host)
+    if direct is not None:
+        return direct
+
+    if checksums_fetcher is None:
+        return None
+
+    matched_asset: Optional[dict[str, Any]] = None
+    for pat in patterns:
+        regex = re.compile(pat, re.IGNORECASE)
+        for asset in assets:
+            name = str(asset.get("name") or "")
+            url = str(asset.get("browser_download_url") or "")
+            if regex.match(name) and url.startswith(expected_host):
+                matched_asset = asset
+                break
+        if matched_asset is not None:
+            break
+    if matched_asset is None:
+        return None
+
+    asset_name = str(matched_asset.get("name") or "")
+    asset_url = str(matched_asset.get("browser_download_url") or "")
+    asset_size = int(matched_asset.get("size") or 0)
+
+    checksum_asset = next(
+        (
+            a
+            for a in assets
+            if str(a.get("name") or "") in {"SHA256SUMS", "SHA256SUMS.txt", f"{asset_name}.sha256"}
+            and str(a.get("browser_download_url") or "").startswith(expected_host)
+        ),
+        None,
+    )
+    if checksum_asset is None:
+        return None
+
+    text = checksums_fetcher(str(checksum_asset.get("browser_download_url") or ""))
+    parsed = _parse_sha256sums(text)
+    sha = parsed.get(asset_name) or parsed.get(Path(asset_name).name)
+    if not sha and str(checksum_asset.get("name") or "") == f"{asset_name}.sha256":
+        single = re.match(r"^\s*([0-9a-fA-F]{64})\s*$", (text or "").strip())
+        if single:
+            sha = single.group(1).lower()
+    if not sha or len(sha) != 64:
+        return None
+    return ReleaseAssetChoice(tag=tag, name=asset_name, download_url=asset_url, size=asset_size, sha256=sha)
 
 
 def _pick_asset_matching(
@@ -363,6 +453,16 @@ class ManagedRuntimeManager:
                 resp = client.get("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10")
                 resp.raise_for_status()
                 choice = _select_llama_cpp_asset(resp.json())
+            elif engine == "ptts":
+                resp = client.get("https://api.github.com/repos/gradium-ai/xn-ptts/releases/latest")
+                resp.raise_for_status()
+
+                def _fetch_sums(url: str) -> str:
+                    r = client.get(url)
+                    r.raise_for_status()
+                    return r.text
+
+                choice = _select_ptts_asset(resp.json(), checksums_fetcher=_fetch_sums)
             else:
                 raise ValueError(f"Unsupported managed runtime engine: {engine}")
         if choice is None:

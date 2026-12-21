@@ -147,12 +147,16 @@ function MainStudio() {
   }, [settings.theme, settings.accent, settings.language, setLang]);
 
   const hydratedBaseUrlRef = useRef("");
+  const lastVramSigRef = useRef("");
+  const lastWorkersSigRef = useRef("");
+
   const hydrateForBackend = useCallback(async (baseUrl: string) => {
     try {
-      const [s, profs, hist] = await Promise.all([
+      const [s, profs, hist, cat] = await Promise.all([
         fetchSettings(baseUrl),
         fetchProfiles(baseUrl),
         fetchHistory(baseUrl),
+        fetchModelsCatalog(baseUrl).catch(() => null),
       ]);
       hydratedBaseUrlRef.current = baseUrl;
       setSettings(s.settings);
@@ -163,26 +167,49 @@ function MainStudio() {
         setSelectedProfileId(profs[0].id);
       }
       setHistory(hist);
+      if (cat) setCatalog(cat.models);
     } catch {
       // retry on next poll tick if backend is still warming up
     }
   }, []);
 
-  const refreshSystem = useCallback(async () => {
+  const refreshSystem = useCallback(async (options?: { forceCatalog?: boolean; ignoreHidden?: boolean }) => {
+    if (!options?.ignoreHidden && typeof document !== "undefined" && document.visibilityState === "hidden") {
+      return;
+    }
     try {
       const [v, b] = await Promise.all([getVramStatus(), getBackendInfo()]);
-      setVram(v);
-      setBackend(b);
+      const vSig = `${v.available}|${v.gpu}|${v.total_mib}|${v.used_mib}|${v.free_mib}`;
+      if (vSig !== lastVramSigRef.current) {
+        lastVramSigRef.current = vSig;
+        setVram(v);
+      }
+      setBackend((prev) =>
+        prev.running === b.running &&
+        prev.port === b.port &&
+        prev.pid === b.pid &&
+        prev.base_url === b.base_url &&
+        prev.live_captions_supported === b.live_captions_supported &&
+        prev.read_selection_supported === b.read_selection_supported
+          ? prev
+          : b
+      );
       if (b.running && b.base_url) {
         if (hydratedBaseUrlRef.current !== b.base_url) {
           void hydrateForBackend(b.base_url);
         }
         const [w, catalogRes, pending] = await Promise.all([
           fetchWorkers(b.base_url).catch(() => null),
-          fetchModelsCatalog(b.base_url).catch(() => null),
+          options?.forceCatalog ? fetchModelsCatalog(b.base_url).catch(() => null) : Promise.resolve(null),
           fetchPendingToasts(b.base_url).catch(() => []),
         ]);
-        if (w) setWorkers(w);
+        if (w) {
+          const wSig = JSON.stringify(w);
+          if (wSig !== lastWorkersSigRef.current) {
+            lastWorkersSigRef.current = wSig;
+            setWorkers(w);
+          }
+        }
         if (catalogRes) setCatalog(catalogRes.models);
         for (const item of pending) {
           await sendWindowsToast(
@@ -207,13 +234,22 @@ function MainStudio() {
         await hydrateForBackend(b.base_url);
         if (!alive) return;
       }
-      await refreshSystem();
+      await refreshSystem({ ignoreHidden: true });
     };
     init();
-    const timer = setInterval(refreshSystem, 2500);
+    const timer = setInterval(() => {
+      void refreshSystem();
+    }, 2500);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refreshSystem({ ignoreHidden: true });
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       alive = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [hydrateForBackend, refreshSystem]);
 

@@ -245,7 +245,12 @@ export class LiveDialogueClient {
       });
     });
 
-    await this.startAudioCapture(deviceId);
+    try {
+      await this.startAudioCapture(deviceId);
+    } catch (err) {
+      await this.hangUp();
+      throw err;
+    }
     if (this.closed) return;
     this.progressTimer = setInterval(() => {
       this.callbacks.onProgress?.(
@@ -356,11 +361,13 @@ export class LiveDialogueClient {
     this.closed = true;
     const sock = this.socket;
     this.socket = null;
-    if (sock && sock.readyState === WebSocket.OPEN) {
-      try {
-        sock.send(JSON.stringify({ type: "hang_up" }));
-      } catch {
-        // ignore
+    if (sock && (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING)) {
+      if (sock.readyState === WebSocket.OPEN) {
+        try {
+          sock.send(JSON.stringify({ type: "hang_up" }));
+        } catch {
+          // ignore
+        }
       }
       sock.close();
     }

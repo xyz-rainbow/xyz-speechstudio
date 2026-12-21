@@ -200,6 +200,7 @@ class SpeechCppServerManager:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._op_lock = threading.Lock()
         self._proc: Optional[subprocess.Popen] = None
         self._port: int = 0
         self._model_id: str = ""
@@ -321,92 +322,97 @@ class SpeechCppServerManager:
         if not model_path.is_file():
             raise FileNotFoundError(f"Live model file not found: {model_path}")
 
-        self.eject()
-        cfg = settings or load_settings()
-        port = _find_free_port()
-        device_flag = "cpu" if device == "cpu" else "gpu"
-        clean_params = dict(params or {})
+        with self._op_lock:
+            self._eject_unlocked()
+            cfg = settings or load_settings()
+            port = _find_free_port()
+            device_flag = "cpu" if device == "cpu" else "gpu"
+            clean_params = dict(params or {})
 
-        cmd = [
-            str(exe),
-            "serve",
-            str(model_path),
-            "--host=127.0.0.1",
-            f"--port={port}",
-            "--cors-origin=tauri://localhost",
-            f"--device={device_flag}",
-        ]
-        for key, flag in _FLAG_NAMES.items():
-            val = clean_params.get(key)
-            if val is None or val == "":
-                continue
-            cmd.append(f"--{flag}={val}")
-        if bool(clean_params.get("speak_first", False)):
-            cmd.append("--speak-first")
-        if voice_wav is not None and voice_wav.is_file():
-            cmd.append(f"--add-voice=profile={voice_wav}")
-            cmd.append("--voice=profile")
+            cmd = [
+                str(exe),
+                "serve",
+                str(model_path),
+                "--host=127.0.0.1",
+                f"--port={port}",
+                "--cors-origin=tauri://localhost",
+                f"--device={device_flag}",
+            ]
+            for key, flag in _FLAG_NAMES.items():
+                val = clean_params.get(key)
+                if val is None or val == "":
+                    continue
+                cmd.append(f"--{flag}={val}")
+            if bool(clean_params.get("speak_first", False)):
+                cmd.append("--speak-first")
+            if voice_wav is not None and voice_wav.is_file():
+                cmd.append(f"--add-voice=profile={voice_wav}")
+                cmd.append("--voice=profile")
 
-        DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)
-        stderr_log = DEFAULT_TMP_DIR / "speech_cpp.stderr.log"
-        models_dir = resolved_models_dir(cfg) / "live"
-        models_dir.mkdir(parents=True, exist_ok=True)
+            DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)
+            stderr_log = DEFAULT_TMP_DIR / "speech_cpp.stderr.log"
+            models_dir = resolved_models_dir(cfg) / "live"
+            models_dir.mkdir(parents=True, exist_ok=True)
 
-        import os
+            import os
 
-        env = os.environ.copy()
-        env["SPEECH_MODEL_DIR"] = str(models_dir)
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            env = os.environ.copy()
+            env["SPEECH_MODEL_DIR"] = str(models_dir)
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-        with open(stderr_log, "w", encoding="utf-8") as err_fh:
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(model_path.parent),
-                env=env,
-                stdout=subprocess.DEVNULL,
-                stderr=err_fh,
-                creationflags=creationflags,
-            )
+            with open(stderr_log, "w", encoding="utf-8") as err_fh:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(model_path.parent),
+                    env=env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=err_fh,
+                    creationflags=creationflags,
+                )
 
-        deadline = time.time() + timeout_s
-        ready = False
-        while time.time() < deadline:
-            if proc.poll() is not None:
+            deadline = time.time() + timeout_s
+            ready = False
+            while time.time() < deadline:
+                if proc.poll() is not None:
+                    err_txt = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
+                    raise RuntimeError(f"speech.cpp exited early ({proc.returncode}): {err_txt}")
+                try:
+                    with httpx.Client(timeout=1.5, trust_env=False) as client:
+                        resp = client.get(f"http://127.0.0.1:{port}/health")
+                        if resp.status_code == 200:
+                            ready = True
+                            break
+                except Exception:
+                    pass
+                time.sleep(0.35)
+
+            if not ready:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=4)
+                except Exception:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=3)
+                    except Exception:
+                        pass
                 err_txt = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
-                raise RuntimeError(f"speech.cpp exited early ({proc.returncode}): {err_txt}")
-            try:
-                with httpx.Client(timeout=1.5, trust_env=False) as client:
-                    resp = client.get(f"http://127.0.0.1:{port}/health")
-                    if resp.status_code == 200:
-                        ready = True
-                        break
-            except Exception:
-                pass
-            time.sleep(0.35)
+                raise TimeoutError(f"Timed out waiting for speech.cpp server health check: {err_txt}")
 
-        if not ready:
-            try:
-                proc.terminate()
-                proc.wait(timeout=4)
-            except Exception:
-                proc.kill()
-            err_txt = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
-            raise TimeoutError(f"Timed out waiting for speech.cpp server health check: {err_txt}")
+            with self._lock:
+                self._proc = proc
+                self._port = port
+                self._model_id = model_id
+                self._model_path = str(model_path)
+                self._device = device_flag
+                self._vram_est_mib = vram_est_mib if device_flag == "gpu" else 0
+                self._started_at = time.time()
+                self._stderr_log = stderr_log
+                self._active_params = clean_params
 
-        with self._lock:
-            self._proc = proc
-            self._port = port
-            self._model_id = model_id
-            self._model_path = str(model_path)
-            self._device = device_flag
-            self._vram_est_mib = vram_est_mib if device_flag == "gpu" else 0
-            self._started_at = time.time()
-            self._stderr_log = stderr_log
-            self._active_params = clean_params
+            return self.status()
 
-        return self.status()
-
-    def eject(self) -> bool:
+    def _eject_unlocked(self) -> bool:
         with self._lock:
             proc = self._proc
             self._clear_locked()
@@ -425,6 +431,10 @@ class SpeechCppServerManager:
             except Exception:
                 pass
         return True
+
+    def eject(self) -> bool:
+        with self._op_lock:
+            return self._eject_unlocked()
 
 
 speech_cpp_manager = SpeechCppServerManager()
