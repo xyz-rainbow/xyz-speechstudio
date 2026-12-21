@@ -9,6 +9,7 @@ import {
   Plus,
   Captions,
   Cpu,
+  Brain,
   Download,
   History,
   Loader2,
@@ -1886,45 +1887,43 @@ export const LiveView: React.FC<LiveViewProps> = ({
         )}
 
           </div>
-          {isHaru && (
-            <div className="border-t border-white/10 p-3 sm:p-4">
-              <details open={memoryOpen} onToggle={event => setMemoryOpen(event.currentTarget.open)} className="min-w-0 rounded-xl border border-white/10 bg-white/[0.025]">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-500 sm:px-4">
-                  {t("live.memoryTitle")}
-                  <ChevronDown aria-hidden="true" className={clsx("h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none", !memoryOpen && "-rotate-90")} />
-                </summary>
-                <div className="space-y-3 border-t border-white/10 px-3 py-3 sm:px-4">
-                <label className="block space-y-1.5 text-[var(--text-primary)]">
-                  <span className="block font-medium">{t("live.callerName")}</span>
-                  <input className="w-full min-w-0 rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
-                    value={memory.name} maxLength={48} placeholder={t("live.askName")}
-                    onChange={e => saveMemory({ ...memory, name: e.target.value })} />
-                </label>
-                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{t("live.memoryHint")}</p>
-                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/10 px-3 py-2 text-[var(--text-primary)]">
-                  <span>{t("live.learnFacts")}</span>
-                  <span className="relative inline-flex shrink-0 items-center">
-                    <input type="checkbox" role="switch" checked={memory.learn} className="peer sr-only"
-                      onChange={e => saveMemory({ ...memory, learn: e.target.checked })} />
-                    <span aria-hidden="true" className="h-5 w-9 rounded-full border border-slate-500 bg-slate-700 transition-colors peer-checked:border-cyan-500 peer-checked:bg-cyan-600 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-500 peer-focus-visible:ring-offset-2 motion-reduce:transition-none" />
-                    <span aria-hidden="true" className="pointer-events-none absolute left-[3px] h-3.5 w-3.5 rounded-full bg-white transition-transform peer-checked:translate-x-4 motion-reduce:transition-none" />
-                  </span>
-                </label>
-                <label className="block space-y-1.5 text-[var(--text-primary)]">
-                  <span className="block font-medium">{t("live.memoryNotes")}</span>
-                  <textarea rows={3} maxLength={320}
-                    className="w-full resize-y rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
-                    value={memory.notes} onChange={e => saveMemory({ ...memory, notes: e.target.value })} />
-                </label>
-                <div className="flex justify-end border-t border-white/10 pt-2">
-                  <button type="button" className="rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-rose-500/10 hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-500"
-                    onClick={() => saveMemory({ ...blankMemory })}>{t("live.forget")}</button>
-                </div>
-                </div>
-              </details>
-            </div>
-          )}
         </details>
+        {isHaru && (
+          <details open={memoryOpen} onToggle={event => setMemoryOpen(event.currentTarget.open)} className="w-full rounded-2xl border border-white/10 bg-white/[0.025] text-xs">
+            <summary aria-expanded={memoryOpen} className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-[var(--text-primary)] font-medium">
+              <span className="inline-flex items-center gap-2"><Brain aria-hidden="true" className="w-4 h-4 text-cyan-300" />{t("live.memoryTitle")}</span>
+              <ChevronDown aria-hidden="true" className={clsx("w-5 h-5 transition-transform", !memoryOpen && "-rotate-90")} />
+            </summary>
+            <div className="space-y-3 border-t border-white/10 p-3 sm:p-4">
+            <label className="block space-y-1.5 text-[var(--text-primary)]">
+              <span className="block font-medium">{t("live.callerName")}</span>
+              <input className="w-full min-w-0 rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+                value={memory.name} maxLength={48} placeholder={t("live.askName")}
+                onChange={e => saveMemory({ ...memory, name: e.target.value })} />
+            </label>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{t("live.memoryHint")}</p>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/10 px-3 py-2 text-[var(--text-primary)]">
+              <span>{t("live.learnFacts")}</span>
+              <span className="relative inline-flex shrink-0 items-center">
+                <input type="checkbox" role="switch" checked={memory.learn} className="peer sr-only"
+                  onChange={e => saveMemory({ ...memory, learn: e.target.checked })} />
+                <span aria-hidden="true" className="h-5 w-9 rounded-full border border-slate-500 bg-slate-700 transition-colors peer-checked:border-cyan-500 peer-checked:bg-cyan-600 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-500 peer-focus-visible:ring-offset-2 motion-reduce:transition-none" />
+                <span aria-hidden="true" className="pointer-events-none absolute left-[3px] h-3.5 w-3.5 rounded-full bg-white transition-transform peer-checked:translate-x-4 motion-reduce:transition-none" />
+              </span>
+            </label>
+            <label className="block space-y-1.5 text-[var(--text-primary)]">
+              <span className="block font-medium">{t("live.memoryNotes")}</span>
+              <textarea rows={3} maxLength={320}
+                className="w-full resize-y rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+                value={memory.notes} onChange={e => saveMemory({ ...memory, notes: e.target.value })} />
+            </label>
+            <div className="flex justify-end border-t border-white/10 pt-2">
+              <button type="button" className="rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-rose-500/10 hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-500"
+                onClick={() => saveMemory({ ...blankMemory })}>{t("live.forget")}</button>
+            </div>
+            </div>
+          </details>
+        )}
         <details open={micPanelOpen} onToggle={event => setMicPanelOpen(event.currentTarget.open)} className="w-full rounded-2xl border border-white/10 bg-white/[0.025] text-xs">
           <summary aria-expanded={micPanelOpen} className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-[var(--text-primary)] font-medium">
             <span className="inline-flex items-center gap-2"><Mic className="w-4 h-4 text-cyan-300" />{t("live.microphone")}</span>
