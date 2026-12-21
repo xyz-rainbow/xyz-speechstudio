@@ -36,6 +36,7 @@ import { MicrophoneMonitor } from "./MicrophoneMonitor";
 import { playInterfaceSound, startConnectingSound, stopConnectingSound } from "../lib/interfaceSounds";
 import {
   createLivePreset,
+  deleteLivePreset,
   emitCaptionOverlayText,
   fetchLivePresets,
   fetchLiveSchema,
@@ -661,7 +662,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
   }, [hangUp, toggleMute, hangUpRef, muteToggleRef]);
 
   const startCall = async (forceStopCaptions = false) => {
-    if (!baseUrl) return;
+    if (!baseUrl || presetDeleteLock.current) return;
     const generation = ++sessionGeneration.current;
     setError(null);
     setConfirmCaptions(false);
@@ -867,8 +868,10 @@ export const LiveView: React.FC<LiveViewProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const [presetDeleting, setPresetDeleting] = useState(false);
+  const presetDeleteLock = useRef(false);
   const handleSavePreset = async () => {
-    if (!baseUrl || presetSaving || !contactName.trim()) return;
+    if (!baseUrl || presetSaving || presetDeleteLock.current || !contactName.trim()) return;
     setPresetSaving(true);
     restoredPreset.current = true;
     setError(null);
@@ -891,7 +894,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
       if (isHaru) saveMemory(memory, "live.haru.memory." + saved.id);
       setSelectedPresetId(saved.id);
       rememberLivePreset(saved.id);
-      setPresets(list => [saved, ...list.filter(p => p.id !== saved.id)]);
+      setPresets(list => list.some(p => p.id === saved.id) ? list.map(p => p.id === saved.id ? saved : p) : [...list, saved]);
       if (!selectedPresetId && draftAvatar.current) {
         const savedWithAvatar = await uploadLivePresetAvatar(baseUrl, saved.id, draftAvatar.current);
         draftAvatar.current = null;
@@ -1039,7 +1042,27 @@ export const LiveView: React.FC<LiveViewProps> = ({
   const [previousPresetIndex, nextPresetIndex] = livePresetNeighbors(presets.length, presetIndex);
   const previousPreset = presets[previousPresetIndex];
   const nextPreset = presets[nextPresetIndex];
-  const presetLocked = callActive || presetSaving;
+  const presetLocked = callActive || presetSaving || presetDeleting;
+  const handleDeletePreset = async () => {
+    const selected = presets[presetIndex];
+    if (!baseUrl || !selected || presetIndex <= 0 || presets.length < 2 || presetLocked || presetDeleteLock.current) return;
+    if (!window.confirm(t("live.confirmDeleteProfile").replace("{{name}}", () => selected.name))) return;
+    const remaining = presets.filter(preset => preset.id !== selected.id);
+    const nearest = remaining[Math.min(presetIndex, remaining.length - 1)];
+    presetDeleteLock.current = true;
+    setPresetDeleting(true);
+    setError(null);
+    try {
+      await deleteLivePreset(baseUrl, selected.id);
+      setPresets(remaining);
+      applyPreset(nearest.id);
+    } catch (err) {
+      setError(t("live.deleteProfileFailed") + (err instanceof Error ? " " + err.message : ""));
+    } finally {
+      presetDeleteLock.current = false;
+      setPresetDeleting(false);
+    }
+  };
   const activeModelLabel = mode === "session"
     ? activeLiveEntry?.name
     : providerLlmList.find(model => model.id === selectedLlmModel)?.name || selectedLlmModel;
@@ -1561,7 +1584,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
       <div className="min-h-full w-full flex flex-col items-center justify-center gap-3 sm:gap-4">
       {capture.recordingNotice && <span role="status" className="text-xs">{capture.recordingNotice}</span>}
       {/* Contact Card */}
-      <GlassCard className="w-full max-w-2xl shrink-0 p-4 sm:p-6 flex flex-col items-center gap-4 sm:gap-5">
+      <GlassCard translucent className="w-full max-w-2xl shrink-0 p-4 sm:p-6 flex flex-col items-center gap-4 sm:gap-5 [&_button:not(:disabled)]:drop-shadow-[0_1px_2px_rgba(0,0,0,0.18)]">
         <div className="@container w-full">
           <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
             <span aria-hidden="true" />
@@ -1636,7 +1659,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             value={contactName}
             onChange={(e) => setContactName(e.target.value)}
             placeholder={t("live.contactNamePlaceholder")}
-            className="text-center text-lg font-semibold bg-transparent outline-none border-b border-transparent focus:border-purple-400/50 w-full min-w-0 px-2 py-0.5"
+            className="text-center text-lg font-semibold bg-transparent outline-none border-b border-transparent focus:border-purple-400/50 w-full min-w-0 px-2 py-0.5 [text-shadow:0_1px_2px_rgba(0,0,0,0.18)]"
           />
           <p className="w-full truncate text-center text-xs text-[var(--text-secondary)]" title={[activeModelLabel, activeVoiceLabel].filter(Boolean).join(" · ")}>
             {[activeModelLabel, activeVoiceLabel].filter(Boolean).join(" · ")}
@@ -1679,6 +1702,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
       ) : (
       <GlassCard className="w-full max-w-2xl shrink-0 p-4 sm:p-6 flex flex-col items-center gap-4 sm:gap-5">
         <div className="flex w-full flex-wrap items-center gap-2.5">
+          <div className="inline-flex shrink-0 items-center gap-2">
             {mode === "session" && activeLiveEntry?.id === "haru-4b" && (
               <button type="button" role="switch" aria-checked={continuous}
                 onClick={() => setContinuous(value => !value)}
@@ -1709,7 +1733,8 @@ export const LiveView: React.FC<LiveViewProps> = ({
               />
               {t("live.speakFirst")}
             </button>
-
+          </div>
+          <div className="flex min-w-fit flex-1 justify-center">
             <button
               type="button"
               onClick={() => setCustomOpen(true)}
@@ -1719,12 +1744,23 @@ export const LiveView: React.FC<LiveViewProps> = ({
               <SlidersHorizontal className="w-3.5 h-3.5" />
               {t("live.custom")}
             </button>
+          </div>
+          <div className="inline-flex shrink-0 items-center gap-2">
           <button type="button" disabled={presetLocked || !baseUrl || !contactName.trim()}
             onClick={() => void handleSavePreset()}
-            className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-glass)] px-3 text-xs font-medium hover:border-cyan-400/50 disabled:opacity-40">
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-glass)] px-3 text-xs font-medium hover:border-cyan-400/50 disabled:opacity-40">
             <Save aria-hidden="true" className="h-3.5 w-3.5" />
             {t("live.saveProfile")}
           </button>
+          <span className="inline-flex shrink-0" title={presetIndex < 0 ? t("live.deleteProfileDraft") : presetIndex === 0 ? t("live.deleteProfileProtected") : undefined}>
+            <button type="button" disabled={presetLocked || !baseUrl || presetIndex <= 0 || presets.length < 2} aria-busy={presetDeleting}
+              aria-label={presetIndex < 0 ? t("live.deleteProfileDraft") : presetIndex === 0 ? t("live.deleteProfileProtected") : t("live.deleteProfile")}
+              onClick={() => void handleDeletePreset()}
+              className="inline-flex h-8 shrink-0 items-center rounded-full border border-rose-500/35 px-3 text-xs hover:border-rose-400/70 disabled:opacity-35">
+              {t("live.deleteProfile")}
+            </button>
+          </span>
+          </div>
         </div>
         {/* Model and language options */}
         <details open={modelOpen} onToggle={event => setModelOpen(event.currentTarget.open)} className="w-full rounded-2xl border border-white/10 bg-white/[0.025] text-xs">
