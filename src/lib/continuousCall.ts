@@ -7,9 +7,11 @@ export type ContinuitySnapshot = {
 };
 export type ContinuousConnection = { close(): Promise<void>; ended?: Promise<unknown> };
 export type ContinuityOptions = {
-  connect(input: { signal: AbortSignal; resume: boolean; speakFirst: boolean; context: readonly TranscriptTurn[] }): Promise<ContinuousConnection>;
+  connect(input: { signal: AbortSignal; resume: boolean; speakFirst: boolean; summary: readonly TranscriptTurn[]; context: readonly TranscriptTurn[] }): Promise<ContinuousConnection>;
   capabilities: { reconnect: boolean; transcriptContext: boolean };
   segmentMs: number;
+  quiet?: () => boolean;
+  afterCloseMs?: number;
   speakFirst?: boolean;
   now?: () => number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -31,6 +33,7 @@ export class ContinuousCall {
   private readonly wait: NonNullable<ContinuityOptions['sleep']>;
   private readonly segmentMs: number;
   private readonly turns: TranscriptTurn[] = [];
+  private highlights: TranscriptTurn[] = [];
   private startAt: number | null = null;
   private elapsed = 0;
   private task: Promise<void> | null = null;
@@ -40,7 +43,10 @@ export class ContinuousCall {
   private gapSinceMs: number | null = null;
   private reason?: string;
 
-  constructor(private readonly options: ContinuityOptions) {
+  private readonly options: ContinuityOptions;
+
+  constructor(options: ContinuityOptions) {
+    this.options = options;
     if (!options.capabilities.reconnect) throw new Error('Engine does not support continuous calls');
     if (!Number.isFinite(options.segmentMs) || options.segmentMs < 1000 || options.segmentMs > 900000) throw new RangeError('Segment duration must be 1–900 seconds');
     this.segmentMs = options.segmentMs;
@@ -58,11 +64,18 @@ export class ContinuousCall {
   }
 
   appendTurn(turn: TranscriptTurn) {
-    if (!this.options.capabilities.transcriptContext || this.state !== 'active') return;
+    if (!this.options.capabilities.transcriptContext || !(this.state === 'active' || this.state === 'reconnecting')) return;
     const text = turn.text.trim().slice(0, 400);
     if (!text) return;
     this.turns.push({ role: turn.role, text });
-    while (this.turns.length > 6 || this.turns.reduce((sum, t) => sum + t.text.length, 0) > 1600) this.turns.shift();
+    while (this.turns.length > 6 || this.turns.reduce((sum, t) => sum + t.text.length, 0) > 1600) {
+      const old = this.turns.shift()!;
+      // Extractive summary: keep a short quote from the first user turn.
+      const excerpt = { role: old.role, text: old.text.split(/(?<=[.!?])\s/)[0].slice(0, 120) };
+      if (old.role === 'user' && !this.highlights.some(t => t.role === 'user')) this.highlights.unshift(excerpt);
+      else this.highlights.push(excerpt);
+      if (this.highlights.length > 3) this.highlights.splice(this.highlights[0].role === 'user' ? 1 : 0, 1);
+    }
   }
 
   start(): Promise<void> {
@@ -98,6 +111,7 @@ export class ContinuousCall {
         try {
           connection = await this.options.connect({ signal, resume,
             speakFirst: !resume && attempts === 0 && this.options.speakFirst === true,
+            summary: resume ? this.highlights.slice() : [],
             context: resume ? this.turns.map(t => ({ ...t })) : [],
           });
         } catch {
@@ -122,7 +136,13 @@ export class ContinuousCall {
           signal.addEventListener('abort', abortTimer, { once: true });
           if (signal.aborted) timer.abort();
           try {
-            await Promise.race([this.wait(this.segmentMs, timer.signal), connection.ended?.then(() => {}, () => {}) ?? new Promise<void>(() => {})]);
+            const deadline = async () => {
+              const margin = this.options.quiet ? Math.min(8000, this.segmentMs * .2) : 0;
+              await this.wait(this.segmentMs - margin, timer.signal);
+              for (let left = margin; left > 0 && !timer.signal.aborted && !this.options.quiet?.(); left -= 100)
+                await this.wait(Math.min(left, 100), timer.signal);
+            };
+            await Promise.race([deadline(), connection.ended?.then(() => {}, () => {}) ?? new Promise<void>(() => {})]);
           } finally {
             timer.abort(); signal.removeEventListener('abort', abortTimer);
           }
@@ -137,13 +157,13 @@ export class ContinuousCall {
         }
         shortSegments = unstable ? shortSegments + 1 : 0;
         if (!signal.aborted && shortSegments >= 3) { this.update('failed', 'Connection repeatedly ended immediately'); return; }
-        if (!signal.aborted) await this.wait(350, signal);
+        if (!signal.aborted) await this.wait(this.options.afterCloseMs ?? 350, signal);
       }
     } catch {
       if (!signal.aborted) { this.update('failed', 'Call could not be safely continued'); return; }
     } finally {
       if (this.state !== 'failed' || signal.aborted) this.update('stopped');
-      this.turns.length = 0;
+      this.turns.length = this.highlights.length = 0;
     }
   }
 }

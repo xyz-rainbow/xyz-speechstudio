@@ -12,12 +12,12 @@ export class SpeechSegments {
     this.emit = emit;
   }
 
-  push(samples: Float32Array): void {
+  push(samples: Float32Array, threshold = 0.004): void {
     if (!samples.length) return;
     const chunk = new Float32Array(samples);
     let sum = 0;
     for (const value of chunk) sum += value * value;
-    const voiced = Math.sqrt(sum / chunk.length) >= 0.004;
+    const voiced = Math.sqrt(sum / chunk.length) >= threshold;
     if (!this.speech.length && !voiced) {
       this.lead.push(chunk); this.leadLength += chunk.length;
       while (this.lead.length > 1 && this.leadLength - this.lead[0].length >= this.rate * 0.35)

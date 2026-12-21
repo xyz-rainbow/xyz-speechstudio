@@ -26,6 +26,7 @@ export interface StoredLiveTake {
 }
 
 const storeName = "takes";
+const recordsName = "records";
 const dbName = "xyz-speech-studio-live-history";
 const settingsName = "settings";
 const limitKey = "retentionLimit";
@@ -47,13 +48,18 @@ export function liveHistoryParameters(values: Readonly<Record<string, unknown>>)
 
 async function openHistory(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(dbName, 2);
+    const request = indexedDB.open(dbName, 3);
     request.onupgradeneeded = () => {
       const db = request.result;
+      if (!db.objectStoreNames.contains(recordsName)) db.createObjectStore(recordsName, { keyPath: "id" });
       if (!db.objectStoreNames.contains(storeName)) db.createObjectStore(storeName, { keyPath: "id" });
       if (!db.objectStoreNames.contains(settingsName)) db.createObjectStore(settingsName);
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error ?? new Error("Could not open Live History"));
   });
 }
@@ -61,12 +67,13 @@ async function openHistory(): Promise<IDBDatabase> {
 async function operation<T>(
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<T>,
+  name = storeName,
 ): Promise<T> {
   const db = await openHistory();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(storeName, mode);
-      const request = run(tx.objectStore(storeName));
+      const tx = db.transaction(name, mode);
+      const request = run(tx.objectStore(name));
       tx.oncomplete = () => resolve(request.result);
       tx.onabort = tx.onerror = () => reject(tx.error ?? request.error ?? new Error("Live History transaction failed"));
     });
@@ -165,3 +172,18 @@ async function manage(action: "save"|"delete"|"limit"|"pin"|"clear", payload: St
   } finally { db.close(); }
 }
 
+
+export type LiveRecord = Pick<StoredLiveTake, "id" | "title" | "createdAt" | "durationSeconds"> & { audio: Blob };
+
+export function saveLiveRecord(record: LiveRecord) {
+  return operation("readwrite", store => store.add(record), recordsName);
+}
+
+export async function listLiveRecords(): Promise<LiveRecord[]> {
+  const rows = await operation<LiveRecord[]>("readonly", store => store.getAll(), recordsName);
+  return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function deleteLiveRecord(id: string) {
+  return operation("readwrite", store => store.delete(id), recordsName);
+}

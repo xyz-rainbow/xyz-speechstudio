@@ -14,7 +14,17 @@ class HistoryTracks extends AudioWorkletProcessor {
     super();
     this.pos = 0; this.frames = 0; this.active = true; this.limit = options.processorOptions.maxFrames;
     this.mic = new Int16Array(4096); this.assistant = new Int16Array(4096);
-    this.port.onmessage = ({data}) => { if (data === 'stop' && this.active) this.finish(false); };
+    this.port.onmessage = ({data}) => {
+      if (!this.active) return;
+      if (data === 'stop') { this.finish(false); return; }
+      // A stalled Web Audio clock must not collapse a gap between segments.
+      if (!Number.isInteger(data.sync) || data.sync <= this.frames + sampleRate * 0.12) return;
+      const target = Math.min(data.sync, this.limit);
+      this.flush();
+      this.port.postMessage({ silence: target - this.frames });
+      this.frames = target;
+      if (this.frames >= this.limit) this.finish(true);
+    };
   }
   flush() {
     if (!this.pos) return;
@@ -61,7 +71,7 @@ export async function startHistoryRecording(
   context: AudioContext,
   microphone: AudioNode,
   assistantAfterMuteAndVolume: AudioNode,
-  { maxSeconds = 300, microphoneMuted = false }: { maxSeconds?: number; microphoneMuted?: boolean } = {},
+  { maxSeconds = 300, microphoneMuted = false, wallClock = false }: { maxSeconds?: number; microphoneMuted?: boolean; wallClock?: boolean } = {},
 ) {
   if (microphone.context !== context || assistantAfterMuteAndVolume.context !== context) throw new Error('Recording taps must share one audio context');
   if (!context.audioWorklet || context.state !== 'running') throw new Error('Recording requires a running AudioWorklet context');
@@ -75,6 +85,9 @@ export async function startHistoryRecording(
     channelCount: 1, channelCountMode: 'explicit',
     processorOptions: { maxFrames: Math.floor(context.sampleRate * maxSeconds) },
   });
+  const startedAt = performance.now();
+  const sync = () => node.port.postMessage({ sync: Math.floor((performance.now() - startedAt) * context.sampleRate / 1000) });
+  const ticker = wallClock ? setInterval(sync, 250) : undefined;
   const mic: Int16Array[] = [], assistant: Int16Array[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let done = false; let partial = false;
@@ -84,7 +97,7 @@ export async function startHistoryRecording(
   void completed.catch(() => {});
   const disconnect = () => {
     if (done) return;
-    done = true; clearTimeout(timer);
+    done = true; clearTimeout(timer); clearInterval(ticker);
     context.removeEventListener('statechange', stateChange);
     try { microphone.disconnect(micGate); } catch { /* already detached */ }
     try { assistantAfterMuteAndVolume.disconnect(node); } catch { /* already detached */ }
@@ -96,6 +109,12 @@ export async function startHistoryRecording(
   node.onprocessorerror = () => fail('Audio recording processor failed');
   node.port.onmessage = ({ data }) => {
     if (done) return;
+    if (wallClock && Number.isInteger(data.silence) && data.silence > 0) {
+      const gap = new Int16Array(data.silence);
+      mic.push(gap);
+      assistant.push(gap);
+      return;
+    }
     if (data.microphone instanceof Int16Array && data.assistant instanceof Int16Array) {
       mic.push(data.microphone); assistant.push(data.assistant); return;
     }
@@ -119,6 +138,7 @@ export async function startHistoryRecording(
     setMicrophoneMuted(muted: boolean) { if (!done) micGate.gain.setValueAtTime(muted ? 0 : 1, context.currentTime); },
     stop() {
       if (!done && timer === undefined) {
+        if (wallClock) sync();
         node.port.postMessage('stop');
         timer = setTimeout(() => fail('Audio recording stop timed out'), 1500);
       }

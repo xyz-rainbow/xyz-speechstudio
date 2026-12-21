@@ -2194,11 +2194,13 @@ def normalize_stt_language(language: Optional[str]) -> Optional[str]:
     return crispasr.language_code(raw)
 
 
-def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optional[str] = None) -> dict:
+def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optional[str] = None, *, continuity: bool = False) -> dict:
     if not audio_path.exists():
         raise HTTPException(status_code=404, detail=f"Audio file not found: {audio_path}")
     settings = load_settings()
     stt_lang = normalize_stt_language(language)
+    if continuity and settings.stt_source == "endpoint":
+        raise HTTPException(status_code=409, detail="Local transcription disabled")
     if settings.stt_source == "endpoint":
         ep = _find_endpoint(settings, settings.active_stt_endpoint_id)
         try:
@@ -2210,7 +2212,7 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
     target_id = (model_id or settings.active_stt_model or "").strip()
     from . import crispasr
 
-    stt_dev = "cpu" if settings.stt_device == "cpu" else "gpu"
+    stt_dev = "cpu" if continuity or settings.stt_device == "cpu" else "gpu"
     stt_catalog = [m for m in downloader.build_catalog(settings) if m.kind == "stt"]
     stt_entry = next((m for m in stt_catalog if m.id == target_id), None)
     if stt_entry is None:
@@ -2231,6 +2233,21 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
     # registry `-m auto` is the reliable path for Parakeet/Moonshine.
     if stt_dir is not None and not str(stt_dir).isascii():
         stt_dir = None
+    offline_file = None
+    if continuity:
+        if not stt_entry or not stt_entry.installed or not stt_dir:
+            raise HTTPException(status_code=409, detail="Install a local CrispASR model before using continuity transcription.")
+        selected = (target_id[len(stt_entry.id) + 1:]
+                    if target_id.startswith(stt_entry.id + "-") else stt_entry.installed_quant)
+        quant = next((q for q in stt_entry.quants if q.id == selected), None)
+        root = stt_dir.resolve()
+        files = [root / f for f in (quant.files if quant else ()) if f.lower().endswith(".gguf")]
+        if len(files) == 1:
+            candidate = files[0].resolve()
+            if candidate.is_relative_to(root) and candidate.is_file() and str(candidate).isascii():
+                offline_file = candidate
+        if offline_file is None:
+            raise HTTPException(status_code=409, detail="The selected model has no explicit local GGUF for continuity transcription.")
     stt_key = (stt_entry.engine if stt_entry else target_id) or target_id
     if (crispasr.stt_backend_for_model(stt_key) or crispasr.stt_backend_for_model(target_id)) and crispasr.is_available(device=stt_dev):
         try:
@@ -2240,6 +2257,7 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
                 language=stt_lang,
                 model_dir=stt_dir,
                 device=stt_dev,
+                **({"auto_download": False, "timeout_s": 12, "model_file": offline_file} if continuity else {}),
             )
             return {**res, "source": "local", "model": target_id}
         except InterruptedError as exc:
@@ -2247,6 +2265,8 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"CrispASR STT failed: {exc}")
 
+    if continuity:
+        raise HTTPException(status_code=409, detail="Local CPU transcription unavailable")
     handle = ensure_stt_loaded(model_id=model_id)
     with httpx.Client(timeout=300.0) as client:
         resp = client.post(

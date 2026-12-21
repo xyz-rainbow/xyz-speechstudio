@@ -3,7 +3,7 @@ import { LiveHistory, type HistoryTake } from "../components/LiveHistory";
 import { useI18n } from "../i18n";
 import type { RecordedHistory } from "./historyAudioRecorder";
 import {
-  clearUnpinnedLiveTakes,
+  clearUnpinnedLiveTakes, deleteLiveRecord, listLiveRecords, saveLiveRecord, type LiveRecord,
   deleteLiveTake,
   listLiveTakes,
   readLiveTakeLimit,
@@ -13,7 +13,7 @@ import {
   type LiveHistoryParameter,
   type StoredLiveTake,
 } from "./liveHistoryStore";
-import { downloadLiveTake } from "./liveHistoryExport";
+import { downloadLiveTake, exportLiveTake } from "./liveHistoryExport";
 
 type Handle = {
   completed: Promise<RecordedHistory>;
@@ -59,7 +59,7 @@ export function useCallRecording() {
   }, []);
 
   const start = useCallback(
-    async (open: () => Promise<Handle>, meta: Meta) => {
+    async (open: () => Promise<Handle>, meta: Meta, mixed = false) => {
       if (pending.current || busy) return;
       const token = ++request.current;
       setNotice("");
@@ -76,7 +76,10 @@ export function useCallRecording() {
         const saved = handle.completed
           .then(async (result) => {
             if (!result.frames) return;
-            await saveLiveTake({
+            if (mixed) {
+              const audio = await exportLiveTake({ userAudio: result.microphone, assistantAudio: result.assistant });
+              await saveLiveRecord({ id, title: meta.title, createdAt, durationSeconds: result.frames / result.sampleRate, audio });
+            } else await saveLiveTake({
               ...meta,
               ...(result.partial ? { title: meta.title + tRef.current("liveHistory.partialTitle") } : {}),
               id,
@@ -92,7 +95,7 @@ export function useCallRecording() {
                   ? tRef.current("liveHistory.savedPartial")
                   : result.limitReached
                     ? tRef.current("liveHistory.savedLimit")
-                    : tRef.current("liveHistory.savedOk")
+                    : tRef.current(mixed ? "live.savedRecord" : "liveHistory.savedOk")
               );
             }
           })
@@ -210,4 +213,46 @@ export function LocalHistoryPanel() {
       />
     </div>
   );
+}
+
+function RecordRow({ row, remove }: { row: LiveRecord; remove: () => void }) {
+  const { t } = useI18n();
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const value = URL.createObjectURL(row.audio);
+    setUrl(value);
+    return () => URL.revokeObjectURL(value);
+  }, [row.audio]);
+  return (
+    <li className="space-y-2 border-b border-white/10 py-4">
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <strong>{row.title}</strong>
+        <time className="mr-auto">{new Date(row.createdAt).toLocaleString()}</time>
+        <a className="text-cyan-400" href={url} download={`Speech-Studio-${row.createdAt.replace(/[:.]/g, "-")}.wav`}>
+          {t("live.downloadRecord")}
+        </a>
+        <button type="button" onClick={() => { if (window.confirm(t("live.removeRecord"))) remove(); }}>
+          {t("live.deleteRecord")}
+        </button>
+      </div>
+      {url && <audio controls preload="none" className="w-full" src={url} />}
+    </li>
+  );
+}
+
+export function RecordsPanel() {
+  const { t } = useI18n();
+  const [rows, setRows] = useState<LiveRecord[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { void listLiveRecords().then(setRows).catch(() => setFailed(true)); }, []);
+  return <section>
+    <h2 className="font-semibold">{t("live.records")}</h2>
+    <p className="text-sm opacity-75">{t("live.recordLimit")}</p>
+    {failed && <p role="alert">{t("liveHistory.openFailed")}</p>}
+    {!failed && !rows.length && <p className="py-5">{t("live.emptyRecords")}</p>}
+    <ul>{rows.map(row => <RecordRow key={row.id} row={row} remove={() => {
+      void deleteLiveRecord(row.id).then(() => setRows(list => list.filter(item => item.id !== row.id)))
+        .catch(() => setFailed(true));
+    }} />)}</ul>
+  </section>;
 }

@@ -1,7 +1,12 @@
+import { blankMemory, haruContext, presetTemplate, readMemory, type HaruMemory } from "../lib/haruContext";
 import { liveFit, liveQuantOptions } from "../utils/liveQuants";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
   Captions,
   Cpu,
   Download,
@@ -22,7 +27,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useI18n } from "../i18n";
-import {LocalHistoryPanel,useCallRecording} from "../lib/liveHistoryIntegration";
+import {LocalHistoryPanel,RecordsPanel,useCallRecording} from "../lib/liveHistoryIntegration";
 import {liveHistoryParameters} from "../lib/liveHistoryStore";
 import { LiveCallController } from "../lib/liveCallController";
 import { LiveDialogueClient } from "../lib/liveDialogueClient";
@@ -91,6 +96,68 @@ interface LiveViewProps {
 const QUICK_EMOJIS = ["👍", "😂", "❤️", "😮", "🤔", "👏", "🔥"];
 const EXTRA_EMOJIS = ["😊", "🎉", "😢", "🙏", "😎", "🤩", "👀", "💯", "✨", "🫡", "😴", "🤯"];
 
+const LIVE_PRESET_STORAGE_KEY = "live.lastPresetId";
+const LIVE_PRESET_COLORS = ["#7c3aed", "#2563eb", "#0e7490", "#047857", "#a16207", "#be185d", "#b45309", "#4338ca"];
+
+function randomLivePresetColor() {
+  return LIVE_PRESET_COLORS[Math.floor(Math.random() * LIVE_PRESET_COLORS.length)];
+}
+
+function livePresetColor(id: string) {
+  try {
+    const stored = localStorage.getItem("live.profileColor." + id);
+    if (stored && LIVE_PRESET_COLORS.includes(stored)) return stored;
+  } catch { /* Storage unavailable. */ }
+  const hash = Array.from(id).reduce((value, ch) => Math.imul(value, 31) + ch.charCodeAt(0) | 0, 0);
+  return LIVE_PRESET_COLORS[(hash >>> 0) % LIVE_PRESET_COLORS.length];
+}
+
+function ensureLivePresetColors(presets: LivePresetRecord[]) {
+  try {
+    const used = new Set<string>();
+    const missing: LivePresetRecord[] = [];
+    for (const preset of presets) {
+      const color = localStorage.getItem("live.profileColor." + preset.id);
+      if (color && LIVE_PRESET_COLORS.includes(color)) used.add(color);
+      else missing.push(preset);
+    }
+    for (const preset of missing) {
+      const available = LIVE_PRESET_COLORS.filter(color => !used.has(color));
+      const color = available.length ? available[Math.floor(Math.random() * available.length)] : randomLivePresetColor();
+      localStorage.setItem("live.profileColor." + preset.id, color);
+      used.add(color);
+    }
+  } catch { /* Stable color by ID is still available if storage is unavailable. */ }
+}
+
+function livePresetNeighbors(count: number, index: number): [number, number] {
+  if (count === 0) return [-1, -1];
+  if (index < 0) return [-1, 0];
+  if (count === 1) return [-1, -1];
+  return [(index + count - 1) % count, (index + 1) % count];
+}
+
+function rememberLivePreset(id: string) {
+  try {
+    if (id) localStorage.setItem(LIVE_PRESET_STORAGE_KEY, id);
+    else localStorage.removeItem(LIVE_PRESET_STORAGE_KEY);
+  } catch { /* Storage unavailable. */ }
+}
+
+function useLivePanel(key: string, fallback: boolean) {
+  const [open, setOpen] = useState(() => {
+    try {
+      const value = localStorage.getItem(key);
+      return value === null ? fallback : value === "true";
+    } catch { return fallback; }
+  });
+  const update = (value: boolean) => {
+    setOpen(value);
+    try { localStorage.setItem(key, String(value)); } catch { /* Session only */ }
+  };
+  return [open, update] as const;
+}
+
 function dialogueParams(values: Record<string, unknown>) {
   const result = { ...values };
   delete result.voice; // Resolved from profile_id by the server.
@@ -126,14 +193,31 @@ export const LiveView: React.FC<LiveViewProps> = ({
 }) => {
   const { t } = useI18n();
   const [mode, setMode] = useState<"live_call" | "session">("session");
-  const [historyOpen,setHistoryOpen] = useState(false);
+  const [library, setLibrary] = useState<"history" | "records" | null>(null);
+  const historyOpen = library === "history";
   const capture = useCallRecording();
   const [presets, setPresets] = useState<LivePresetRecord[]>([]);
   const [selectedPresetId, setSelectedPresetId] = useState("");
+  const [draftProfileColor, setDraftProfileColor] = useState(randomLivePresetColor);
+  const [presetsLoaded, setPresetsLoaded] = useState(false);
+  const [presetSaving, setPresetSaving] = useState(false);
+  const restoredPreset = useRef(false);
+  const draftAvatar = useRef<File | null>(null);
+  const carouselTrackRef = useRef<HTMLDivElement | null>(null);
+  const carouselDirection = useRef<"previous" | "next" | null>(null);
+  const memoryKey = "live.haru.memory." + (selectedPresetId || "_default");
+  const [memoryState, setMemoryState] = useState(() => ({ key: memoryKey, value: readMemory(memoryKey) }));
+  const memory = memoryState.key === memoryKey ? memoryState.value : readMemory(memoryKey);
+  const saveMemory = (value: HaruMemory, key = memoryKey) => {
+    setMemoryState({ key, value });
+    try { localStorage.setItem(key, JSON.stringify(value)); }
+    catch { setError(t("live.memoryFailed")); }
+  };
   const [contactName, setContactName] = useState("Haru");
   const [avatarUrl, setAvatarUrl] = useState<string>("");
   const [avatarBust, setAvatarBust] = useState(0);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const contactNameRef = useRef<HTMLInputElement | null>(null);
 
   // Selected pipeline models
   const liveModels = useMemo(() => catalog.filter((m) => m.kind === "live"), [catalog]);
@@ -186,7 +270,13 @@ export const LiveView: React.FC<LiveViewProps> = ({
   overlayEnabled.current = desktopOverlay;
   const [vadSensitivity, setVadSensitivity] = useState(0.035);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [micPanelOpen, setMicPanelOpen] = useState(true);
+  const [micPanelOpen, setMicPanelOpen] = useLivePanel("live.panel.microphone", false);
+  const [modelOpen, setModelOpen] = useLivePanel("live.panel.model", true);
+  const [memoryOpen, setMemoryOpen] = useLivePanel("live.panel.profile-memory", false);
+  const [continuous, setContinuous] = useState(false);
+  const [limitedContext, setLimitedContext] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const continuousActive = useRef(false);
   const [micDeviceId, setMicDeviceId] = useState("");
   const [micOptions, setMicOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [micUnavailable, setMicUnavailable] = useState(false);
@@ -317,7 +407,9 @@ export const LiveView: React.FC<LiveViewProps> = ({
     if (!baseUrl) return;
     try {
       const list = await fetchLivePresets(baseUrl);
+      ensureLivePresetColors(list);
       setPresets(list);
+      setPresetsLoaded(true);
     } catch {
       // ignore
     }
@@ -360,8 +452,10 @@ export const LiveView: React.FC<LiveViewProps> = ({
       .catch(() => setSchema([]));
   }, [baseUrl, schemaTargetId]);
 
+  const activeLiveEntry = liveModels.find((m) => m.id === selectedLiveModelId) || liveModels[0];
+  const isHaru = mode === "session" && activeLiveEntry?.id === "haru-4b";
   const formValues = mode === "session"
-    ? { ...params, name: contactName, language: selectedLanguage, speak_first: speakFirst, voice: profileId }
+    ? { ...params, ...(isHaru ? { other_name: memory.name } : {}), name: contactName, language: selectedLanguage, speak_first: speakFirst, voice: profileId }
     : params;
   const updateForm = (next: Record<string, unknown>) => {
     if (mode === "session") {
@@ -370,11 +464,13 @@ export const LiveView: React.FC<LiveViewProps> = ({
       if (typeof next.speak_first === "boolean") setSpeakFirst(next.speak_first);
       if (typeof next.voice === "string") setSelectedProfileId(next.voice);
     }
+    if (isHaru && typeof next.other_name === "string" && next.other_name !== memory.name) {
+      saveMemory({ ...memory, name: next.other_name.slice(0, 48) });
+    }
     setParams(next);
   };
 
   // Compute VRAM placement preview
-  const activeLiveEntry = liveModels.find((m) => m.id === selectedLiveModelId) || liveModels[0];
   const liveVramEst =
     activeLiveEntry?.quants.find((x) => x.id === selectedLiveQuant)?.vram_mib ??
     activeLiveEntry?.vram_mib ??
@@ -526,6 +622,10 @@ export const LiveView: React.FC<LiveViewProps> = ({
   useEffect(() => () => stopConnectingSound(), []);
   const hangUp = useCallback(async () => {
     sessionGeneration.current++;
+    const closing = continuousActive.current ? sessionClientRef.current?.hangUp() : undefined;
+    continuousActive.current = false;
+    setReconnecting(false);
+    setLimitedContext(false);
     await capture.stop();
     if (callSoundActive.current) {
       callSoundActive.current = false;
@@ -533,7 +633,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
     } else {
       stopConnectingSound();
     }
-    await sessionClientRef.current?.hangUp().catch(() => {});
+    await (closing ?? sessionClientRef.current?.hangUp())?.catch(() => {});
     sessionClientRef.current = null;
     await callCtrlRef.current?.stop().catch(() => {});
     callCtrlRef.current = null;
@@ -582,6 +682,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
           language: selectedLanguage,
           speak_first: speakFirst,
         };
+        const initial = isHaru ? haruContext(mergedParams, memory) : mergedParams;
         await startLiveSession(baseUrl, {
           model_id: activeLiveEntry.id,
           quant_id: selectedLiveQuant || undefined,
@@ -589,7 +690,9 @@ export const LiveView: React.FC<LiveViewProps> = ({
             liveFit(selectedQuant?.vram_mib ?? activeLiveEntry.vram_mib, vram) === "exceeds"
             ? "cpu" : device,
           profile_id: profileId || undefined,
-          params: mergedParams,
+          // Use the socket for the initial greeting so the CLI default stays off on resume.
+          params: continuous && activeLiveEntry.id === "haru-4b"
+            ? { ...initial, speak_first: false } : initial,
           force_stop_captions: forceStopCaptions,
         });
 
@@ -602,6 +705,12 @@ export const LiveView: React.FC<LiveViewProps> = ({
             if (generation !== sessionGeneration.current) return;
             if (st === "closed") void hangUp();
             else setCallStatus(st);
+          },
+          onMemory: next => {
+            if (generation === sessionGeneration.current) saveMemory(next);
+          },
+          onTranscriptUnavailable: () => {
+            if (generation === sessionGeneration.current) setLimitedContext(true);
           },
           onModelText: (txt) => {
             if (generation !== sessionGeneration.current) return;
@@ -618,12 +727,29 @@ export const LiveView: React.FC<LiveViewProps> = ({
             setAudioNotice(lag >= 3 ? t("live.audioLag").replace("{{seconds}}", String(Math.floor(lag)))
               : waiting >= 12 && silence >= 12 ? t("live.modelSilent") : "");
           },
-          onError: (msg) => setError(msg),
+          onError: (msg) => setError(continuousActive.current ? t("live.reconnectFailed") : msg),
         });
         client.setMuted(muted);
         client.setOutputVolume(speakerMuted ? 0 : outputVolume);
         sessionClientRef.current = client;
-        await client.connect(mergedParams, micDeviceId || undefined);
+        if (continuous && activeLiveEntry.id === "haru-4b") {
+          continuousActive.current = true;
+          let connected = false;
+          await client.connectContinuous(mergedParams, micDeviceId || undefined, waiting => {
+            if (generation !== sessionGeneration.current) return;
+            setReconnecting(waiting);
+            if (!waiting) {
+              setCallStatus("listening");
+              if (!connected) {
+                connected = true;
+                playInterfaceSound("connected");
+                onAfterGpuAction();
+              }
+            }
+          }, memory);
+          return;
+        }
+        await client.connect(initial, micDeviceId || undefined);
         if (generation !== sessionGeneration.current) {
           await client.hangUp();
           return;
@@ -732,6 +858,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
         // fall through to local data URL preview
       }
     }
+    if (!selectedPresetId) draftAvatar.current = file;
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") setAvatarUrl(reader.result);
@@ -740,7 +867,9 @@ export const LiveView: React.FC<LiveViewProps> = ({
   };
 
   const handleSavePreset = async () => {
-    if (!baseUrl) return;
+    if (!baseUrl || presetSaving || !contactName.trim()) return;
+    setPresetSaving(true);
+    restoredPreset.current = true;
     setError(null);
     try {
       const payload = {
@@ -749,44 +878,110 @@ export const LiveView: React.FC<LiveViewProps> = ({
         model_id: mode === "session" ? selectedLiveModelId : selectedLlmModel,
         quant_id: mode === "session" ? selectedLiveQuant : selectedSttQuant,
         profile_id: profileId,
-        params: { ...formValues, language: selectedLanguage, speak_first: speakFirst },
+        params: { ...(isHaru ? presetTemplate(formValues) : formValues), language: selectedLanguage, speak_first: speakFirst },
       };
       const saved = selectedPresetId
         ? await updateLivePreset(baseUrl, selectedPresetId, payload)
         : await createLivePreset(baseUrl, payload);
+      if (!selectedPresetId) {
+        try { localStorage.setItem("live.profileColor." + saved.id, draftProfileColor); }
+        catch { /* Storage unavailable. */ }
+      }
+      if (isHaru) saveMemory(memory, "live.haru.memory." + saved.id);
       setSelectedPresetId(saved.id);
+      rememberLivePreset(saved.id);
+      setPresets(list => [saved, ...list.filter(p => p.id !== saved.id)]);
+      if (!selectedPresetId && draftAvatar.current) {
+        const savedWithAvatar = await uploadLivePresetAvatar(baseUrl, saved.id, draftAvatar.current);
+        draftAvatar.current = null;
+        const bust = Date.now();
+        setAvatarBust(bust);
+        setAvatarUrl(getLivePresetAvatarUrl(baseUrl, savedWithAvatar.id, bust));
+      }
       await refreshPresets();
       setNotice(t("live.presetSaved"));
       window.setTimeout(() => setNotice(null), 1800);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPresetSaving(false);
     }
   };
 
-  const applyPreset = (pid: string) => {
-    setSelectedPresetId(pid);
+  const applyPreset = useCallback((pid: string) => {
     const p = presets.find((x) => x.id === pid);
-    if (!p) {
-      setAvatarUrl("");
-      return;
-    }
+    if (!p || callActive || presetSaving) return;
+    restoredPreset.current = true;
+    draftAvatar.current = null;
+    setSelectedPresetId(pid);
+    rememberLivePreset(pid);
     setMode(p.mode);
     setContactName(p.name);
     if (p.mode === "session" && p.model_id) {
       setSelectedLiveModelId(p.model_id);
-      if (p.quant_id) setSelectedLiveQuant(p.quant_id);
+      setSelectedLiveQuant(p.quant_id || "");
     } else if (p.model_id) {
       setSelectedLlmModel(p.model_id);
     }
     setSelectedProfileId(p.profile_id || "");
-    setParams({ ...p.params });
-    if (typeof p.params?.language === "string") setSelectedLanguage(p.params.language);
-    if (typeof p.params?.speak_first === "boolean") setSpeakFirst(p.params.speak_first);
+    setParams(p.model_id === "haru-4b" ? presetTemplate(p.params || {}) : { ...p.params });
+    setSelectedLanguage(typeof p.params?.language === "string" ? p.params.language : "es");
+    setSpeakFirst(p.params?.speak_first === true);
     if (p.avatar_ext) {
       setAvatarUrl(getLivePresetAvatarUrl(baseUrl, p.id, avatarBust || Date.now()));
     } else {
       setAvatarUrl("");
     }
+  }, [presets, baseUrl, avatarBust, callActive, presetSaving]);
+
+  useEffect(() => {
+    if (!presetsLoaded || restoredPreset.current || callActive || presetSaving) return;
+    restoredPreset.current = true;
+    let savedId: string | null = null;
+    try { savedId = localStorage.getItem(LIVE_PRESET_STORAGE_KEY); } catch { /* Storage unavailable. */ }
+    const saved = presets.find(p => p.id === savedId) ?? presets[0];
+    if (saved) applyPreset(saved.id);
+    else if (savedId) rememberLivePreset("");
+  }, [presetsLoaded, presets, applyPreset, callActive, presetSaving]);
+
+  useLayoutEffect(() => {
+    const direction = carouselDirection.current;
+    carouselDirection.current = null;
+    const track = carouselTrackRef.current;
+    if (!direction || !track || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const slots = Array.from(track.querySelectorAll<HTMLElement>("[data-live-profile-slot]"));
+    const center = slots.find(slot => slot.dataset.liveProfileSlot === "center");
+    if (!center?.animate) return;
+    const midpoint = (node: HTMLElement) => {
+      const rect = node.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    };
+    const centerX = midpoint(center);
+    const incomingSide = direction === "next" ? "right" : "left";
+    const side = slots.find(slot => slot.dataset.liveProfileSlot === incomingSide);
+    const travel = side ? midpoint(side) - centerX : direction === "next" ? 32 : -32;
+    const animations = slots.map(slot => {
+      const pos = slot.dataset.liveProfileSlot;
+      const main = pos === "center";
+      const entering = pos === incomingSide;
+      const offset = main ? travel : entering ? travel * 0.38 : centerX - midpoint(slot);
+      return slot.animate([
+        { transform: `translateX(${offset}px) scale(${main ? 0.78 : entering ? 0.86 : 1.1})`, opacity: entering ? 0 : main ? 0.5 : 0.42 },
+        { transform: "translateX(0) scale(1)", opacity: 1 },
+      ], { duration: 250, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    });
+    return () => animations.forEach(animation => animation.cancel());
+  }, [selectedPresetId]);
+
+  const createPresetDraft = () => {
+    restoredPreset.current = true;
+    draftAvatar.current = null;
+    setSelectedPresetId("");
+    setDraftProfileColor(randomLivePresetColor());
+    setAvatarUrl("");
+    setContactName("");
+    requestAnimationFrame(() => contactNameRef.current?.focus());
   };
 
   // Build dropdown options
@@ -838,6 +1033,55 @@ export const LiveView: React.FC<LiveViewProps> = ({
   );
 
   const initials = (contactName || "H").trim().slice(0, 2).toUpperCase();
+  const profileAccent = selectedPresetId ? livePresetColor(selectedPresetId) : draftProfileColor;
+  const presetIndex = presets.findIndex(p => p.id === selectedPresetId);
+  const [previousPresetIndex, nextPresetIndex] = livePresetNeighbors(presets.length, presetIndex);
+  const previousPreset = presets[previousPresetIndex];
+  const nextPreset = presets[nextPresetIndex];
+  const presetLocked = callActive || presetSaving;
+  const activeModelLabel = mode === "session"
+    ? activeLiveEntry?.name
+    : providerLlmList.find(model => model.id === selectedLlmModel)?.name || selectedLlmModel;
+  const activeVoiceLabel = profiles.find(profile => profile.id === profileId)?.name || t("live.defaultVoice");
+
+  const browseToPreset = (preset: LivePresetRecord, direction: "previous" | "next") => {
+    carouselDirection.current = direction;
+    applyPreset(preset.id);
+  };
+
+  const renderPresetNeighbor = (preset: LivePresetRecord | undefined, direction: "previous" | "next") => {
+    if (!preset) return <span aria-hidden="true" />;
+    const accent = livePresetColor(preset.id);
+    return (
+      <div className="flex h-[clamp(3.5rem,22cqw,6rem)] min-w-0 items-center justify-center">
+        <button type="button" disabled={presetLocked} onClick={() => browseToPreset(preset, direction)}
+          aria-label={preset.name} title={preset.name} data-live-profile-slot={direction === "previous" ? "left" : "right"}
+          className="flex size-[clamp(1.75rem,9cqw,3rem)] shrink-0 items-center justify-center overflow-hidden rounded-full border text-[10px] font-semibold text-white shadow-sm hover:ring-2 hover:ring-white/30 disabled:opacity-40"
+          style={{ backgroundColor: accent, borderColor: accent }}>
+          {preset.avatar_ext ? <img alt="" className="h-full w-full object-cover"
+            src={getLivePresetAvatarUrl(baseUrl, preset.id, preset.updated_at)} />
+            : preset.name.trim().slice(0, 2).toUpperCase()}
+        </button>
+      </div>
+    );
+  };
+
+  const renderPresetArrow = (preset: LivePresetRecord | undefined, direction: "previous" | "next") => {
+    if (!preset || presets.length < 2) return null;
+    const Arrow = direction === "previous" ? ChevronLeft : ChevronRight;
+    const label = t(direction === "previous" ? "live.previousProfile" : "live.nextProfile");
+    return (
+      <div className={clsx("absolute top-0 z-10 flex h-[clamp(3.5rem,22cqw,6rem)] items-center",
+        direction === "previous" ? "left-0" : "right-0")}>
+        <button type="button" disabled={presetLocked} onClick={() => browseToPreset(preset, direction)}
+          aria-label={label + ": " + preset.name}
+          className="flex size-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[var(--text-secondary)] hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-40">
+          <Arrow aria-hidden="true" className="h-[18px] w-[18px]" />
+        </button>
+      </div>
+    );
+  };
+
   const activeRingLevel = callStatus === "speaking" ? outLevel : inLevel;
   const inputDb = inLevel > 0 ? Math.max(-60, Math.min(0, 20 * Math.log10(inLevel))) : -60;
   const inputPercent = Math.max(0, Math.min(100, (inputDb + 60) / 60 * 100));
@@ -916,7 +1160,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
     }
   };
 
-  const statusText =
+  const statusText = reconnecting ? t("live.reconnecting") :
     callStatus === "connecting"
       ? t("live.connecting")
       : callStatus === "thinking"
@@ -931,7 +1175,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
   // ACTIVE CALL STAGE (FaceTime-inspired centered canvas, ZERO tooltips)
   // ───────────────────────────────────────────────────────────────────────────
   const historyLabel = t("liveHistory.title");
-  const toggleHistoryRecording = () => {
+  const toggleHistoryRecording = (mixed: boolean) => {
     if (capture.recording) { void capture.stop(); return; }
     const client = mode === "session" ? sessionClientRef.current : callCtrlRef.current;
     if (!client) return;
@@ -946,7 +1190,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
       title:contactName,mode,model,parameters:settingsSnapshot,
       backchannel:typeof settingsSnapshot.backchannel === "string" ? settingsSnapshot.backchannel : undefined,
       eop:typeof settingsSnapshot.eop_bias === "number" ? settingsSnapshot.eop_bias : undefined,
-    });
+    }, mixed);
   };
   if (callActive) {
     return (
@@ -1162,7 +1406,12 @@ export const LiveView: React.FC<LiveViewProps> = ({
             </GlassCard>
           )}
 
-          {/* FaceTime Dock: 5 fixed circular buttons, ZERO tooltips */}
+          <div className="flex flex-wrap justify-center gap-x-3 text-xs text-[var(--text-secondary)]">
+            {continuousActive.current && !memory.name.trim() && <span>{t("live.namePrompt")}</span>}
+            {limitedContext && <span role="status">{t("live.limitedContext")}</span>}
+            {(continuousActive.current || capture.recording) && <span>{t("live.recordLimit")}</span>}
+            {capture.recordingNotice && <span role="status">{capture.recordingNotice}</span>}
+          </div>
           <div
             className="flex max-w-full flex-wrap justify-center items-center gap-2 sm:gap-3 rounded-3xl sm:rounded-full border backdrop-blur-2xl px-3 sm:px-4 py-2.5 shadow-2xl"
             style={{
@@ -1236,15 +1485,21 @@ export const LiveView: React.FC<LiveViewProps> = ({
               <MessageCircle className="w-5 h-5" />
             </button>
 
-            <button type="button" onClick={toggleHistoryRecording}
+            <button type="button" onClick={() => toggleHistoryRecording(true)}
               disabled={capture.busy || callStatus === "connecting"}
               aria-pressed={capture.recording} className="min-h-10 rounded-full border border-[var(--border-glass)] bg-[var(--bg-input)] text-[var(--text-primary)] px-3 text-xs">
               {capture.recording ? t("liveHistory.stopRecording") : t("liveHistory.record")}
             </button>
-            {capture.recordingNotice && <span role="status" className="text-xs">{capture.recordingNotice}</span>}
-                        <button
+            {!capture.recording && <button type="button" onClick={() => toggleHistoryRecording(false)}
+              disabled={capture.busy || callStatus === "connecting"} className="rounded-full border p-2"
+              aria-label={t("live.historyCapture")} title={t("live.historyCapture")}>
+              <History className="h-4 w-4" />
+            </button>}
+
+            <button
               type="button"
-              key="live-hang-up"              onClick={() => void hangUp()}
+              key="live-hang-up"
+              onClick={() => void hangUp()}
               aria-label={t("live.hangUp")}
               className="w-12 h-12 rounded-full bg-rose-500 hover:bg-rose-600 flex items-center justify-center text-white shadow-lg transition-transform active:scale-95"
             >
@@ -1288,7 +1543,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
               maxTokens: Number(next.max_tokens ?? 220),
             });
           }}
-          onApplyReconnect={mode === "session" ? () => void handleApplyReconnect() : undefined}
+          onApplyReconnect={mode === "session" && !continuousActive.current ? () => void handleApplyReconnect() : undefined}
           onClose={() => setSettingsOpen(false)}
         />
       </div>
@@ -1303,17 +1558,21 @@ export const LiveView: React.FC<LiveViewProps> = ({
       <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
 
       <div className="min-h-full w-full flex flex-col items-center justify-center gap-3 sm:gap-4">
-      {/* Top Mode Segmented Pill + Preset picker */}
-      <div className="flex flex-wrap items-center justify-center gap-3 w-full max-w-2xl shrink-0">
+      {capture.recordingNotice && <span role="status" className="text-xs">{capture.recordingNotice}</span>}
+      {/* Contact Card */}
+      <GlassCard className="w-full max-w-2xl shrink-0 p-4 sm:p-6 flex flex-col items-center gap-4 sm:gap-5">
+        <div className="@container w-full">
+          <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
+            <span aria-hidden="true" />
         <div
           className="inline-flex items-center p-0.5 rounded-full border"
           style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-surface)" }}
         >
           <button
             type="button"
-            onClick={() => { setMode("live_call"); setHistoryOpen(false); }}
+            aria-pressed={mode === "live_call"} onClick={() => { setMode("live_call"); setLibrary(null); }}
             className={clsx(
-              "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all",
+              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 sm:px-4 text-xs font-semibold transition-all",
               mode === "live_call"
                 ? "bg-gradient-to-r from-purple-500/30 to-cyan-500/25 text-[var(--text-primary)] border border-purple-400/50"
                 : "border border-transparent opacity-65 hover:opacity-100"
@@ -1323,11 +1582,11 @@ export const LiveView: React.FC<LiveViewProps> = ({
             {t("live.modeLiveCall")}
           </button>
 
-                    <button
+          <button
             type="button"
-            onClick={() => { setMode("session"); setHistoryOpen(false); }}
+            aria-pressed={mode === "session"} onClick={() => { setMode("session"); setLibrary(null); }}
             className={clsx(
-              "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all",
+              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 sm:px-4 text-xs font-semibold transition-all",
               mode === "session"
                 ? "bg-gradient-to-r from-cyan-500/30 to-purple-500/25 text-[var(--text-primary)] border border-cyan-400/50"
                 : "border border-transparent opacity-65 hover:opacity-100"
@@ -1337,50 +1596,27 @@ export const LiveView: React.FC<LiveViewProps> = ({
             {t("live.modeSession")}
           </button>
         </div>
-
-        <button type="button" onClick={() => setHistoryOpen(open => !open)}
-          aria-pressed={historyOpen} className={clsx(
-            "inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
-            historyOpen ? "border-violet-400/55 bg-violet-500/15 text-[var(--text-primary)]" : "border-[var(--border-glass)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:border-violet-400/40 hover:bg-violet-500/10"
-          )}>
-          <History className="h-3.5 w-3.5" aria-hidden="true" />
-          {historyLabel}
-        </button>
-
-        <div className="flex items-center gap-1.5">
-          <StudioSelect
-            className="w-[170px]"
-            value={selectedPresetId}
-            options={[
-              { value: "", label: t("live.newPreset") },
-              ...presets.map((p) => ({ value: p.id, label: p.name, subtitle: p.mode === "session" ? "S2S" : "Live Call" })),
-            ]}
-            onChange={applyPreset}
-          />
-          <button
-            type="button"
-            onClick={() => void handleSavePreset()}
-            className="w-9 h-9 rounded-full border flex items-center justify-center hover:border-cyan-400/50"
-            style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-surface)" }}
-          >
-            <Save className="w-3.5 h-3.5" />
+          <button type="button" disabled={presetLocked} onClick={createPresetDraft} aria-label={t("live.createProfile")} title={t("live.createProfile")}
+            className="inline-flex min-w-0 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-glass)] px-2 py-1 @[23rem]:px-2.5 justify-self-end text-xs hover:border-cyan-400/50 disabled:opacity-40">
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            <span className="hidden whitespace-nowrap @[23rem]:inline">{t("live.createProfile")}</span>
           </button>
+          </div>
         </div>
-      </div>
 
-      {/* Contact Card */}
-      {historyOpen ? (
-        <GlassCard className="w-full max-w-2xl min-h-[28rem] shrink-0 p-4 sm:p-6">
-          <LocalHistoryPanel />
-        </GlassCard>
-      ) : (
-      <GlassCard className="w-full max-w-2xl shrink-0 p-4 sm:p-6 flex flex-col items-center gap-4 sm:gap-5">
-        {/* Editable Avatar + Name */}
-        <div className="flex flex-col items-center gap-3">
+        <div role="group" aria-label={t("live.callProfiles")} className="relative w-full [container-type:inline-size]">
+          {renderPresetArrow(previousPreset, "previous")}
+          {renderPresetArrow(nextPreset, "next")}
+          <div ref={carouselTrackRef} className="mx-auto grid w-[calc(100%_-_5rem)] max-w-[21rem] grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-start gap-0.5">
+          {renderPresetNeighbor(previousPreset, "previous")}
+          <div data-live-profile-slot="center" className="flex min-w-0 flex-col items-center gap-2">
           <button
             type="button"
+            disabled={presetLocked}
+            aria-label={t("live.changeProfilePhoto")}
             onClick={() => avatarInputRef.current?.click()}
-            className="group relative w-24 h-24 rounded-full overflow-hidden border-2 border-white/20 shadow-xl flex items-center justify-center bg-gradient-to-br from-purple-600/45 to-cyan-600/45"
+            style={{ backgroundColor: profileAccent, borderColor: profileAccent }}
+            className="group relative size-[clamp(3.5rem,22cqw,6rem)] rounded-full overflow-hidden border-2 shadow-xl flex items-center justify-center"
           >
             {avatarUrl ? (
               <img src={avatarUrl} alt="" className="w-full h-full object-cover" />
@@ -1393,18 +1629,107 @@ export const LiveView: React.FC<LiveViewProps> = ({
           </button>
 
           <input
+            ref={contactNameRef}
+            disabled={presetLocked}
+            aria-label={t("live.profileName")}
             value={contactName}
             onChange={(e) => setContactName(e.target.value)}
             placeholder={t("live.contactNamePlaceholder")}
-            className="text-center text-lg font-semibold bg-transparent outline-none border-b border-transparent focus:border-purple-400/50 px-2 py-0.5"
+            className="text-center text-lg font-semibold bg-transparent outline-none border-b border-transparent focus:border-purple-400/50 w-full min-w-0 px-2 py-0.5"
           />
+          <p className="w-full truncate text-center text-xs text-[var(--text-secondary)]" title={[activeModelLabel, activeVoiceLabel].filter(Boolean).join(" · ")}>
+            {[activeModelLabel, activeVoiceLabel].filter(Boolean).join(" · ")}
+          </p>
+          </div>
+          {renderPresetNeighbor(nextPreset, "next")}
+          </div>
         </div>
 
+        <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 sm:gap-2">
+        <button type="button" onClick={() => setLibrary(historyOpen ? null : "history")}
+          aria-pressed={historyOpen} className={clsx(
+            "inline-flex min-w-0 max-w-full items-center gap-1.5 justify-self-start rounded-full border px-2 sm:px-3.5 py-1.5 text-xs font-semibold transition-colors",
+            historyOpen ? "border-violet-400/55 bg-violet-500/15 text-[var(--text-primary)]" : "border-[var(--border-glass)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:border-violet-400/40 hover:bg-violet-500/10"
+          )}>
+          <History className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="truncate">{historyLabel}</span>
+        </button>
+          <BorderBeamButton
+            variant="emerald"
+            onClick={() => void startCall(false)}
+            disabled={!canStartActiveMode}
+          >
+            <Phone className="w-4 h-4" />
+            {t("live.startCall")}
+          </BorderBeamButton>
+        <button type="button" aria-pressed={library === "records"}
+          className="min-w-0 max-w-full justify-self-end truncate rounded-full border border-[var(--border-glass)] px-2 sm:px-3.5 py-1.5 text-xs font-semibold aria-pressed:bg-violet-500/20"
+          onClick={() => setLibrary(library === "records" ? null : "records")}>
+          {t("live.records")}
+        </button>
+        </div>
+
+      </GlassCard>
+
+      {library ? (
+        <GlassCard className="w-full max-w-2xl min-h-[28rem] shrink-0 p-4 sm:p-6">
+          {historyOpen ? <LocalHistoryPanel /> : <RecordsPanel />}
+        </GlassCard>
+      ) : (
+      <GlassCard className="w-full max-w-2xl shrink-0 p-4 sm:p-6 flex flex-col items-center gap-4 sm:gap-5">
+        <div className="flex w-full flex-wrap items-center gap-2.5">
+            {mode === "session" && activeLiveEntry?.id === "haru-4b" && (
+              <button type="button" role="switch" aria-checked={continuous}
+                onClick={() => setContinuous(value => !value)}
+                className={clsx("inline-flex items-center gap-2 h-8 px-3 rounded-full border text-xs font-medium",
+                  continuous ? "border-cyan-400/50 bg-cyan-500/15" : "border-white/15 bg-white/5")}>
+                <span aria-hidden="true" className={clsx("rounded-full w-7 p-0.5", continuous ? "bg-cyan-500" : "bg-slate-500")}>
+                  <span className={clsx("block rounded-full bg-white w-3 h-3 transition-transform", continuous && "translate-x-3")} />
+                </span>
+                {t("live.continuous")}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-pressed={speakFirst}
+              onClick={() => setSpeakFirst((v) => !v)}
+              className={clsx(
+                "inline-flex items-center gap-2 h-8 px-3 rounded-full border text-xs font-medium transition-colors",
+                speakFirst
+                  ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
+                  : "border-white/15 bg-white/5 opacity-75 hover:opacity-100"
+              )}
+            >
+              <span
+                className={clsx(
+                  "w-2 h-2 rounded-full",
+                  speakFirst ? "bg-emerald-400" : "bg-white/30"
+                )}
+              />
+              {t("live.speakFirst")}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCustomOpen(true)}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium hover:border-cyan-400/50 transition-colors"
+              style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {t("live.custom")}
+            </button>
+          <button type="button" disabled={presetLocked || !baseUrl || !contactName.trim()}
+            onClick={() => void handleSavePreset()}
+            className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-glass)] px-3 text-xs font-medium hover:border-cyan-400/50 disabled:opacity-40">
+            <Save aria-hidden="true" className="h-3.5 w-3.5" />
+            {t("live.saveProfile")}
+          </button>
+        </div>
         {/* Model and language options */}
-        <details open className="w-full rounded-2xl border border-white/10 bg-white/[0.025] text-xs">
-          <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-[var(--text-primary)] font-medium">
+        <details open={modelOpen} onToggle={event => setModelOpen(event.currentTarget.open)} className="w-full rounded-2xl border border-white/10 bg-white/[0.025] text-xs">
+          <summary aria-expanded={modelOpen} className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-[var(--text-primary)] font-medium">
             <span className="inline-flex items-center gap-2"><Radio className="w-4 h-4 text-cyan-300" />{t("live.modelOptions")}</span>
-            <span aria-hidden="true" className="text-[var(--text-muted)]">▾</span>
+            <ChevronDown aria-hidden="true" className={clsx("w-5 h-5 transition-transform", !modelOpen && "-rotate-90")} />
           </summary>
           <div className="border-t border-white/10 p-3 sm:p-4">
         {mode === "session" ? (
@@ -1561,12 +1886,49 @@ export const LiveView: React.FC<LiveViewProps> = ({
         )}
 
           </div>
+          {isHaru && (
+            <div className="border-t border-white/10 p-3 sm:p-4">
+              <details open={memoryOpen} onToggle={event => setMemoryOpen(event.currentTarget.open)} className="min-w-0 rounded-xl border border-white/10 bg-white/[0.025]">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-500 sm:px-4">
+                  {t("live.memoryTitle")}
+                  <ChevronDown aria-hidden="true" className={clsx("h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none", !memoryOpen && "-rotate-90")} />
+                </summary>
+                <div className="space-y-3 border-t border-white/10 px-3 py-3 sm:px-4">
+                <label className="block space-y-1.5 text-[var(--text-primary)]">
+                  <span className="block font-medium">{t("live.callerName")}</span>
+                  <input className="w-full min-w-0 rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+                    value={memory.name} maxLength={48} placeholder={t("live.askName")}
+                    onChange={e => saveMemory({ ...memory, name: e.target.value })} />
+                </label>
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{t("live.memoryHint")}</p>
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/10 px-3 py-2 text-[var(--text-primary)]">
+                  <span>{t("live.learnFacts")}</span>
+                  <span className="relative inline-flex shrink-0 items-center">
+                    <input type="checkbox" role="switch" checked={memory.learn} className="peer sr-only"
+                      onChange={e => saveMemory({ ...memory, learn: e.target.checked })} />
+                    <span aria-hidden="true" className="h-5 w-9 rounded-full border border-slate-500 bg-slate-700 transition-colors peer-checked:border-cyan-500 peer-checked:bg-cyan-600 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-500 peer-focus-visible:ring-offset-2 motion-reduce:transition-none" />
+                    <span aria-hidden="true" className="pointer-events-none absolute left-[3px] h-3.5 w-3.5 rounded-full bg-white transition-transform peer-checked:translate-x-4 motion-reduce:transition-none" />
+                  </span>
+                </label>
+                <label className="block space-y-1.5 text-[var(--text-primary)]">
+                  <span className="block font-medium">{t("live.memoryNotes")}</span>
+                  <textarea rows={3} maxLength={320}
+                    className="w-full resize-y rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+                    value={memory.notes} onChange={e => saveMemory({ ...memory, notes: e.target.value })} />
+                </label>
+                <div className="flex justify-end border-t border-white/10 pt-2">
+                  <button type="button" className="rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-rose-500/10 hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-500"
+                    onClick={() => saveMemory({ ...blankMemory })}>{t("live.forget")}</button>
+                </div>
+                </div>
+              </details>
+            </div>
+          )}
         </details>
-        {/* Footer controls */}
-        <details open onToggle={event => setMicPanelOpen(event.currentTarget.open)} className="w-full rounded-2xl border border-white/10 bg-white/[0.025] text-xs">
-          <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-[var(--text-primary)] font-medium">
+        <details open={micPanelOpen} onToggle={event => setMicPanelOpen(event.currentTarget.open)} className="w-full rounded-2xl border border-white/10 bg-white/[0.025] text-xs">
+          <summary aria-expanded={micPanelOpen} className="cursor-pointer list-none flex items-center justify-between gap-3 px-4 py-3 text-[var(--text-primary)] font-medium">
             <span className="inline-flex items-center gap-2"><Mic className="w-4 h-4 text-cyan-300" />{t("live.microphone")}</span>
-            <span aria-hidden="true" className="text-[var(--text-muted)]">▾</span>
+            <ChevronDown aria-hidden="true" className={clsx("w-5 h-5 transition-transform", !micPanelOpen && "-rotate-90")} />
           </summary>
           <div className="flex flex-col gap-2 border-t border-white/10 px-3 sm:px-4 py-3">
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
@@ -1589,56 +1951,6 @@ export const LiveView: React.FC<LiveViewProps> = ({
             </button>
           </div>
         )}
-        <div className="w-full flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setSpeakFirst((v) => !v)}
-              className={clsx(
-                "inline-flex items-center gap-2 h-8 px-3 rounded-full border text-xs font-medium transition-colors",
-                speakFirst
-                  ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
-                  : "border-white/15 bg-white/5 opacity-75 hover:opacity-100"
-              )}
-            >
-              <span
-                className={clsx(
-                  "w-2 h-2 rounded-full",
-                  speakFirst ? "bg-emerald-400" : "bg-white/30"
-                )}
-              />
-              {t("live.speakFirst")}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCustomOpen(true)}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium hover:border-cyan-400/50 transition-colors"
-              style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              {t("live.custom")}
-            </button>
-          </div>
-
-          {mode === "session" && vram?.available && (
-            <span className="text-[11px] font-mono">
-              {vram.gpu} · {(vram.free_mib / 1024).toFixed(1)} / {(vram.total_mib / 1024).toFixed(1)} GiB {t("live.gpuFit.free")}
-            </span>
-          )}
-          {mode === "live_call" && vramPlan && vram?.available && (
-            <span
-              className={clsx(
-                "rounded-full px-2.5 py-1 text-[10px] font-mono border",
-                vramPlan.fit === "optimal" && "border-emerald-500/35 bg-emerald-500/15 text-emerald-300",
-                vramPlan.fit === "tight" && "border-amber-500/35 bg-amber-500/15 text-amber-300",
-                vramPlan.fit === "cpu_only" && "border-rose-500/35 bg-rose-500/15 text-rose-300"
-              )}
-            >
-              {(vramPlan.estimated_gpu_mib / 1024).toFixed(1)} / {(vram.total_mib / 1024).toFixed(1)} GB
-            </span>
-          )}
-        </div>
 
         {mode === "session" && selectedQuant?.speech_quality_warning && (
           <p role="status" className="text-xs text-center text-amber-400">
@@ -1835,15 +2147,8 @@ export const LiveView: React.FC<LiveViewProps> = ({
           </div>
         )}
 
-        <BorderBeamButton
-          variant="emerald"
-          onClick={() => void startCall(false)}
-          disabled={!canStartActiveMode}
-        >
-          <Phone className="w-4 h-4" />
-          {t("live.startCall")}
-        </BorderBeamButton>
-      </GlassCard>)}
+      </GlassCard>
+      )}
       </div>
 
       <SchemaConfigModal

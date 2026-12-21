@@ -664,6 +664,9 @@ def stop_live_session():
         return {"stopped": stopped}
 
 
+_dialogue_bridge = asyncio.Lock()
+
+
 @router.websocket("/api/live/session/ws")
 async def proxy_live_dialogue_ws(ws: WebSocket):
     """Bidirectional WebSocket bridge between the desktop UI and the local speech.cpp dialogue server."""
@@ -675,6 +678,12 @@ async def proxy_live_dialogue_ws(ws: WebSocket):
         await ws.close(code=1011)
         return
 
+    # Browser close can precede the completion of the upstream close handshake.
+    async with _dialogue_bridge:
+        await _bridge_dialogue(ws, upstream_url)
+
+
+async def _bridge_dialogue(ws: WebSocket, upstream_url: str):
     try:
         async with websockets.connect(upstream_url, max_size=None, origin=None) as upstream:
             async def _client_to_upstream() -> None:
@@ -721,12 +730,21 @@ async def proxy_live_dialogue_ws(ws: WebSocket):
             pass
 
 
+@router.post("/api/live/session/local-transcript")
+async def local_session_transcript(file: UploadFile = File(...), language: str = Form("auto")):
+    return await _transcribe_utterance(file, language, "", continuity=True)
+
+
 @router.post("/api/live/call/transcribe")
 async def transcribe_live_call_utterance(
     file: UploadFile = File(...),
     language: str = Form("auto"),
     model_id: str = Form(""),
 ):
+    return await _transcribe_utterance(file, language, model_id)
+
+
+async def _transcribe_utterance(file: UploadFile, language: str, model_id: str, *, continuity: bool = False):
     from .main import _run_stt
 
     DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -753,6 +771,7 @@ async def transcribe_live_call_utterance(
             tmp_wav,
             language=lang_opt,
             model_id=model_id.strip() or None,
+            **({"continuity": True} if continuity else {}),
         )
         return {
             "text": str(res.get("text") or "").strip(),

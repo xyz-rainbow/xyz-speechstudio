@@ -1,5 +1,5 @@
 
-import { ContinuousCall } from './continuousCall';
+import { ContinuousCall } from './continuousCall.ts';
 function check(value: unknown) { if (!value) throw new Error('Continuity assertion failed'); }
 export async function testContinuousCall() {
   let now = 0, open = 0, connects = 0;
@@ -17,7 +17,7 @@ export async function testContinuousCall() {
     async connect(input) {
       check(open === 0); open++; connects++;
       check(input.speakFirst === (connects === 1));
-      if (connects === 2) check(input.resume && input.context.length === 4);
+      if (connects === 2) check(input.resume && input.context.length === 4 && input.summary.length === 3);
       return { close: async () => { open--; } };
     },
   });
@@ -39,4 +39,40 @@ export async function testContinuousCall() {
   const pending = late.start(); await Promise.resolve(); const stop = late.stop();
   release(); await Promise.all([pending, stop]);
   check(lateClosed && late.snapshot().segment === 0);
+
+  // Stop while closing the prior socket, with speech delaying the handoff.
+  let clock = 0, count = 0;
+  const cancel = new ContinuousCall({
+    capabilities: { reconnect: true, transcriptContext: true }, segmentMs: 2000,
+    now: () => clock, sleep: async ms => { clock += ms; }, quiet: () => clock >= 1800,
+    onChange(state) { if (state.state === "reconnecting") void cancel.stop(); },
+    async connect() { count++; return { close: async () => { check(clock === 1800); } }; },
+  });
+  await cancel.start();
+  check(cancel.snapshot().state === "stopped" && count === 1 && clock === 1800);
+
+  let calls = 0;
+  const failure = new ContinuousCall({
+    capabilities: { reconnect: true, transcriptContext: true }, segmentMs: 2000,
+    now: () => clock, sleep: async ms => { clock += ms; },
+    async connect(input) {
+      calls++;
+      if (calls === 1) return { close: async () => {} };
+      check(input.resume && !input.speakFirst && input.context.length === 0);
+      throw new Error("offline");
+    }
+  });
+  await failure.start();
+  check(calls === 4 && failure.snapshot().state === "failed");
+
+  let overlaps = 0;
+  const unsafe = new ContinuousCall({
+    capabilities: { reconnect: true, transcriptContext: false }, segmentMs: 1500,
+    sleep: async () => {}, async connect() {
+      overlaps++;
+      return { close: async () => { throw new Error("close failed"); } };
+    },
+  });
+  await unsafe.start();
+  check(overlaps === 1 && unsafe.snapshot().state === "failed");
 }

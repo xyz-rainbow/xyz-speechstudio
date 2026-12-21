@@ -1314,6 +1314,8 @@ def transcribe_stt(
     model_dir: Optional[Path] = None,
     device: DeviceKind = "gpu",
     timeout_s: float = 300.0,
+    auto_download: bool = True,
+    model_file: Optional[Path] = None,
     app_root: Optional[Path] = None,
 ) -> dict:
     backend = stt_backend_for_model(model_id)
@@ -1329,7 +1331,10 @@ def transcribe_stt(
     if not audio_path.is_file():
         raise FileNotFoundError(f"Audio file not found: {audio_path}")
 
-    gguf = find_gguf_model(model_dir)
+    if not auto_download:
+        if device != "cpu" or model_file is None or not model_file.is_file() or not str(model_file).isascii():
+            raise ValueError("Offline transcription requires an explicit local GGUF on CPU")
+    gguf = model_file if model_file is not None else find_gguf_model(model_dir)
     # CrispASR cannot open many Hub "transcribe.cpp" GGUFs, and paths with non-ASCII
     # (e.g. emoji folder names) fail existence checks. Prefer registry `-m auto`.
     if gguf is not None and str(gguf).isascii() and gguf.is_file():
@@ -1352,7 +1357,7 @@ def transcribe_stt(
             backend,
             "-m",
             model_arg,
-            "--auto-download",
+            *(["--auto-download"] if auto_download else []),
             "-nt",
             "-np",
         ]
@@ -1361,24 +1366,26 @@ def transcribe_stt(
         else:
             # Live Captions uses language=auto: enable Whisper LID instead of forcing
             # the backend default (often English) via --lid-backend off.
-            cmd.extend(["--lid-backend", "whisper"])
+            cmd.extend(["--lid-backend", "whisper" if auto_download else "off"])
         if force_no_gpu:
             cmd.append("--no-gpu")
         cmd.append(str(cli_audio))
 
         global _active_stt_proc
-        _stt_cancel_event.clear()
+        cancel_event = _stt_cancel_event if auto_download else threading.Event()
+        cancel_event.clear()
 
         def _set_stt_proc(proc: Optional[subprocess.Popen]) -> None:
             global _active_stt_proc
-            _active_stt_proc = proc
+            if auto_download:
+                _active_stt_proc = proc
 
         t0 = time.perf_counter()
         rc, out, err_s = _run_cancelable_subprocess(
             cmd=cmd,
             cwd=binary.parent,
             timeout_s=timeout_s,
-            cancel_event=_stt_cancel_event,
+            cancel_event=cancel_event,
             set_proc=_set_stt_proc,
             cancel_msg="Transcription cancelled by user.",
             timeout_msg=f"CrispASR STT timed out after {timeout_s} seconds",
