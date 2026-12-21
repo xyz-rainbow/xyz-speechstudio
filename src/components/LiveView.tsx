@@ -1,3 +1,4 @@
+import { appendSessionCaption } from "../lib/liveSessionCaption";
 import { blankMemory, haruContext, presetTemplate, readMemory, type HaruMemory } from "../lib/haruContext";
 import { liveFit, liveQuantOptions } from "../utils/liveQuants";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -716,7 +717,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
           },
           onModelText: (txt) => {
             if (generation !== sessionGeneration.current) return;
-            setModelCaption(prev => (prev + txt).trimStart().slice(-240));
+            setModelCaption(prev => appendSessionCaption(prev, txt));
             if (overlayEnabled.current) void emitCaptionOverlayText("final", txt);
           },
           onLevels: (i, o) => {
@@ -1353,9 +1354,17 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 </p>
               )}
               {modelCaption && (
-                <p className="text-sm font-medium leading-snug line-clamp-2 text-[var(--text-primary)]">
-                  {modelCaption}
-                </p>
+                mode === "session" ? (
+                  <div className="mx-auto flex h-[3.35rem] w-full max-w-md items-center rounded-xl border border-[var(--border-glass)] bg-[var(--bg-surface)] px-3 backdrop-blur-xl">
+                    <div className="flex max-h-10 w-full min-w-0 flex-col justify-end overflow-hidden">
+                      <p className="shrink-0 whitespace-pre-wrap break-words text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">{modelCaption}</p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm font-medium leading-snug line-clamp-2 text-[var(--text-primary)]">
+                    {modelCaption}
+                  </p>
+                )
               )}
             </div>
           )}
