@@ -25,8 +25,9 @@ export interface LiveDialogueCallbacks {
   onTranscriptUnavailable?: () => void;
   onModelText?: (text: string) => void;
   onLevels?: (inputRms: number | null, outputRms: number | null) => void;
-  onProgress?: (lagSeconds: number, silentSeconds: number, waitingSeconds: number) => void;
+  onProgress?: (silentSeconds: number, waitingSeconds: number) => void;
   onError?: (message: string) => void;
+  onContinuityFailure?: (reason: "retries" | "shortSegments" | "unsafeContinuation") => void;
 }
 
 function floatToPcm16(input: Float32Array): ArrayBuffer {
@@ -220,7 +221,7 @@ export class LiveDialogueClient {
       speakFirst: options.speak_first === true,
       afterCloseMs: 0,
       quiet: () => performance.now() - this.lastVoice > 750 && pending === 0 &&
-        this.sentSamples - this.receivedSamples <= 2 * this.frameSamples,
+        this.scheduledPlaybackSeconds() <= 2 * this.frameSamples / this.sampleRate,
       onChange: snapshot => {
         if (snapshot.state === "reconnecting") {
           flush();
@@ -300,7 +301,23 @@ export class LiveDialogueClient {
       if (/[.!?]\s*$/.test(text)) flush();
     };
     await runner.start();
-    if (this.runner === runner && runner.snapshot().state === "failed") await this.hangUp();
+    if (this.runner === runner && !this.closed) {
+      const { state, reason } = runner.snapshot();
+      if (state === "failed") {
+        try {
+          this.callbacks.onContinuityFailure?.(
+            reason === "Reconnect attempts exhausted" ? "retries" :
+            reason === "Connection repeatedly ended immediately" ? "shortSegments" : "unsafeContinuation"
+          );
+        } finally {
+          await this.hangUp();
+        }
+      }
+    }
+  }
+
+  private scheduledPlaybackSeconds(): number {
+    return this.audioCtx ? Math.max(0, this.nextPlayTime - this.audioCtx.currentTime) : 0;
   }
 
   private collectText?: (text: string) => void;
@@ -342,7 +359,6 @@ export class LiveDialogueClient {
   private startProgress() {
     this.progressTimer = setInterval(() => {
       this.callbacks.onProgress?.(
-        Math.max(0, (this.sentSamples - this.receivedSamples) / this.sampleRate),
         this.silentSamples / this.sampleRate,
         this.lastInputEnd < 0 ? 0 : Math.max(0, this.receivedSamples - this.lastInputEnd) / this.sampleRate,
       );

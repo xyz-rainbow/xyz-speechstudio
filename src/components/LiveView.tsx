@@ -723,11 +723,15 @@ export const LiveView: React.FC<LiveViewProps> = ({
             if (i !== null) setInLevel(i);
             if (o !== null) setOutLevel(o);
           },
-          onProgress: (lag, silence, waiting) => {
+          onProgress: (silence, waiting) => {
             if (generation !== sessionGeneration.current) return;
             if (silence >= 6) setModelCaption("");
-            setAudioNotice(lag >= 3 ? t("live.audioLag").replace("{{seconds}}", String(Math.floor(lag)))
-              : waiting >= 12 && silence >= 12 ? t("live.modelSilent") : "");
+            setAudioNotice(waiting >= 12 && silence >= 12 ? t("live.modelSilent") : "");
+          },
+          onContinuityFailure: (reason) => {
+            if (generation !== sessionGeneration.current) return;
+            setError(t(reason === "retries" ? "live.reconnectFailed" :
+              reason === "shortSegments" ? "live.continuityShortSegments" : "live.continuityUnsafe"));
           },
           onError: (msg) => setError(continuousActive.current ? t("live.reconnectFailed") : msg),
         });
