@@ -22,6 +22,7 @@ from . import downloader, profiles
 from .catalog_capabilities import default_parameter_schema_for_engine
 from .config import DATA_DIR, DEFAULT_TMP_DIR, load_settings, resolved_models_dir
 from .persistence import write_json_atomic
+from .default_live_preset import default_live_preset
 from .runtimes import (
     llama_cpp_manager,
     llm_registry,
@@ -54,7 +55,7 @@ def _presets_index_path() -> Path:
 def _load_presets() -> list[dict[str, Any]]:
     idx = _presets_index_path()
     if not idx.is_file():
-        return []
+        return [default_live_preset()]
     try:
         raw = json.loads(idx.read_text(encoding="utf-8"))
         return raw if isinstance(raw, list) else []

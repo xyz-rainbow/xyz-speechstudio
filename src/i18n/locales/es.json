@@ -735,6 +735,7 @@
     "changeProfilePhoto": "Cambiar foto del perfil",
     "saveProfile": "Guardar perfil",
     "savePreset": "Guardar preset",
+    "profileUnsaved": "Cambios sin guardar",
     "presetSaved": "Preset guardado",
     "contactNamePlaceholder": "Nombre del contacto...",
     "uploadAvatar": "Foto",
