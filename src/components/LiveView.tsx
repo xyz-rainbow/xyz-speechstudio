@@ -1364,7 +1364,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
         </div>
 
         {/* Floating Reaction / Message Popover + FaceTime 5-button Bottom Dock */}
-        <div className="sticky bottom-0 z-20 flex shrink-0 flex-col items-center gap-3 pb-2 pt-3 bg-gradient-to-t from-[var(--bg-surface-strong)] to-transparent">
+        <div className="sticky bottom-0 z-20 flex shrink-0 flex-col items-center gap-3 pb-2 pt-3">
           {reactionOpen && canInjectText && (
             <GlassCard className="p-2.5 flex flex-col gap-2 w-full max-w-sm">
               <div className="flex items-center justify-between gap-1">
@@ -1498,7 +1498,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
               onClick={() => canInjectText && setReactionOpen((v) => !v)}
               className={clsx(
                 "w-12 h-12 rounded-full border flex items-center justify-center transition-colors",
-                !canInjectText && "opacity-30 pointer-events-none border-white/10 bg-white/5",
+                !canInjectText && "opacity-30 pointer-events-none border-[var(--border-glass)] bg-[var(--bg-input)]",
                 canInjectText &&
                   (reactionOpen
                     ? "bg-purple-500/30 border-purple-400/60 text-purple-100"
@@ -1515,7 +1515,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
               {capture.recording ? t("liveHistory.stopRecording") : t("liveHistory.record")}
             </button>
             {!capture.recording && <button type="button" onClick={() => toggleHistoryRecording(false)}
-              disabled={capture.busy || callStatus === "connecting"} className="rounded-full border p-2"
+              disabled={capture.busy || callStatus === "connecting"} className="w-12 h-12 rounded-full border flex items-center justify-center transition-colors border-[var(--border-glass)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
               aria-label={t("live.historyCapture")} title={t("live.historyCapture")}>
               <History className="h-4 w-4" />
             </button>}
@@ -1525,7 +1525,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
               key="live-hang-up"
               onClick={() => void hangUp()}
               aria-label={t("live.hangUp")}
-              className="w-12 h-12 rounded-full bg-rose-500 hover:bg-rose-600 flex items-center justify-center text-white shadow-lg transition-transform active:scale-95"
+              className="w-12 h-12 rounded-full border border-rose-400/55 bg-rose-500 hover:bg-rose-600 flex items-center justify-center text-white shadow-lg transition-transform active:scale-95"
             >
               <PhoneOff className="w-5 h-5" />
             </button>
