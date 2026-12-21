@@ -65,7 +65,11 @@ def test_installer_rejects_other_platform_and_wrong_file(tmp_path, monkeypatch):
         loquendo.launch_installer(str(other))
 
 
-def test_loquendo_download_does_not_claim_a_missing_source(tmp_path):
+def test_loquendo_download_does_not_claim_a_missing_source(tmp_path, monkeypatch):
+    # Test the no-source gate independently of the host's SAPI availability.
+    from backend.orchestrator import sapi5_engine
+
+    monkeypatch.setattr(sapi5_engine, "is_available", lambda: True)
     manager = downloader.DownloadManager()
     with pytest.raises(ValueError, match="no downloadable files"):
         manager.start_catalog_download(AppSettings(models_dir=str(tmp_path)), loquendo.MODEL_ID)
