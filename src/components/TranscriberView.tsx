@@ -11,6 +11,7 @@ import {
 import { useI18n } from "../i18n";
 import { cancelSttTranscription, notify, transcribeAudioFile, transcribeLiveCallAudio } from "../services/api";
 import { microphoneConstraints } from "../lib/microphoneAudio";
+import { encodeMonoFloat32Wav } from "../lib/wav";
 import { SpeechSegments } from "../lib/speechSegments";
 import { playInterfaceSound } from "../lib/interfaceSounds";
 import { pickFile } from "../services/fileDialog";
@@ -42,22 +43,6 @@ const STT_LANGS = [
   { code: "zh", label: "Chinese (zh)" },
   { code: "ru", label: "Russian (ru)" },
 ];
-
-function microphoneWav(chunks: Float32Array[], rate: number): Blob {
-  const size = chunks.reduce((total, chunk) => total + chunk.length, 0);
-  const data = new ArrayBuffer(44 + size * 2), view = new DataView(data);
-  const write = (at: number, value: string) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
-  write(0, "RIFF"); view.setUint32(4, 36 + size * 2, true); write(8, "WAVE");
-  write(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
-  view.setUint16(32, 2, true); view.setUint16(34, 16, true); write(36, "data"); view.setUint32(40, size * 2, true);
-  let at = 44;
-  for (const chunk of chunks) for (const sample of chunk) {
-    const n = Math.max(-1, Math.min(1, sample));
-    view.setInt16(at, n < 0 ? n * 32768 : n * 32767, true); at += 2;
-  }
-  return new Blob([data], { type: "audio/wav" });
-}
 
 export const TranscriberView: React.FC<TranscriberViewProps> = ({
   active,
@@ -130,7 +115,7 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
       const rate = context.sampleRate;
       let queue = Promise.resolve();
       const segmenter = new SpeechSegments(rate, batch => {
-        const wav = microphoneWav(batch, rate);
+        const wav = encodeMonoFloat32Wav(batch, rate);
         if (mountedRef.current) setPending(n => n + 1);
         queue = queue.then(async () => {
           if (!mountedRef.current || generation !== generationRef.current) return;

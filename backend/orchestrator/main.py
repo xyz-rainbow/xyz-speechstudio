@@ -30,7 +30,37 @@ from pydantic import BaseModel
 from . import chunking, downloader, external_providers, history, profiles, updates
 from . import __version__
 from .catalog_capabilities import ModelKind
-from .api_access import DESKTOP_ORIGINS, DEV_ORIGIN_PATTERN, DesktopAccessMiddleware
+from .api_access import (
+    DESKTOP_ORIGINS,
+    DEV_ORIGIN_PATTERN,
+    DesktopAccessMiddleware,
+    require_bearer_for_non_loopback as _require_bearer_for_non_loopback,
+)
+from .schemas import (
+    CaptionsLockRequest,
+    CreateProfileRequest,
+    DownloadModelRequest,
+    FragmentProfileRequest,
+    HfInspectRequest,
+    HfInstallRequest,
+    LoadQwenRequest,
+    LoadSttRequest,
+    LocalImportRequest,
+    LoquendoInstallRequest,
+    ModelRuntimeRequest,
+    SaveAsRequest,
+    SliceAudioRequest,
+    SpeechRequest,
+    SynthesizeRequest,
+    TranscribeFileRequest,
+    TrimProfileRequest,
+    TtsPlanRequest,
+    UninstallLanguageRequest,
+    UpdateCurrentRequest,
+    UpdateProfileRequest,
+    UrlInstallRequest,
+    WindowsSapiAvailability,
+)
 from .config import (
     APP_ROOT,
     DEFAULT_PROFILES_DIR,
@@ -55,156 +85,6 @@ supervisor = WorkerSupervisor()
 runtime_info = {"port": 0, "pid": os.getpid(), "host": "127.0.0.1"}
 
 
-class CaptionsLockRequest(BaseModel):
-    active: bool
-
-
-class LoadQwenRequest(BaseModel):
-    model_id: Optional[str] = None
-    device: Optional[Literal["gpu", "cpu"]] = None
-    force_stop_captions: bool = False
-
-
-class DownloadModelRequest(BaseModel):
-    model_id: str
-    quant_id: Optional[str] = None
-
-
-class HfInspectRequest(BaseModel):
-    url: str
-
-
-class HfInstallRequest(BaseModel):
-    repo_id: str
-    name: str
-    kind: ModelKind = "stt"
-    files: list[str]
-
-
-class UrlInstallRequest(BaseModel):
-    source: Literal["huggingface", "modelscope", "direct"] = "huggingface"
-    repo_id: str
-    name: str
-    kind: ModelKind = "stt"
-    files: list[str]
-    direct_urls: dict[str, str] = {}
-    crispasr_ready: bool = False
-    crispasr_backend: Optional[str] = None
-    convert_to_gguf: bool = False
-    convert_script: Optional[str] = None
-
-
-class LocalImportRequest(BaseModel):
-    source_path: str
-    name: str
-    kind: ModelKind = "stt"
-
-
-class LoadSttRequest(BaseModel):
-    model_id: Optional[str] = None
-    device: Optional[Literal["gpu", "cpu"]] = None
-    force_stop_captions: bool = False
-
-
-class CreateProfileRequest(BaseModel):
-    name: str
-    language: str = "Spanish"
-    engine: Literal[
-        "qwen",
-        "xtts",
-        "f5",
-        "fish",
-        "chatterbox",
-        "chatterbox-turbo",
-        "cosyvoice3-tts",
-        "orpheus",
-        "indextts",
-        "omnivoice",
-        "voxcpm2-tts",
-    ] = "qwen"
-    ref_audio_path: str = ""
-    ref_text: str = ""
-    build_voice: bool = True
-    force_stop_captions: bool = False
-
-
-class UpdateProfileRequest(BaseModel):
-    name: Optional[str] = None
-    language: Optional[str] = None
-    engine: Optional[
-        Literal[
-            "qwen",
-            "xtts",
-            "f5",
-            "fish",
-            "chatterbox",
-            "chatterbox-turbo",
-            "cosyvoice3-tts",
-            "orpheus",
-            "indextts",
-            "omnivoice",
-            "voxcpm2-tts",
-        ]
-    ] = None
-    ref_audio_path: Optional[str] = None
-    ref_text: Optional[str] = None
-    rebuild_voice: bool = False
-    force_stop_captions: bool = False
-
-
-class TrimProfileRequest(BaseModel):
-    max_seconds: float = 12.0
-
-
-class FragmentProfileRequest(BaseModel):
-    start_s: float = 0.0
-    end_s: float = 12.0
-    ref_text: Optional[str] = None
-
-
-class SliceAudioRequest(BaseModel):
-    audio_path: str
-    start_s: float = 0.0
-    end_s: float = 12.0
-
-
-class ModelRuntimeRequest(BaseModel):
-    runtime: Literal["crispasr", "python"]
-
-
-class SynthesizeRequest(BaseModel):
-    profile_id: str
-    text: str
-    language: Optional[str] = None
-    voice: Optional[str] = None
-    mode: Literal["play", "wav"] = "play"
-    seed: int = -1
-    force_stop_captions: bool = False
-
-
-class TranscribeFileRequest(BaseModel):
-    audio_path: str
-    language: Optional[str] = None
-    model_id: Optional[str] = None
-
-
-class SaveAsRequest(BaseModel):
-    dest_path: str
-
-
-class UpdateCurrentRequest(BaseModel):
-    current: str = ""
-
-
-class SpeechRequest(BaseModel):
-    model: str = "qwen3-1.7b"
-    input: str
-    voice: str = "mario"
-    response_format: str = "wav"
-    language: Optional[str] = None
-    seed: int = -1
-
-
 def fire_toast(title: str, message: str, progress: Optional[int] = None) -> None:
     from .toasts import deliver
 
@@ -224,20 +104,6 @@ def _verify_local_api_access(request: Request, settings: AppSettings) -> None:
             raise HTTPException(status_code=401, detail="Invalid or missing Bearer token.")
 
 
-def _require_bearer_for_non_loopback(request: Request, settings: AppSettings) -> None:
-    """When bound on 0.0.0.0, LAN clients must present the configured Bearer token.
-
-    Loopback UI (Tauri → 127.0.0.1) stays unauthenticated so the tray/badge keep working.
-    """
-    client = (request.client.host if request.client else "") or ""
-    if client in {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}:
-        return
-    token = settings.api_bearer_token.strip()
-    auth = request.headers.get("authorization", "")
-    if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
-        raise HTTPException(status_code=401, detail="Invalid or missing Bearer token.")
-
-
 def _find_endpoint(settings: AppSettings, ep_id: str) -> external_providers.ExternalEndpointConfig:
     for ep in settings.external_endpoints:
         if ep.id == ep_id:
@@ -252,6 +118,50 @@ def resolve_qwen_gguf(settings: AppSettings, model_id: Optional[str] = None) -> 
         raise HTTPException(status_code=404, detail=str(exc))
 
 
+def _ensure_http_worker_loaded(
+    *,
+    family: str,
+    label: str,
+    resolved_id: str,
+    device: str,
+    vram_est_mib: int,
+    load_payload: dict,
+    timeout_s: float = 240.0,
+    force_stop_captions: bool = False,
+    check_vram: bool = True,
+) -> WorkerHandle:
+    existing = supervisor.active_workers.get(family)
+    if existing and existing.process.poll() is None and existing.device == device and existing.model_id == resolved_id:
+        return existing
+    if existing and existing.process.poll() is None:
+        supervisor.eject(family)
+    if check_vram:
+        total_mib, free_mib = query_nvidia_vram()
+        supervisor.ensure_vram_or_evict(
+            target_family=family,
+            device=device,
+            vram_est_mib=vram_est_mib,
+            free_vram_mib=free_mib,
+            total_vram_mib=total_mib,
+            force_stop_captions=force_stop_captions,
+        )
+    handle = supervisor.spawn_worker(
+        family=family,
+        model_id=resolved_id,
+        device=device,
+        vram_est_mib=vram_est_mib,
+    )
+    with httpx.Client(timeout=timeout_s) as client:
+        resp = client.post(
+            f"http://127.0.0.1:{handle.port}/load",
+            json=load_payload,
+        )
+        if resp.status_code >= 400:
+            supervisor.eject(family)
+            raise HTTPException(status_code=500, detail=f"{label} worker load failed: {resp.text}")
+    return handle
+
+
 def ensure_qwen_loaded(
     *,
     model_id: Optional[str] = None,
@@ -264,40 +174,17 @@ def ensure_qwen_loaded(
     if (target_req or "").strip().startswith("xyz-ioquendo"):
         target_req = "qwen3-1.7b-base-Q4_K_M"
     talker, codec, resolved_id = resolve_qwen_gguf(settings, model_id=target_req)
-
-    existing = supervisor.active_workers.get("qwen")
-    if existing and existing.process.poll() is None and existing.device == dev and existing.model_id == resolved_id:
-        return existing
-
-    if existing and existing.process.poll() is None:
-        supervisor.eject("qwen")
-
-    total_mib, free_mib = query_nvidia_vram()
     vram_est = 1600 if "0.6b" in resolved_id else 3300
-    supervisor.ensure_vram_or_evict(
-        target_family="qwen",
+    return _ensure_http_worker_loaded(
+        family="qwen",
+        label="Qwen",
+        resolved_id=resolved_id,
         device=dev,
         vram_est_mib=vram_est,
-        free_vram_mib=free_mib,
-        total_vram_mib=total_mib,
+        load_payload={"talker_path": str(talker), "codec_path": str(codec)},
+        timeout_s=180.0,
         force_stop_captions=force_stop_captions,
     )
-
-    handle = supervisor.spawn_worker(
-        family="qwen",
-        model_id=resolved_id,
-        device=dev,
-        vram_est_mib=vram_est,
-    )
-    with httpx.Client(timeout=180.0) as client:
-        resp = client.post(
-            f"http://127.0.0.1:{handle.port}/load",
-            json={"talker_path": str(talker), "codec_path": str(codec)},
-        )
-        if resp.status_code >= 400:
-            supervisor.eject("qwen")
-            raise HTTPException(status_code=500, detail=f"Qwen worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_xtts_loaded(
@@ -315,45 +202,16 @@ def ensure_xtts_loaded(
         model_dir, resolved_id = downloader.resolve_xtts_dir(settings, model_id=requested)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-
-    existing = supervisor.active_workers.get("xtts")
-    if (
-        existing
-        and existing.process.poll() is None
-        and existing.device == dev
-        and existing.model_id == resolved_id
-    ):
-        return existing
-
-    if existing and existing.process.poll() is None:
-        supervisor.eject("xtts")
-
-    total_mib, free_mib = query_nvidia_vram()
-    vram_est = 2300
-    supervisor.ensure_vram_or_evict(
-        target_family="xtts",
+    return _ensure_http_worker_loaded(
+        family="xtts",
+        label="XTTS",
+        resolved_id=resolved_id,
         device=dev,
-        vram_est_mib=vram_est,
-        free_vram_mib=free_mib,
-        total_vram_mib=total_mib,
+        vram_est_mib=2300,
+        load_payload={"model_dir": str(model_dir)},
+        timeout_s=300.0,
         force_stop_captions=force_stop_captions,
     )
-
-    handle = supervisor.spawn_worker(
-        family="xtts",
-        model_id=resolved_id,
-        device=dev,
-        vram_est_mib=vram_est,
-    )
-    with httpx.Client(timeout=300.0) as client:
-        resp = client.post(
-            f"http://127.0.0.1:{handle.port}/load",
-            json={"model_dir": str(model_dir)},
-        )
-        if resp.status_code >= 400:
-            supervisor.eject("xtts")
-            raise HTTPException(status_code=500, detail=f"XTTS worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_f5_loaded(
@@ -369,36 +227,16 @@ def ensure_f5_loaded(
     )
     if entry is None or not entry.install_dir:
         raise FileNotFoundError("F5-TTS model is not installed. Download it from Models.")
-    resolved_id = entry.id
-    model_dir = Path(entry.install_dir)
-
-    existing = supervisor.active_workers.get("f5")
-    if existing and existing.process.poll() is None and existing.device == dev and existing.model_id == resolved_id:
-        return existing
-    if existing and existing.process.poll() is None:
-        supervisor.eject("f5")
-
-    total_mib, free_mib = query_nvidia_vram()
-    supervisor.ensure_vram_or_evict(
-        target_family="f5",
+    return _ensure_http_worker_loaded(
+        family="f5",
+        label="F5-TTS",
+        resolved_id=entry.id,
         device=dev,
         vram_est_mib=2400,
-        free_vram_mib=free_mib,
-        total_vram_mib=total_mib,
+        load_payload={"model_dir": str(Path(entry.install_dir))},
+        timeout_s=240.0,
         force_stop_captions=force_stop_captions,
     )
-    handle = supervisor.spawn_worker(
-        family="f5",
-        model_id=resolved_id,
-        device=dev,
-        vram_est_mib=2400,
-    )
-    with httpx.Client(timeout=240.0) as client:
-        resp = client.post(f"http://127.0.0.1:{handle.port}/load", json={"model_dir": str(model_dir)})
-        if resp.status_code >= 400:
-            supervisor.eject("f5")
-            raise HTTPException(status_code=500, detail=f"F5-TTS worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_fish_loaded(
@@ -414,36 +252,16 @@ def ensure_fish_loaded(
     )
     if entry is None or not entry.install_dir:
         raise FileNotFoundError("Fish Speech 1.5 is not installed. Download it from Models.")
-    resolved_id = entry.id
-    model_dir = Path(entry.install_dir)
-
-    existing = supervisor.active_workers.get("fish")
-    if existing and existing.process.poll() is None and existing.device == dev and existing.model_id == resolved_id:
-        return existing
-    if existing and existing.process.poll() is None:
-        supervisor.eject("fish")
-
-    total_mib, free_mib = query_nvidia_vram()
-    supervisor.ensure_vram_or_evict(
-        target_family="fish",
+    return _ensure_http_worker_loaded(
+        family="fish",
+        label="Fish",
+        resolved_id=entry.id,
         device=dev,
         vram_est_mib=2200,
-        free_vram_mib=free_mib,
-        total_vram_mib=total_mib,
+        load_payload={"model_dir": str(Path(entry.install_dir))},
+        timeout_s=240.0,
         force_stop_captions=force_stop_captions,
     )
-    handle = supervisor.spawn_worker(
-        family="fish",
-        model_id=resolved_id,
-        device=dev,
-        vram_est_mib=2200,
-    )
-    with httpx.Client(timeout=240.0) as client:
-        resp = client.post(f"http://127.0.0.1:{handle.port}/load", json={"model_dir": str(model_dir)})
-        if resp.status_code >= 400:
-            supervisor.eject("fish")
-            raise HTTPException(status_code=500, detail=f"Fish worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_kitten_loaded(
@@ -473,28 +291,17 @@ def ensure_kitten_loaded(
     )
     resolved_id = f"{entry.id}-{selected_quant.id}" if selected_quant else entry.id
     model_file = selected_quant.files[0] if (selected_quant and selected_quant.files) else ""
-
-    existing = supervisor.active_workers.get("kitten")
-    if existing and existing.process.poll() is None and existing.device == dev and existing.model_id == resolved_id:
-        return existing
-    if existing and existing.process.poll() is None:
-        supervisor.eject("kitten")
-
-    handle = supervisor.spawn_worker(
+    return _ensure_http_worker_loaded(
         family="kitten",
-        model_id=resolved_id,
+        label="KittenTTS",
+        resolved_id=resolved_id,
         device=dev,
         vram_est_mib=selected_quant.vram_mib if selected_quant else 250,
+        load_payload={"model_dir": str(model_dir), "model_file": model_file or None},
+        timeout_s=180.0,
+        force_stop_captions=force_stop_captions,
+        check_vram=False,
     )
-    with httpx.Client(timeout=180.0) as client:
-        resp = client.post(
-            f"http://127.0.0.1:{handle.port}/load",
-            json={"model_dir": str(model_dir), "model_file": model_file or None},
-        )
-        if resp.status_code >= 400:
-            supervisor.eject("kitten")
-            raise HTTPException(status_code=500, detail=f"KittenTTS worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_stt_loaded(
@@ -731,58 +538,14 @@ from . import live_routes
 from . import persona_routes
 from . import voice_design_routes
 
+from .routes_history import router as history_router
+from .routes_updates import router as updates_router
+
 app.include_router(persona_routes.router)
 app.include_router(voice_design_routes.router)
 app.include_router(live_routes.router)
-
-
-def _update_http(exc: updates.UpdateError) -> HTTPException:
-    status = 409 if exc.code in {"no-asset", "already-current", "bad-url", "bad-name", "too-large"} else 502
-    return HTTPException(status_code=status, detail=exc.code)
-
-
-@app.get("/api/toasts/pending")
-def pending_toasts():
-    from .toasts import drain
-
-    return {"toasts": drain()}
-
-
-@app.get("/api/updates/latest")
-def updates_latest(current: str = "0.0.0", force: bool = False):
-    try:
-        return updates.check_latest(current, force=force)
-    except updates.UpdateError as exc:
-        raise _update_http(exc) from exc
-
-
-@app.post("/api/updates/open")
-def updates_open(payload: UpdateCurrentRequest, request: Request):
-    _require_bearer_for_non_loopback(request, load_settings())
-    try:
-        url = updates.open_release_page(payload.current)
-    except updates.UpdateError as exc:
-        raise _update_http(exc) from exc
-    return {"ok": True, "url": url}
-
-
-@app.post("/api/updates/install")
-def updates_install(payload: UpdateCurrentRequest, request: Request):
-    _require_bearer_for_non_loopback(request, load_settings())
-    try:
-        return updates.install_latest(payload.current)
-    except updates.UpdateError as exc:
-        raise _update_http(exc) from exc
-
-
-@app.get("/api/updates/progress")
-def update_progress():
-    return updates.download_progress()
-
-
-@app.post("/api/updates/cancel")
-def cancel_update():
-    return updates.cancel_download()
+app.include_router(updates_router)
+app.include_router(history_router)
 
 
 @app.get("/health")
@@ -837,10 +600,6 @@ def load_qwen_worker(req: LoadQwenRequest):
         force_stop_captions=req.force_stop_captions,
     )
     return supervisor.status_snapshot()
-
-
-class WindowsSapiAvailability(BaseModel):
-    enabled: bool
 
 
 @app.put("/api/models/windows-sapi5/availability")
@@ -1078,14 +837,6 @@ def delete_installed_model(model_id: str, quant_id: Optional[str] = None):
         raise HTTPException(status_code=404, detail=str(exc))
     except OSError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
-
-
-class UninstallLanguageRequest(BaseModel):
-    family_id: str
-    language: str
-    install_mode: Literal["shared_weights", "per_language_checkpoint", "voices_pack"] = (
-        "per_language_checkpoint"
-    )
 
 
 @app.post("/api/models/uninstall-language")
@@ -2055,11 +1806,6 @@ def refresh_sapi5_voices():
     }
 
 
-class LoquendoInstallRequest(BaseModel):
-    source_path: str
-    license_confirmed: bool = False
-
-
 @app.post("/api/tts/loquendo/install")
 def install_loquendo(payload: LoquendoInstallRequest):
     from . import loquendo
@@ -2160,12 +1906,6 @@ def _concat_wav_files(chunk_paths: list[Path], out_path: Path) -> tuple[float, i
                 total_frames += src.getnframes()
     sr = params[2] if params else 24000
     return (total_frames / float(sr)) if sr > 0 else 0.0, sr
-
-
-class TtsPlanRequest(BaseModel):
-    text: str
-    max_chars: Optional[int] = None
-    enabled: Optional[bool] = None
 
 
 @app.post("/api/tts/plan")
@@ -2437,47 +2177,6 @@ def tts_synthesize(req: SynthesizeRequest):
         "record": rec.model_dump(),
         "audio_url": f"/api/tts/history/{rec.id}/audio",
     }
-
-
-@app.get("/api/tts/tmp/{filename}")
-def get_tmp_wav(filename: str):
-    if not re.fullmatch(r"preview_[a-f0-9]+\.wav", filename):
-        raise HTTPException(status_code=400, detail="Invalid filename.")
-    fp = DEFAULT_TMP_DIR / filename
-    if not fp.exists():
-        raise HTTPException(status_code=404, detail="Temporary audio expired.")
-    return FileResponse(fp, media_type="audio/wav", filename=filename)
-
-
-@app.get("/api/tts/history")
-def get_history():
-    return {"history": [r.model_dump() for r in history.list_history()]}
-
-
-@app.get("/api/tts/history/{rec_id}/audio")
-def get_history_audio(rec_id: str):
-    rec = history.get_record(rec_id)
-    if rec is None:
-        raise HTTPException(status_code=404, detail="History record not found.")
-    fp = Path(rec.saved_path) if rec.saved_path and Path(rec.saved_path).exists() else Path(rec.file_path)
-    if not fp.exists():
-        raise HTTPException(status_code=404, detail="Audio file missing on disk.")
-    return FileResponse(fp, media_type="audio/wav", filename=fp.name)
-
-
-@app.post("/api/tts/history/{rec_id}/save_as")
-def save_history_as(rec_id: str, req: SaveAsRequest):
-    updated = history.set_saved_path(rec_id, req.dest_path)
-    if updated is None:
-        raise HTTPException(status_code=404, detail="History record not found.")
-    return {"record": updated.model_dump()}
-
-
-@app.delete("/api/tts/history/{rec_id}")
-def delete_history_item(rec_id: str):
-    if not history.delete_record(rec_id):
-        raise HTTPException(status_code=404, detail="History record not found.")
-    return {"deleted": True, "id": rec_id}
 
 
 # --- STT File Transcription ---

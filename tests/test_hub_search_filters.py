@@ -13,7 +13,7 @@ class HubFilters(unittest.TestCase):
                 return iter(S(id=f'test/{i}') for i in range(16))
         ns=dict(ModelKind=str,Optional=Optional,Any=Any,HfApi=API,HubSearchResponse=lambda **kw:kw,HubModelSummary=S,
                 detect_crispasr_compatibility=lambda *a,**k:dict(crispasr_ready=True,crispasr_backend=None,crispasr_reason=''))
-        p=Path(__file__).resolve().parents[1]/'backend/orchestrator/downloader.py'
+        p=Path(__file__).resolve().parents[1]/'backend/orchestrator/hub_inspect.py'
         names={'_hub_filter_parameters','_hub_gpu_estimates','search_hf_hub'}
         exec(compile(ast.Module(body=[n for n in ast.parse(p.read_text(encoding='utf-8')).body if isinstance(n,ast.FunctionDef) and n.name in names],type_ignores=[]),str(p),'exec'),ns)
         search=ns['search_hf_hub']

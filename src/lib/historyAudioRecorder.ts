@@ -1,21 +1,10 @@
 
+import { encodeMonoInt16Wav } from "./wav";
+
 export type RecordedHistory = { microphone: Blob; assistant: Blob; sampleRate: number; frames: number; limitReached: boolean; partial?: boolean };
 
 export function monoPcmWav(chunks: readonly Int16Array[], sampleRate: number): Blob {
-  if (!Number.isInteger(sampleRate) || sampleRate < 1 || sampleRate > 384000) throw new RangeError('Invalid sample rate');
-  const bytes = chunks.reduce((total, chunk) => total + chunk.length * 2, 0);
-  if (bytes > 0xffffffff - 36) throw new RangeError('WAV exceeds RIFF size');
-  const data = new ArrayBuffer(44 + bytes);
-  const view = new DataView(data);
-  const tag = (offset: number, text: string) => [...text].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
-  tag(0, 'RIFF'); view.setUint32(4, 36 + bytes, true); tag(8, 'WAVE'); tag(12, 'fmt ');
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-  tag(36, 'data'); view.setUint32(40, bytes, true);
-  let offset = 44;
-  for (const chunk of chunks) for (const sample of chunk) { view.setInt16(offset, sample, true); offset += 2; }
-  return new Blob([data], { type: 'audio/wav' });
+  return encodeMonoInt16Wav(chunks, sampleRate);
 }
 
 const processorName = 'speech-history-tracks';
