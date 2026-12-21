@@ -20,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { InterfaceSoundToggle } from "./InterfaceSoundToggle";
 import { AVAILABLE_LANGUAGES, useI18n, type LanguageCode } from "../i18n";
 import {
   getAutostartEnabled,
@@ -425,6 +426,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div className="h-px bg-white/10" />
+
+          <div className="flex items-center justify-between gap-3">
+            <InterfaceSoundToggle label={t("settings.interfaceSounds")} />
+          </div>
 
           <div className="flex items-center gap-2 text-xs font-semibold">
             <Keyboard className="w-3.5 h-3.5 text-cyan-400" />

@@ -3,7 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import { AsciiAmbientPool } from "./components/AsciiAmbientPool";
 import type { ChunkedAudioPlayerHandle, PlaybackIslandState } from "./components/ChunkedAudioPlayer";
 import { CloseConfirmModal } from "./components/CloseConfirmModal";
+import { FloatingCallIsland, type CallIslandState } from "./components/FloatingCallIsland";
 import { FloatingPlaybackIsland } from "./components/FloatingPlaybackIsland";
+import { LiveView } from "./components/LiveView";
 import { ModelsView } from "./components/ModelsView";
 import { PersonaView } from "./components/PersonaView";
 import { ProfilesView } from "./components/ProfilesView";
@@ -41,6 +43,7 @@ import type {
   BackendInfo,
   CatalogModelEntry,
   GenerationRecord,
+  ModelKind,
   VoiceProfile,
   VramStatus,
   WorkersSnapshot,
@@ -82,12 +85,18 @@ const DEFAULT_SETTINGS: AppSettings = {
 function MainStudio() {
   const { t, setLang } = useI18n();
   const [activeTab, setActiveTab] = useState<AppTabId>("synthesize");
+  const [modelsRequestedTab, setModelsRequestedTab] = useState<{ kind: ModelKind; seq: number } | null>(null);
+  const openModelsKind = useCallback((kind: ModelKind = "tts") => {
+    setModelsRequestedTab({ kind, seq: Date.now() });
+    setActiveTab("models");
+  }, []);
   const [personaPublishSeed, setPersonaPublishSeed] = useState<VoiceProfile | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [resolvedModelsDir, setResolvedModelsDir] = useState("data/models");
   const [resolvedOutputsDir, setResolvedOutputsDir] = useState("data/outputs");
   const [profiles, setProfiles] = useState<VoiceProfile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState("");
+  const [transcriptDraft, setTranscriptDraft] = useState<{ text: string; nonce: number } | null>(null);
   const [closePromptOpen, setClosePromptOpen] = useState(false);
   const [history, setHistory] = useState<GenerationRecord[]>([]);
   const [vram, setVram] = useState<VramStatus>({
@@ -108,6 +117,15 @@ function MainStudio() {
   const [workers, setWorkers] = useState<WorkersSnapshot | null>(null);
   const [catalog, setCatalog] = useState<CatalogModelEntry[]>([]);
   const ttsPlayerRef = useRef<ChunkedAudioPlayerHandle | null>(null);
+  const liveHangUpRef = useRef<(() => Promise<void>) | null>(null);
+  const liveMuteToggleRef = useRef<(() => void) | null>(null);
+  const [callIslandState, setCallIslandState] = useState<CallIslandState>({
+    active: false,
+    contactName: "",
+    timerLabel: "00:00",
+    muted: false,
+    status: "closed",
+  });
   const [islandState, setIslandState] = useState<PlaybackIslandState>({
     active: false,
     isPlaying: false,
@@ -317,10 +335,17 @@ function MainStudio() {
   return (
     <div className="relative w-screen h-screen overflow-hidden flex p-2.5 gap-2.5">
       <FloatingPlaybackIsland
-        visible={activeTab !== "synthesize"}
+        visible={activeTab !== "synthesize" && !callIslandState.active}
         state={islandState}
         onTogglePlay={() => ttsPlayerRef.current?.togglePlay()}
         onOpenSynthesize={() => setActiveTab("synthesize")}
+      />
+      <FloatingCallIsland
+        visible={activeTab !== "live"}
+        state={callIslandState}
+        onToggleMute={() => liveMuteToggleRef.current?.()}
+        onHangUp={() => void liveHangUpRef.current?.()}
+        onReturnToCall={() => setActiveTab("live")}
       />
       <AsciiAmbientPool
         enabled={settings.ascii_fx_enabled}
@@ -375,6 +400,7 @@ function MainStudio() {
               onHistoryChange={setHistory}
               onAfterGpuAction={refreshSystem}
               incomingSpeak={incomingSpeak}
+              incomingDraft={transcriptDraft}
               notificationsEnabled={settings.notifications_enabled}
               onOpenModels={() => setActiveTab("models")}
               onOpenProfiles={() => setActiveTab("profiles")}
@@ -385,6 +411,27 @@ function MainStudio() {
               }
               onPlaybackStateChange={setIslandState}
               playerHandleRef={ttsPlayerRef}
+            />
+          </div>
+
+          <div
+            className={activeTab === "live" ? "flex-1 min-h-0 flex flex-col overflow-hidden" : "hidden"}
+            inert={activeTab === "live" ? undefined : true}
+            aria-hidden={activeTab !== "live"}
+          >
+            <LiveView
+              baseUrl={backend.base_url}
+              catalog={catalog}
+              settings={settings}
+              profiles={profiles}
+              vram={vram}
+              onSaveSettings={handleSaveSettings}
+              onAfterGpuAction={refreshSystem}
+              onCallStateChange={setCallIslandState}
+              onOpenModels={openModelsKind}
+              onCatalogChange={setCatalog}
+              hangUpRef={liveHangUpRef}
+              muteToggleRef={liveMuteToggleRef}
             />
           </div>
 
@@ -442,11 +489,16 @@ function MainStudio() {
             aria-hidden={activeTab !== "transcriber"}
           >
             <TranscriberView
+              active={activeTab === "transcriber"}
               baseUrl={backend.base_url}
               catalog={catalog}
               settings={settings}
               onSaveSettings={handleSaveSettings}
               onAfterGpuAction={refreshSystem}
+              onSendToSynthesize={(text) => {
+                setTranscriptDraft(previous => ({ text, nonce: (previous?.nonce ?? 0) + 1 }));
+                setActiveTab("synthesize");
+              }}
             />
           </div>
 
@@ -466,7 +518,7 @@ function MainStudio() {
           </div>
 
           <div
-            className={activeTab === "models" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}
+            className={activeTab === "models" ? "flex-1 min-h-0 flex flex-col overflow-y-auto [scrollbar-gutter:stable]" : "hidden"}
             inert={activeTab === "models" ? undefined : true}
             aria-hidden={activeTab !== "models"}
           >
@@ -479,6 +531,7 @@ function MainStudio() {
               onWorkersChange={setWorkers}
               onCatalogChange={setCatalog}
               onAfterGpuAction={refreshSystem}
+              requestedTab={modelsRequestedTab}
             />
           </div>
 
@@ -517,6 +570,9 @@ function MainStudio() {
         }}
         onQuit={async (remember) => {
           setClosePromptOpen(false);
+          if (liveHangUpRef.current) {
+            await liveHangUpRef.current().catch(() => {});
+          }
           if (remember) {
             await handleSaveSettings({ ...settings, close_behavior: "quit" }).catch(() => {});
           }

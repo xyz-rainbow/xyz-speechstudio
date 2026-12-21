@@ -100,6 +100,54 @@ def test_runtime_envs_prefers_canonical(tmp_path: Path):
     assert resolve_runtime_envs_root(tmp_path) == tmp_path / "runtime" / "envs"
 
 
+def test_live_and_llm_catalog_entries_expose_capabilities_and_schema():
+    entries = build_catalog(AppSettings())
+    haru = next(e for e in entries if e.id == "haru-4b")
+    assert haru.kind == "live"
+    assert haru.capabilities.live_duplex is True
+    assert haru.capabilities.live_text_injection is False
+    assert haru.capabilities.supports_speak_first is True
+    assert haru.available_runtimes == ["speech.cpp"]
+    assert any(p.key == "persona" for p in haru.parameter_schema)
+    assert all(p.mutable_live is False for p in haru.parameter_schema)
+
+    llm = next(e for e in entries if e.id == "qwen3-4b-instruct-gguf")
+    assert llm.kind == "llm"
+    assert llm.capabilities.live_text_injection is True
+    assert "llama.cpp" in llm.available_runtimes
+    assert any(p.key == "system_prompt" and p.mutable_live is True for p in llm.parameter_schema)
+
+
+def test_tts_featured_downloadable_candidates_and_family_order():
+    entries = build_catalog(AppSettings())
+    by_id = {e.id: e for e in entries}
+    ordered_ids = [e.id for e in entries]
+
+    candidate_ids = [
+        "chatterbox-es-es-weights",
+        "phonon-40m-es",
+        "omnivoice-weights",
+        "voxcpm2-weights",
+        "fish-s2-pro-gguf",
+        "fish-s2-pro-weights",
+        "fish-drama3-weights",
+    ]
+    for model_id in candidate_ids:
+        entry = by_id[model_id]
+        assert entry.kind == "tts"
+        assert entry.download_only is True
+        assert entry.runtime_supported is False
+        assert entry.family_id
+        assert entry.family_name
+        assert entry.quants and entry.quants[0].files
+        assert entry.capabilities.languages
+
+    assert ordered_ids.index("chatterbox-multilingual-gguf") < ordered_ids.index("chatterbox-es-es-weights")
+    for fish_variant in ("fish-s2-pro-gguf", "fish-s2-pro-weights", "fish-drama3-weights"):
+        assert ordered_ids.index("fish-speech-1.5") < ordered_ids.index(fish_variant)
+
+
+
 def test_runtime_envs_falls_back_to_legacy(tmp_path: Path):
     (tmp_path / ".venvs").mkdir()
     assert resolve_runtime_envs_root(tmp_path) == tmp_path / ".venvs"

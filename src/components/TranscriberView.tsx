@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -9,7 +9,10 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n";
-import { cancelSttTranscription, notify, transcribeAudioFile } from "../services/api";
+import { cancelSttTranscription, notify, transcribeAudioFile, transcribeLiveCallAudio } from "../services/api";
+import { microphoneConstraints } from "../lib/microphoneAudio";
+import { SpeechSegments } from "../lib/speechSegments";
+import { playInterfaceSound } from "../lib/interfaceSounds";
 import { pickFile } from "../services/fileDialog";
 import type { AppSettings, CatalogModelEntry, TranscriptSegment } from "../types";
 import { BorderBeamButton } from "./BorderBeamButton";
@@ -17,11 +20,13 @@ import { GlassCard } from "./GlassCard";
 import { SttModelSelector } from "./SttModelSelector";
 
 interface TranscriberViewProps {
+  active: boolean;
   baseUrl: string;
   catalog: CatalogModelEntry[];
   settings: AppSettings;
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onAfterGpuAction: () => void;
+  onSendToSynthesize: (text: string) => void;
 }
 
 const STT_LANGS = [
@@ -38,12 +43,30 @@ const STT_LANGS = [
   { code: "ru", label: "Russian (ru)" },
 ];
 
+function microphoneWav(chunks: Float32Array[], rate: number): Blob {
+  const size = chunks.reduce((total, chunk) => total + chunk.length, 0);
+  const data = new ArrayBuffer(44 + size * 2), view = new DataView(data);
+  const write = (at: number, value: string) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  write(0, "RIFF"); view.setUint32(4, 36 + size * 2, true); write(8, "WAVE");
+  write(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); write(36, "data"); view.setUint32(40, size * 2, true);
+  let at = 44;
+  for (const chunk of chunks) for (const sample of chunk) {
+    const n = Math.max(-1, Math.min(1, sample));
+    view.setInt16(at, n < 0 ? n * 32768 : n * 32767, true); at += 2;
+  }
+  return new Blob([data], { type: "audio/wav" });
+}
+
 export const TranscriberView: React.FC<TranscriberViewProps> = ({
+  active,
   baseUrl,
   catalog,
   settings,
   onSaveSettings,
   onAfterGpuAction,
+  onSendToSynthesize,
 }) => {
   const { t } = useI18n();
   const [audioPath, setAudioPath] = useState("");
@@ -55,6 +78,85 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [inputMode, setInputMode] = useState<"file" | "mic">("file");
+  const [recording, setRecording] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [pending, setPending] = useState(0);
+  const [micId, setMicId] = useState("");
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  const stopRef = useRef<(() => void) | null>(null);
+  const mountedRef = useRef(true);
+  const generationRef = useRef(0);
+  useEffect(() => {
+    if (active) return;
+    if (stopRef.current) stopRef.current();
+    else generationRef.current++;
+    setStarting(false);
+  }, [active]);
+  useEffect(() => {
+    if (inputMode !== "mic" || !navigator.mediaDevices?.enumerateDevices) return;
+    let active = true;
+    const refresh = () => void navigator.mediaDevices.enumerateDevices().then(devices => {
+      if (active) setMicDevices(devices.filter(d => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default"));
+    }).catch(() => {});
+    refresh(); navigator.mediaDevices.addEventListener("devicechange", refresh);
+    return () => { active = false; navigator.mediaDevices.removeEventListener("devicechange", refresh); };
+  }, [inputMode, recording]);
+  useEffect(() => { mountedRef.current = true; return () => {
+    mountedRef.current = false;
+    generationRef.current++;
+    stopRef.current?.();
+    abortRef.current?.abort();
+  }; }, []);
+
+  const startMic = async () => {
+    if (starting || recording || pending || !baseUrl) return;
+    setStarting(true);
+    setError(null);
+    const generation = ++generationRef.current;
+    let stream: MediaStream | undefined;
+    let context: AudioContext | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(micId) });
+      if (!mountedRef.current || generation !== generationRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
+      context = new AudioContext({ sampleRate: 16000 });
+      await context.resume();
+      if (!mountedRef.current || generation !== generationRef.current) { stream.getTracks().forEach(track => track.stop()); await context.close(); return; }
+      const source = context.createMediaStreamSource(stream);
+      const processor = context.createScriptProcessor(2048, 1, 1);
+      const sink = context.createGain(); sink.gain.value = 0;
+      source.connect(processor); processor.connect(sink); sink.connect(context.destination);
+      const rate = context.sampleRate;
+      let queue = Promise.resolve();
+      const segmenter = new SpeechSegments(rate, batch => {
+        const wav = microphoneWav(batch, rate);
+        if (mountedRef.current) setPending(n => n + 1);
+        queue = queue.then(async () => {
+          if (!mountedRef.current || generation !== generationRef.current) return;
+          const result = await transcribeLiveCallAudio(baseUrl, wav, language, settings.active_stt_model || "");
+          if (mountedRef.current && generation === generationRef.current && result.text.trim())
+            setOutputText(previous => [previous.trim(), result.text.trim()].filter(Boolean).join(" "));
+        }).catch(err => {
+          if (mountedRef.current && generation === generationRef.current) setError(err instanceof Error ? err.message : String(err));
+        }).finally(() => { if (mountedRef.current && generation === generationRef.current) setPending(n => Math.max(0, n - 1)); });
+      });
+      processor.onaudioprocess = ev => {
+        segmenter.push(ev.inputBuffer.getChannelData(0));
+      };
+      stopRef.current = () => {
+        processor.onaudioprocess = null; segmenter.flush(); processor.disconnect(); source.disconnect(); sink.disconnect();
+        stream?.getTracks().forEach(track => track.stop()); void context?.close().catch(() => {});
+        stopRef.current = null;
+        if (mountedRef.current) { setRecording(false); onAfterGpuAction(); }
+      };
+      setRecording(true);
+    } catch (err) {
+      stream?.getTracks().forEach(track => track.stop()); if (context) void context.close().catch(() => {});
+      if (mountedRef.current) setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (mountedRef.current) setStarting(false);
+    }
+  };
 
   const pickAudio = async () => {
     setError(null);
@@ -90,6 +192,7 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
       setOutputText(res.text);
       setSegments(res.segments || []);
       setStats(`${res.language} · ${res.duration_s.toFixed(1)}s in ${res.elapsed_s.toFixed(2)}s`);
+      playInterfaceSound("success");
       onAfterGpuAction();
       void notify(settings.notifications_enabled, t("toast.title"), t("toast.transcribed"));
     } catch (err) {
@@ -98,6 +201,7 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
         return;
       }
       setError(err instanceof Error ? err.message : String(err));
+      playInterfaceSound("error");
       void notify(settings.notifications_enabled, t("toast.title"), t("toast.failed"));
     } finally {
       if (abortRef.current === abort) abortRef.current = null;
@@ -120,16 +224,23 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <GlassCard className="flex-1 min-h-0 p-4 flex flex-col gap-2.5 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="inline-flex rounded-full border border-white/15 p-0.5" role="group" aria-label={t("transcriber.inputMode")}>
+            {(["file", "mic"] as const).map(mode => <button key={mode} type="button" disabled={busy || recording || starting || pending > 0}
+              onClick={() => setInputMode(mode)} aria-pressed={inputMode === mode}
+              className={`rounded-full px-3 py-1.5 text-xs ${inputMode === mode ? "bg-cyan-500/25 text-cyan-100" : "opacity-70"} disabled:opacity-40`}>
+              {t(mode === "file" ? "transcriber.modeFile" : "transcriber.modeMic")}
+            </button>)}
+          </div>
           <SttModelSelector
             catalog={catalog}
             settings={settings}
             onSaveSettings={onSaveSettings}
-            disabled={busy}
+            disabled={busy || recording || starting || pending > 0}
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {inputMode === "file" ? <div className="flex flex-wrap items-center gap-2 shrink-0">
           <input
             value={audioPath}
             onChange={(e) => setAudioPath(e.target.value)}
@@ -175,7 +286,23 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
               </option>
             ))}
           </select>
-        </div>
+        </div> : <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
+          <select value={micId} onChange={e => setMicId(e.target.value)} disabled={recording || starting || pending > 0}
+            aria-label={t("transcriber.micDevice")} className="min-w-0 w-full sm:w-auto sm:max-w-[240px] rounded-xl border px-2 py-1.5"
+            style={{backgroundColor:"var(--bg-input)",color:"var(--text-primary)"}}>
+            <option value="">{t("transcriber.defaultMic")}</option>
+            {micDevices.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Mic ${i + 1}`}</option>)}
+          </select>
+          <button type="button" disabled={starting || (!recording && pending > 0) || !baseUrl} onClick={() => recording ? stopRef.current?.() : void startMic()}
+            className="shrink-0 rounded-full border border-cyan-400/40 px-3 py-2">
+            {t(recording ? "transcriber.stopMic" : "transcriber.startMic")}
+          </button>
+          <span role="status" className="min-w-0 flex-1 opacity-70">{t(pending ? "transcriber.micProcessing" : "transcriber.micHint")}</span>
+          <select value={language} onChange={e => setLanguage(e.target.value)} disabled={recording || pending > 0}
+            className="shrink-0 rounded-xl border px-2 py-1.5 text-xs" style={{backgroundColor:"var(--bg-input)",color:"var(--text-primary)"}}>
+            {STT_LANGS.map(l => <option key={l.code} value={l.code}>{l.code === "auto" ? t("transcriber.autoLang") : l.label}</option>)}
+          </select>
+        </div>}
 
         {error && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300 shrink-0">
@@ -215,11 +342,11 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2">
-            <BorderBeamButton disabled={busy || !audioPath.trim()} onClick={handleTranscribe}>
+          <div className="flex flex-wrap items-center gap-2">
+            {inputMode === "file" && <BorderBeamButton disabled={busy || !audioPath.trim()} onClick={handleTranscribe}>
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               {busy ? t("transcriber.transcribing") : t("transcriber.transcribe")}
-            </BorderBeamButton>
+            </BorderBeamButton>}
 
             {busy && (
               <button
@@ -260,6 +387,12 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
             >
               <Eraser className="w-3.5 h-3.5" />
               {t("transcriber.erase")}
+            </button>
+            <button type="button" disabled={!outputText.trim() || recording || starting || pending > 0}
+              onClick={() => onSendToSynthesize(outputText)}
+              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium disabled:opacity-40 hover:border-cyan-400/50"
+              style={{ backgroundColor: "var(--bg-surface-strong)", borderColor: "var(--border-glass)" }}>
+              <Sparkles className="w-3.5 h-3.5" /> {t("transcriber.sendSynthesize")}
             </button>
           </div>
 

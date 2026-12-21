@@ -13,8 +13,8 @@ from pydantic import BaseModel
 class ExternalEndpointConfig(BaseModel):
     id: str
     name: str
-    kind: Literal["tts", "stt"]
-    protocol: Literal["openai", "elevenlabs", "deepgram"]
+    kind: Literal["tts", "stt", "live", "llm"]
+    protocol: Literal["openai", "elevenlabs", "deepgram", "realtime_ws"]
     base_url: str
     api_key: str = ""
     model: str

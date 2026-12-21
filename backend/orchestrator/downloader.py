@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -16,8 +17,15 @@ import httpx
 from huggingface_hub import HfApi, hf_hub_url
 from pydantic import BaseModel, Field
 
-from .catalog_capabilities import ModelCapabilities, capabilities_from_spec
+from .catalog_capabilities import (
+    ModelCapabilities,
+    ModelKind,
+    ParameterSpec,
+    capabilities_from_spec,
+    default_parameter_schema_for_engine,
+)
 from .config import DEFAULT_TMP_DIR, AppSettings, resolved_models_dir
+from hashlib import sha256
 
 
 class QuantOption(BaseModel):
@@ -28,12 +36,13 @@ class QuantOption(BaseModel):
     files: list[str] = Field(default_factory=list)
     compute_type: Optional[str] = None
     recommended: bool = False
+    speech_quality_warning: Optional[str] = None
 
 
 class CatalogModelEntry(BaseModel):
     id: str
     name: str
-    kind: Literal["tts", "stt"]
+    kind: ModelKind
     engine: str
     family_id: str = ""
     family_name: str = ""
@@ -41,9 +50,12 @@ class CatalogModelEntry(BaseModel):
     repo_id: str
     description: str = ""
     runtime_supported: bool = True
+    download_only: bool = False
+    license_url: Optional[str] = None
     available_runtimes: list[str] = Field(default_factory=list)
     active_runtime: str = ""
     capabilities: ModelCapabilities = Field(default_factory=ModelCapabilities)
+    parameter_schema: list[ParameterSpec] = Field(default_factory=list)
     quants: list[QuantOption] = Field(default_factory=list)
     installed: bool = False
     installed_quant: Optional[str] = None
@@ -60,7 +72,7 @@ class DownloadJob(BaseModel):
     job_id: str
     model_id: str
     name: str
-    kind: Literal["tts", "stt"]
+    kind: ModelKind
     quant: str
     status: Literal["queued", "downloading", "completed", "failed", "cancelled"] = "queued"
     progress: int = 0
@@ -77,13 +89,15 @@ class HfInspectFile(BaseModel):
     size_mb: float
     recommended: bool = False
     download_url: Optional[str] = None
+    quant_label: str = ""
+    vram_fit: Literal["optimal", "tight", "cpu_only", "unknown"] = "unknown"
 
 
 class HfInspectResponse(BaseModel):
     source: Literal["huggingface", "modelscope", "direct"] = "huggingface"
     repo_id: str
     suggested_name: str
-    suggested_kind: Literal["tts", "stt"]
+    suggested_kind: ModelKind
     files: list[HfInspectFile]
     crispasr_ready: bool = False
     crispasr_backend: Optional[str] = None
@@ -93,6 +107,9 @@ class HfInspectResponse(BaseModel):
 
 
 class HubModelSummary(BaseModel):
+    gpu_fit: Literal["likely_fits", "does_not_fit", "unknown"] = "unknown"
+    gpu_vram_mib: Optional[int] = None
+    gpu_quant: Optional[str] = None
     repo_id: str
     name: str
     author: str = ""
@@ -106,7 +123,10 @@ class HubModelSummary(BaseModel):
 
 
 class HubSearchResponse(BaseModel):
-    kind: Literal["tts", "stt"]
+    gpu_total_mib: Optional[int] = None
+    gpu_free_mib: Optional[int] = None
+    gpu_candidate_limit: Optional[int] = None
+    kind: ModelKind
     query: str = ""
     page: int = 1
     page_size: int = 6
@@ -347,6 +367,90 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
                 "recommended": False,
             },
         ],
+    },
+    {
+        "id": "fish-s2-pro-gguf",
+        "name": "Fish S2 Pro (community GGUF)",
+        "kind": "tts",
+        "engine": "fish-s2-pro-gguf",
+        "family_id": "fish-audio",
+        "family_name": "Fish Audio",
+        "variant_label": "S2 Pro · Q4_K_M GGUF",
+        "repo_id": "rodrigomt/s2-pro-gguf",
+        "dir_names": ["fish-s2-pro-gguf"],
+        "description": "Community S2 Pro weights. Downloadable; no compatible synthesis runtime in Speech Studio yet.",
+        "runtime_supported": False,
+        "download_only": True,
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "gguf",
+        "license_url": "https://huggingface.co/fishaudio/s2-pro/blob/1de9996b6be38b745688de084d87a5633f714e4e/LICENSE.md",
+        "revision": "fd7fb6750315f0cdf7b0388bd57c03f6ca292400",
+        "languages": ["en", "zh", "ja", "de", "fr", "es", "ko", "ar", "ru", "nl", "it", "pl", "pt"],
+        "asset_sha256": {
+            "s2-pro-q4_k_m.gguf": "83963e1b7cec980b41eb2163d617e2b6241bfd1564dd880e5b43fc4834807bd9",
+            "tokenizer.json": "f24e08099d45a8adf3f52f5f0b03276e433bb9d689bb15fcbcc48ce58744588b",
+        },
+        "quants": [{
+            "id": "q4_k_m", "label": "Q4_K_M", "disk_mb": 3582, "vram_mib": 7372,
+            "files": ["s2-pro-q4_k_m.gguf", "tokenizer.json"], "recommended": True,
+        }],
+    },
+    {
+        "id": "fish-s2-pro-weights",
+        "name": "Fish S2 Pro (official weights)",
+        "kind": "tts",
+        "engine": "fish-s2-pro-weights",
+        "family_id": "fish-audio",
+        "family_name": "Fish Audio",
+        "variant_label": "S2 Pro (Official 4B)",
+        "repo_id": "fishaudio/s2-pro",
+        "dir_names": ["fish-s2-pro-weights"],
+        "description": "About 11 GB. Fish Audio Research License. Vendor recommends 24 GB of GPU memory; Speech Studio cannot synthesize this checkpoint yet.",
+        "runtime_supported": False,
+        "download_only": True,
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "checkpoint",
+        "license_url": "https://huggingface.co/fishaudio/s2-pro/blob/1de9996b6be38b745688de084d87a5633f714e4e/LICENSE.md",
+        "revision": "1de9996b6be38b745688de084d87a5633f714e4e",
+        "languages": ["en", "zh", "ja", "de", "fr", "es", "ko", "ar", "ru", "nl", "it", "pl", "pt"],
+        "quants": [{
+            "id": "official", "label": "Official checkpoint", "disk_mb": 11050, "vram_mib": 24576,
+            "files": [
+                "LICENSE.md", "config.json", "codec.pth", "model.safetensors.index.json",
+                "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors",
+                "special_tokens_map.json", "chat_template.jinja", "tokenizer.json", "tokenizer_config.json",
+            ], "recommended": True,
+        }],
+    },
+    {
+        "id": "fish-drama3-weights",
+        "name": "Fish Drama 3 (official weights)",
+        "kind": "tts",
+        "engine": "fish-drama3-weights",
+        "family_id": "fish-audio",
+        "family_name": "Fish Audio",
+        "variant_label": "Drama 3 (Official)",
+        "repo_id": "fishaudio/drama-3",
+        "dir_names": ["fish-drama3-weights"],
+        "description": "About 41.5 GB; 48 GB GPU memory per vendor. No compatible Speech Studio synthesis runtime yet.",
+        "runtime_supported": False,
+        "download_only": True,
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "checkpoint",
+        "license_url": "https://huggingface.co/fishaudio/drama-3/blob/78e5ab79e49aa9a25abe8799eff2c4d73a1c3216/LICENSE",
+        "revision": "78e5ab79e49aa9a25abe8799eff2c4d73a1c3216",
+        "languages": ["en", "zh", "ja", "de", "fr", "es", "ko", "ar", "ru", "nl", "it", "pl", "pt"],
+        "quants": [{
+            "id": "official", "label": "Official checkpoint", "disk_mb": 41500, "vram_mib": 49152,
+            "files": [
+                "LICENSE", "config.json", "codec.pth", "model.safetensors.index.json",
+                "special_tokens_map.json", "chat_template.jinja", "tokenizer.json", "tokenizer_config.json",
+                *[f"model-{i:05d}-of-00015.safetensors" for i in range(1, 16)],
+            ], "recommended": True,
+        }],
     },
     {
         "id": "f5-tts-v1-base",
@@ -630,6 +734,35 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
                 "recommended": False,
             },
         ],
+    },
+    {
+        "id": "chatterbox-es-es-weights",
+        "name": "Chatterbox Spanish (Spain) (official assets)",
+        "kind": "tts",
+        "engine": "chatterbox-es-es-weights",
+        "family_id": "chatterbox",
+        "family_name": "Chatterbox",
+        "variant_label": "Spanish es-ES (Official assets)",
+        "repo_id": "ResembleAI/Chatterbox-Multilingual-es-es",
+        "dir_names": ["chatterbox-es-es-weights"],
+        "description": "Official es-ES fine-tune and tokenizer (MIT). These are only language-specific assets; the separate V3 loader and shared companion files are not included.",
+        "runtime_supported": False,
+        "download_only": True,
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "checkpoint",
+        "license_url": "https://huggingface.co/ResembleAI/Chatterbox-Multilingual-es-es",
+        "revision": "7262b364e3222ba9446c9289e7485eadc47ed902",
+        "languages": ["es"],
+        "asset_sha256": {
+            "t3_es_es.safetensors": "d85844b13ea8cb45e95b8d84a55bcfeccb2d743035cf304ee3d778fc6be39546",
+            "s3gen_v3.safetensors": "4a46190f3dccc2230fbb3488a930bccc925862ee68f2662433dfcfe93ce6c2cb",
+        },
+        "quants": [{
+            "id": "official", "label": "Official es-ES assets only", "disk_mb": 3206, "vram_mib": 3600,
+            "files": ["t3_es_es.safetensors", "s3gen_v3.safetensors", "grapheme_mtl_merged_expanded_v1.json"],
+            "recommended": True,
+        }],
     },
     {
         "id": "cosyvoice3-0.5b-gguf",
@@ -966,6 +1099,98 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
             },
         ],
     },
+    {
+        "id": "phonon-40m-es",
+        "name": "Phonon 40M ES",
+        "kind": "tts",
+        "engine": "phonon-40m-es",
+        "family_id": "phonon",
+        "family_name": "Phonon",
+        "variant_label": "40M ES (GGUF Q8)",
+        "repo_id": "gradium/phonon-40m-es",
+        "dir_names": ["phonon-40m-es"],
+        "description": "Lightweight 40M Spanish on-device TTS model (CC BY-NC 4.0). Weights downloadable; Speech Studio synthesis runtime not wired yet.",
+        "runtime_supported": False,
+        "download_only": True,
+        "install_mode": "shared_weights",
+        "voice_mode": "builtin_voices",
+        "quant_policy": "gguf",
+        "license_url": "https://huggingface.co/gradium/phonon-40m-es",
+        "languages": ["es"],
+        "quants": [
+            {
+                "id": "q8",
+                "label": "Q8 GGUF (On-device)",
+                "disk_mb": 75,
+                "vram_mib": 150,
+                "files": ["model.q8.gguf", "config.json", "tokenizer.json"],
+                "recommended": True,
+            },
+        ],
+    },
+    {
+        "id": "omnivoice-weights",
+        "name": "OmniVoice (official weights)",
+        "kind": "tts",
+        "engine": "omnivoice-weights",
+        "family_id": "omnivoice",
+        "family_name": "OmniVoice",
+        "variant_label": "Official checkpoint",
+        "repo_id": "k2-fsa/OmniVoice",
+        "dir_names": ["omnivoice-weights"],
+        "description": "Official OmniVoice checkpoint for non-commercial use. No compatible Speech Studio synthesis runtime yet.",
+        "runtime_supported": False,
+        "download_only": True,
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "checkpoint",
+        "license_url": "https://huggingface.co/k2-fsa/OmniVoice",
+        "revision": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+        "languages": ["en", "zh", "es", "fr", "de", "ja", "ko", "it", "pt", "ru"],
+        "asset_sha256": {
+            "model.safetensors": "730839316de585f4c8298ec0e1712efc10fb19c6fa4e36eb741cb8d51ebcf6aa",
+            "audio_tokenizer/model.safetensors": "fe7c5e8785e0a05833e1bfc3e002ec7f55af21e306b2e7154a448c1f54ccfb0d",
+        },
+        "quants": [{
+            "id": "official", "label": "Official checkpoint", "disk_mb": 3270, "vram_mib": 0,
+            "files": [
+                "model.safetensors", "config.json", "tokenizer.json", "tokenizer_config.json",
+                "chat_template.jinja", "audio_tokenizer/model.safetensors", "audio_tokenizer/config.json",
+                "audio_tokenizer/preprocessor_config.json", "audio_tokenizer/LICENSE",
+            ], "recommended": True,
+        }],
+    },
+    {
+        "id": "voxcpm2-weights",
+        "name": "VoxCPM2 (official weights)",
+        "kind": "tts",
+        "engine": "voxcpm2-weights",
+        "family_id": "voxcpm2",
+        "family_name": "VoxCPM2",
+        "variant_label": "Official checkpoint",
+        "repo_id": "openbmb/VoxCPM2",
+        "dir_names": ["voxcpm2-weights"],
+        "description": "Official VoxCPM2 checkpoint. Included upstream tokenizer code and decoder are downloaded as files only; Speech Studio cannot synthesize this model yet.",
+        "runtime_supported": False,
+        "download_only": True,
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "checkpoint",
+        "license_url": "https://huggingface.co/openbmb/VoxCPM2",
+        "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+        "languages": ["en", "zh", "es", "fr", "de", "ja", "ko", "it", "pt", "ru"],
+        "asset_sha256": {
+            "model.safetensors": "f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d",
+            "audiovae.pth": "94b5d51e107e0507d4acc976cfdadb64edd6fd06d1f751dadbf2fd1594274bf1",
+        },
+        "quants": [{
+            "id": "official", "label": "Official checkpoint", "disk_mb": 4960, "vram_mib": 0,
+            "files": [
+                "model.safetensors", "audiovae.pth", "config.json", "special_tokens_map.json",
+                "tokenization_voxcpm2.py", "tokenizer.json", "tokenizer_config.json",
+            ], "recommended": True,
+        }],
+    },
     # --- STT Models ---
     {
         "id": "faster-whisper-tiny",
@@ -1232,6 +1457,204 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
             },
         ],
     },
+    # --- Live Full-Duplex Speech-to-Speech Models (speech.cpp) ---
+    {
+        "id": "haru-4b",
+        "name": "Haru 4B",
+        "kind": "live",
+        "engine": "speech-cpp-dialogue",
+        "family_id": "haru",
+        "family_name": "Haru",
+        "variant_label": "4B Full-Duplex (speech.cpp)",
+        "repo_id": "sakasegawa/Haru-4B-GGUF",
+        "description": (
+            "Real-time full-duplex speech-to-speech dialogue model powered by the managed "
+            "speech.cpp Vulkan/Metal/CPU runtime. Supports 9 languages and voice reference cloning."
+        ),
+        "runtime_supported": True,
+        "quant_policy": "gguf",
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "live_duplex": True,
+        "live_text_injection": False,
+        "supports_speak_first": True,
+        "supports_barge_in": True,
+        "audio_sample_rate": 24000,
+        "languages": ["de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh"],
+        "quants": [
+            {
+                "id": "Q4_K",
+                "label": "Q4_K (4.3 GB)",
+                "disk_mb": 4313,
+                "vram_mib": 4800,
+                "files": ["Haru-4B-Q4_K.gguf"],
+                "recommended": False,
+                "speech_quality_warning": "incoherent",
+            },
+            {
+                "id": "Q5_K",
+                "label": "Q5_K (4.8 GB)",
+                "disk_mb": 4813,
+                "vram_mib": 5300,
+                "files": ["Haru-4B-Q5_K.gguf"],
+                "speech_quality_warning": "reduced",
+                "recommended": False,
+            },
+            {
+                "id": "Q6_K",
+                "label": "Q6_K (5.3 GB)",
+                "disk_mb": 5346,
+                "vram_mib": 5900,
+                "files": ["Haru-4B-Q6_K.gguf"],
+                "speech_quality_warning": "reduced",
+                "recommended": False,
+            },
+            {
+                "id": "Q8_0",
+                "label": "Q8_0 (6.3 GB)",
+                "disk_mb": 6316,
+                "vram_mib": 6900,
+                "files": ["Haru-4B-Q8_0.gguf"],
+                "recommended": True,
+            },
+            {
+                "id": "F16",
+                "label": "F16 (9.8 GiB)",
+                "disk_mb": 10072,
+                # Estimated weights plus runtime buffers, not a measured peak.
+                "vram_mib": 10712,
+                "files": ["Haru-4B-F16.gguf"],
+                "recommended": False,
+            },
+        ],
+    },
+    # --- Conversational LLM Models (GGUF via llama.cpp / Ollama) ---
+    {
+        "id": "qwen3-4b-instruct-gguf",
+        "name": "Qwen3 4B Instruct",
+        "kind": "llm",
+        "engine": "gguf-llm",
+        "family_id": "qwen3-llm",
+        "family_name": "Qwen3",
+        "variant_label": "4B Instruct GGUF",
+        "repo_id": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+        "description": "Fast multilingual conversational LLM ideal for Live Call voice pipelines.",
+        "runtime_supported": True,
+        "quant_policy": "gguf",
+        "install_mode": "shared_weights",
+        "voice_mode": "builtin_voices",
+        "languages": ["en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh", "ru"],
+        "quants": [
+            {
+                "id": "Q4_K_M",
+                "label": "Q4_K_M (2.4 GB)",
+                "disk_mb": 2381,
+                "vram_mib": 2900,
+                "files": ["Qwen3-4B-Instruct-2507-Q4_K_M.gguf"],
+                "recommended": True,
+            },
+            {
+                "id": "Q6_K",
+                "label": "Q6_K (3.2 GB)",
+                "disk_mb": 3153,
+                "vram_mib": 3700,
+                "files": ["Qwen3-4B-Instruct-2507-Q6_K.gguf"],
+                "recommended": False,
+            },
+            {
+                "id": "Q8_0",
+                "label": "Q8_0 (4.1 GB)",
+                "disk_mb": 4082,
+                "vram_mib": 4650,
+                "files": ["Qwen3-4B-Instruct-2507-Q8_0.gguf"],
+                "recommended": False,
+            },
+        ],
+    },
+    {
+        "id": "llama-3.2-3b-instruct-gguf",
+        "name": "Llama 3.2 3B Instruct",
+        "kind": "llm",
+        "engine": "gguf-llm",
+        "family_id": "llama-3.2",
+        "family_name": "Llama 3.2",
+        "variant_label": "3B Instruct GGUF",
+        "repo_id": "bartowski/Llama-3.2-3B-Instruct-GGUF",
+        "description": "Compact low-latency assistant model that leaves generous VRAM headroom for TTS/STT.",
+        "runtime_supported": True,
+        "quant_policy": "gguf",
+        "install_mode": "shared_weights",
+        "voice_mode": "builtin_voices",
+        "languages": ["en", "es", "fr", "de", "it", "pt"],
+        "quants": [
+            {
+                "id": "Q4_K_M",
+                "label": "Q4_K_M (1.9 GB)",
+                "disk_mb": 1925,
+                "vram_mib": 2400,
+                "files": ["Llama-3.2-3B-Instruct-Q4_K_M.gguf"],
+                "recommended": True,
+            },
+            {
+                "id": "Q6_K",
+                "label": "Q6_K (2.5 GB)",
+                "disk_mb": 2521,
+                "vram_mib": 3000,
+                "files": ["Llama-3.2-3B-Instruct-Q6_K.gguf"],
+                "recommended": False,
+            },
+            {
+                "id": "Q8_0",
+                "label": "Q8_0 (3.3 GB)",
+                "disk_mb": 3263,
+                "vram_mib": 3800,
+                "files": ["Llama-3.2-3B-Instruct-Q8_0.gguf"],
+                "recommended": False,
+            },
+        ],
+    },
+    {
+        "id": "gemma-3-4b-it-gguf",
+        "name": "Gemma 3 4B IT",
+        "kind": "llm",
+        "engine": "gguf-llm",
+        "family_id": "gemma-3",
+        "family_name": "Gemma 3",
+        "variant_label": "4B Instruct GGUF",
+        "repo_id": "unsloth/gemma-3-4b-it-GGUF",
+        "description": "Balanced multilingual conversational model for natural voice replies.",
+        "runtime_supported": True,
+        "quant_policy": "gguf",
+        "install_mode": "shared_weights",
+        "voice_mode": "builtin_voices",
+        "languages": ["en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh", "ru"],
+        "quants": [
+            {
+                "id": "Q4_K_M",
+                "label": "Q4_K_M (2.4 GB)",
+                "disk_mb": 2374,
+                "vram_mib": 2900,
+                "files": ["gemma-3-4b-it-Q4_K_M.gguf"],
+                "recommended": True,
+            },
+            {
+                "id": "Q6_K",
+                "label": "Q6_K (3.0 GB)",
+                "disk_mb": 3042,
+                "vram_mib": 3600,
+                "files": ["gemma-3-4b-it-Q6_K.gguf"],
+                "recommended": False,
+            },
+            {
+                "id": "Q8_0",
+                "label": "Q8_0 (3.9 GB)",
+                "disk_mb": 3939,
+                "vram_mib": 4500,
+                "files": ["gemma-3-4b-it-Q8_0.gguf"],
+                "recommended": False,
+            },
+        ],
+    },
 ]
 
 BUILTIN_BY_ID: dict[str, dict[str, Any]] = {m["id"]: m for m in BUILTIN_MODELS}
@@ -1409,6 +1832,27 @@ def _detect_builtin_install(
                     return True, qid, crisp_cache, False, max(1, round(hit.stat().st_size / (1024 * 1024)))
         return False, None, None, False, 0
 
+    # Live S2S & GGUF LLM models stored under models/live/<id> or models/llm/<id>
+    if kind in ("live", "llm"):
+        target_dir = models_root / kind / mid
+        if target_dir.is_dir():
+            matched_quants = []
+            for q in entry.get("quants", []):
+                q_files = q.get("files") or []
+                if q_files and all((target_dir / f).is_file() for f in q_files):
+                    matched_quants.append(q["id"])
+            if matched_quants:
+                meta_q = None
+                mf = _meta_file(target_dir)
+                if mf.is_file():
+                    try:
+                        meta_q = json.loads(mf.read_text(encoding="utf-8")).get("quant")
+                    except Exception:
+                        meta_q = None
+                chosen_q = meta_q if meta_q in matched_quants else matched_quants[0]
+                return True, chosen_q, target_dir, False, _dir_size_mb(target_dir)
+        return False, None, None, False, 0
+
     # Other TTS (xtts-v2, fish-speech-1.5, f5-tts, kokoro, piper, kitten, etc.)
     tts_dirs = [models_root / "tts" / dn for dn in entry.get("dir_names", [mid])]
     quant_policy = (entry.get("quant_policy") or "").strip().lower()
@@ -1557,6 +2001,8 @@ def resolve_stt_load_target(settings: AppSettings, model_id: str) -> tuple[str, 
 
 def _runtime_supported_for_builtin(m: dict) -> bool:
     """Honor catalog flag; promote genuinely runnable CrispASR GGUF engines when binary is present."""
+    if m.get("download_only"):
+        return False
     engine = (m.get("engine") or "").lower()
     if engine == "sapi5":
         from . import sapi5_engine
@@ -1618,6 +2064,10 @@ def _runtimes_for_model(m: dict, settings: AppSettings) -> tuple[list[str], str]
             available = ["python"]
         elif engine in ("parakeet", "moonshine") or quant_policy == "gguf":
             available = ["crispasr"]
+    elif m.get("kind") == "live":
+        available = ["speech.cpp"]
+    elif m.get("kind") == "llm":
+        available = ["llama.cpp", "ollama"]
     default_rt = available[0] if available else ""
     preferred = (settings.model_runtimes or {}).get(m["id"], "")
     active = preferred if preferred in available else default_rt
@@ -1647,6 +2097,14 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                 if quant.get("files") and all((install_dir / filename).is_file() for filename in quant["files"])
             ]
             if not installed_quants and q_id and not any(q.get("files") for q in m.get("quants", [])):
+                installed_quants = [q_id]
+        elif m["kind"] in ("live", "llm") and installed and install_dir is not None:
+            installed_quants = [
+                quant["id"]
+                for quant in m.get("quants", [])
+                if quant.get("files") and all((install_dir / filename).is_file() for filename in quant["files"])
+            ]
+            if not installed_quants and q_id:
                 installed_quants = [q_id]
         elif q_id:
             installed_quants = [q_id]
@@ -1678,7 +2136,8 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
             if installed:
                 installed_quants = ["references"]
                 q_id = "references"
-        avail_rt, active_rt = _runtimes_for_model(m, settings)
+        avail_rt, active_rt = ([], "") if m.get("download_only") else _runtimes_for_model(m, settings)
+        param_schema = default_parameter_schema_for_engine(m["engine"]) if m["kind"] in ("live", "llm") else []
         entries.append(
             CatalogModelEntry(
                 id=m["id"],
@@ -1691,9 +2150,12 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                 repo_id=m["repo_id"],
                 description=m.get("description", ""),
                 runtime_supported=_runtime_supported_for_builtin(m),
+                download_only=m.get("download_only", False),
+                license_url=m.get("license_url"),
                 available_runtimes=avail_rt,
                 active_runtime=active_rt,
                 capabilities=caps,
+                parameter_schema=param_schema,
                 quants=quants,
                 installed=installed,
                 installed_quant=q_id,
@@ -1710,7 +2172,7 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
     for custom in load_custom_registry(settings):
         cid = custom["id"]
         kind = custom.get("kind", "stt")
-        sub = "stt" if kind == "stt" else "tts"
+        sub = kind if kind in ("tts", "stt", "live", "llm") else "tts"
         cdir = models_root / sub / cid
         installed = cdir.is_dir() and any(
             f.is_file() and f.suffix.lower() in _ALLOWED_HF_EXTS for f in cdir.rglob("*")
@@ -1725,9 +2187,14 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
         is_ct2 = kind == "stt" and (
             any(Path(f).name == "model.bin" for f in files) or (cdir / "model.bin").is_file()
         )
-        inferred_engine = stored_backend or (
-            "faster-whisper" if is_ct2 else ("qwen" if (kind == "tts" and has_gguf) else f"custom-{source}")
-        )
+        if kind == "live":
+            inferred_engine = "speech-cpp-dialogue"
+        elif kind == "llm":
+            inferred_engine = "gguf-llm"
+        else:
+            inferred_engine = stored_backend or (
+                "faster-whisper" if is_ct2 else ("qwen" if (kind == "tts" and has_gguf) else f"custom-{source}")
+            )
         if inferred_engine == "qwen3-tts":
             inferred_engine = "qwen"
         elif inferred_engine == "qwen3":
@@ -1735,9 +2202,11 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
         is_crispasr_ready = bool(stored_backend) or has_gguf
         voice_mode = (
             "clone_profile"
-            if kind == "tts" and inferred_engine in {"qwen", "f5", "f5-tts", "chatterbox", "cosyvoice3-tts", "orpheus", "indextts"}
+            if (kind == "live" or (kind == "tts" and inferred_engine in {"qwen", "f5", "f5-tts", "chatterbox", "cosyvoice3-tts", "orpheus", "indextts"}))
             else "builtin_voices"
         )
+        avail_rt = ["speech.cpp"] if kind == "live" else (["llama.cpp", "ollama"] if kind == "llm" else [])
+        param_schema = default_parameter_schema_for_engine(inferred_engine) if kind in ("live", "llm") else []
         entries.append(
             CatalogModelEntry(
                 id=cid,
@@ -1749,7 +2218,9 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                 variant_label=source,
                 repo_id=custom.get("repo_id", source),
                 description=f"{source}: {custom.get('repo_id', '')}",
-                runtime_supported=is_ct2 or is_crispasr_ready,
+                runtime_supported=(has_gguf if kind in ("live", "llm") else (is_ct2 or is_crispasr_ready)),
+                available_runtimes=avail_rt,
+                active_runtime=avail_rt[0] if avail_rt else "",
                 capabilities=capabilities_from_spec(
                     {
                         "engine": inferred_engine,
@@ -1759,10 +2230,11 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                         "languages": [],
                     }
                 ),
+                parameter_schema=param_schema,
                 quants=[
                     QuantOption(
-                        id=source,
-                        label=f"Imported ({source})",
+                        id=str(custom.get("quant") or source),
+                        label=f"Imported ({custom.get('quant')})" if custom.get("quant") and custom.get("quant") != source else f"Imported ({source})",
                         disk_mb=int(custom.get("disk_mb", disk_mb or 500)),
                         vram_mib=int(custom.get("vram_mib", 1200)),
                         files=files,
@@ -1770,7 +2242,8 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                     )
                 ],
                 installed=installed,
-                installed_quant=source if installed else None,
+                installed_quant=str(custom.get("quant") or source) if installed else None,
+                installed_quants=[str(custom.get("quant") or source)] if installed else [],
                 install_dir=str(cdir) if installed else None,
                 external=False,
                 removable=installed and _is_within(cdir, models_root),
@@ -1957,37 +2430,123 @@ def detect_crispasr_compatibility(
     }
 
 
+_QUANT_TOKEN_RE = re.compile(
+    r"(IQ\d+_[A-Za-z0-9]+|Q\d+_K(?:_[A-Z0-9]+)?|Q\d+_\d+|BF16|F16|FP16|F32)",
+    re.IGNORECASE,
+)
+
+
+def _extract_quant_label(filename: str) -> str:
+    m = _QUANT_TOKEN_RE.search(filename)
+    return m.group(1).upper() if m else ""
+
+
+def _hub_filter_parameters(format, language, license, library, sort):
+    import re
+
+    sort_values = {"downloads": "downloads", "trending": "trending_score",
+                   "updated": "last_modified", "newest": "created_at", "likes": "likes"}
+    licenses = {"mit", "apache-2.0", "cc-by-4.0", "cc-by-sa-4.0", "cc-by-nc-4.0",
+                "cc-by-nc-sa-4.0", "cc0-1.0", "bsd-2-clause", "bsd-3-clause", "mpl-2.0",
+                "cc-by-nc", "gpl-3.0", "agpl-3.0", "lgpl-3.0", "unlicense"}
+    formats = {"gguf", "safetensors", "onnx"}
+    if sort not in sort_values:
+        raise ValueError("Unsupported Hub sort")
+    if format and format not in formats:
+        raise ValueError("Unsupported Hub format")
+    if license and license not in licenses:
+        raise ValueError("Unsupported Hub license")
+    if language and not re.fullmatch(r"[a-z]{2,3}(?:-[a-z]{2,4})?", language):
+        raise ValueError("Invalid Hub language")
+    if library and not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,31}", library):
+        raise ValueError("Invalid Hub library")
+    filters = list(dict.fromkeys(item for item in (
+        format, library, f"language:{language}" if language else None,
+        f"license:{license}" if license else None,
+    ) if item))
+    return filters, sort_values[sort]
+
+
+def _hub_gpu_estimates(kind, catalog, total, free, format):
+    if total <= 0 or free < 0 or free > total:
+        return {}
+    matches = {}
+    for item in catalog:
+        if item.kind != kind or item.custom or item.download_only or not item.runtime_supported:
+            continue
+        q = next((q for q in item.quants if item.installed_quant and q.id == item.installed_quant), None)
+        q = q or next((q for q in item.quants if q.recommended), None)
+        if not q or q.vram_mib <= 0 or q.compute_type in {"cpu", "cpu_only"}:
+            continue
+        if format and not any(f.lower().endswith("." + format) for f in q.files):
+            continue
+        status = "likely_fits" if q.vram_mib <= free else ("does_not_fit" if q.vram_mib > total else "unknown")
+        matches.setdefault(item.repo_id.casefold(), []).append((status, q.vram_mib, q.id))
+    # Conflicting published artifact choices are intentionally not guessed.
+    return {repo: values[0] for repo, values in matches.items() if len(set(values)) == 1}
+
+
 def search_hf_hub(
-    kind: Literal["tts", "stt"],
+    kind: ModelKind,
     query: str = "",
     page: int = 1,
     page_size: int = 6,
     ready_only: bool = True,
+    format: Optional[str] = None,
+    language: Optional[str] = None,
+    license: Optional[str] = None,
+    library: Optional[str] = None,
+    sort: str = "downloads",
+    gpu_order: bool = False,
+    gpu_catalog: tuple = (),
+    gpu_memory: tuple[int, int] = (0, 0),
 ) -> HubSearchResponse:
     safe_page = max(1, page)
     safe_size = max(1, min(20, page_size))
-    pipeline_tag = "text-to-speech" if kind == "tts" else "automatic-speech-recognition"
+    pipeline_map: dict[str, Optional[str]] = {
+        "tts": "text-to-speech",
+        "stt": "automatic-speech-recognition",
+        "live": "audio-to-audio",
+        "llm": "text-generation",
+    }
+    pipeline_tag = pipeline_map.get(kind, "text-to-speech")
 
+    filters, remote_sort = _hub_filter_parameters(format, language, license, library, sort)
     api = HfApi()
     raw_query = query.strip()
-    needed = safe_page * safe_size + 1
+    candidate_cap = 120
+    needed = 32 if gpu_order else safe_page * safe_size + 1
+    fits = _hub_gpu_estimates(kind, gpu_catalog, *gpu_memory, format) if gpu_order else {}
 
     candidates: list[Any] = []
     seen_ids: set[str] = set()
 
-    def _collect(search_text: Optional[str], limit: int) -> None:
+    def _collect(search_text: Optional[str], limit: int, ptag: Optional[str] = pipeline_tag) -> None:
         for m in api.list_models(
-            pipeline_tag=pipeline_tag,
+            pipeline_tag=ptag,
             search=search_text or None,
-            sort="downloads",
+            sort=remote_sort,
+            **({"filter": filters} if filters else {}),
             limit=limit,
         ):
             rid = getattr(m, "id", "") or ""
             if rid and rid not in seen_ids:
                 seen_ids.add(rid)
                 candidates.append(m)
+                if gpu_order and len(candidates) >= candidate_cap:
+                    return
 
-    if ready_only:
+    if format:
+        _collect(raw_query, max(needed * (3 if ready_only else 2), 24))
+    elif kind == "llm":
+        gguf_q = f"{raw_query} gguf".strip() if raw_query else "gguf"
+        _collect(gguf_q, max(needed * 3, 24), "text-generation")
+    elif kind == "live":
+        live_q = f"{raw_query} gguf".strip() if raw_query else "haru gguf"
+        _collect(live_q, max(needed * 3, 24), None)
+        if len(candidates) < needed:
+            _collect(raw_query or "gguf", max(needed * 2, 18), "audio-to-audio")
+    elif ready_only:
         gguf_q = f"{raw_query} gguf".strip() if raw_query else "gguf"
         _collect(gguf_q, max(needed * 3, 24))
         if len(candidates) < needed and raw_query:
@@ -2001,25 +2560,42 @@ def search_hf_hub(
         parts = rid.split("/", 1)
         author = parts[0] if len(parts) == 2 else ""
         short_name = parts[1] if len(parts) == 2 else rid
-        tags = [str(t) for t in (getattr(m, "tags", None) or [])[:8]]
-        compat = detect_crispasr_compatibility(rid, tags=tags, inspect_files_known=False)
-        if ready_only and not compat["crispasr_ready"]:
-            continue
+        tags = [str(t) for t in (getattr(m, "tags", None) or [])]
+        low_rid = rid.lower()
+        low_tags = [t.lower() for t in tags]
+        if kind in ("llm", "live"):
+            has_gguf_hint = "gguf" in low_rid or "gguf" in low_tags
+            if ready_only and not has_gguf_hint:
+                continue
+            compat = {
+                "crispasr_ready": has_gguf_hint,
+                "crispasr_backend": "llama.cpp" if kind == "llm" else "speech.cpp",
+                "crispasr_reason": "GGUF ready" if has_gguf_hint else "GGUF file required",
+            }
+        else:
+            compat = detect_crispasr_compatibility(rid, tags=tags, inspect_files_known=False)
+            if ready_only and not compat["crispasr_ready"]:
+                continue
+        fit, vram, quant = fits.get(rid.casefold(), ("unknown", None, None))
         annotated.append(
             HubModelSummary(
+                gpu_fit=fit, gpu_vram_mib=vram, gpu_quant=quant,
                 repo_id=rid,
                 name=short_name,
                 author=author,
                 downloads=int(getattr(m, "downloads", 0) or 0),
                 likes=int(getattr(m, "likes", 0) or 0),
                 tags=tags[:6],
-                pipeline_tag=str(getattr(m, "pipeline_tag", pipeline_tag) or pipeline_tag),
+                pipeline_tag=str(getattr(m, "pipeline_tag", pipeline_tag or "") or ""),
                 crispasr_ready=bool(compat["crispasr_ready"]),
                 crispasr_backend=compat["crispasr_backend"],
                 crispasr_reason=str(compat["crispasr_reason"]),
             )
         )
 
+    if gpu_order:
+        priority = {"likely_fits": 0, "unknown": 1, "does_not_fit": 2}
+        annotated.sort(key=lambda item: priority[item.gpu_fit])
     start = (safe_page - 1) * safe_size
     page_items = annotated[start : start + safe_size]
     has_more = len(annotated) > start + safe_size
@@ -2029,6 +2605,9 @@ def search_hf_hub(
         page=safe_page,
         page_size=safe_size,
         has_more=has_more,
+        gpu_total_mib=gpu_memory[0] or None,
+        gpu_free_mib=gpu_memory[1] if gpu_memory[0] else None,
+        gpu_candidate_limit=candidate_cap if gpu_order else None,
         items=page_items,
     )
 
@@ -2057,6 +2636,9 @@ def inspect_hf_repo(url_or_id: str) -> HfInspectResponse:
     info = api.model_info(repo_id, files_metadata=True)
     siblings = info.siblings or []
 
+    from .runtimes.vram_arbiter import classify_vram_fit, query_gpu_info
+
+    total_vram_mib = int(query_gpu_info().get("total_mib") or 0)
     files: list[HfInspectFile] = []
     for s in siblings:
         fname = getattr(s, "rfilename", "") or ""
@@ -2071,19 +2653,31 @@ def inspect_hf_repo(url_or_id: str) -> HfInspectResponse:
             "vocab.txt",
             "vocab.json",
         ):
+            size_mb = round(size / (1024 * 1024), 1)
             rec = low.endswith((".gguf", ".onnx", "model.bin")) and "f32" not in low
+            est_vram = int(size_mb * 1.15) + 450 if low.endswith(".gguf") else 0
+            fit = classify_vram_fit(est_vram, total_vram_mib) if low.endswith(".gguf") else "unknown"
             files.append(
                 HfInspectFile(
                     filename=fname,
                     size_bytes=size,
-                    size_mb=round(size / (1024 * 1024), 1),
+                    size_mb=size_mb,
                     recommended=rec,
+                    quant_label=_extract_quant_label(fname),
+                    vram_fit=fit,
                 )
             )
 
     low_repo = repo_id.lower()
-    is_tts = any(k in low_repo for k in ("tts", "xtts", "kokoro", "qwen3-tts", "bark", "f5", "fish"))
-    suggested_kind: Literal["tts", "stt"] = "tts" if is_tts else "stt"
+    raw_tags = [str(t).lower() for t in (getattr(info, "tags", None) or [])]
+    if any(k in low_repo for k in ("haru", "moshi", "glm-4-voice", "lfm2-audio")) or "audio-to-audio" in raw_tags:
+        suggested_kind: ModelKind = "live"
+    elif "text-generation" in raw_tags or any(k in low_repo for k in ("instruct", "chat", "llama", "gemma", "qwen3-", "mistral")):
+        suggested_kind = "llm"
+    elif any(k in low_repo for k in ("tts", "xtts", "kokoro", "qwen3-tts", "bark", "f5", "fish")):
+        suggested_kind = "tts"
+    else:
+        suggested_kind = "stt"
     suggested_name = repo_id.split("/")[-1].replace("-", " ")
 
     config_json: Optional[dict[str, Any]] = None
@@ -2217,43 +2811,105 @@ def inspect_model_url(url_or_id: str) -> HfInspectResponse:
     return inspect_hf_repo(raw)
 
 
+def _link_or_copy_file(src: Path, dst: Path) -> None:
+    """Hardlink on the same volume for instant zero-extra-disk imports; fall back to copy."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        try:
+            if src.resolve() == dst.resolve():
+                return
+        except OSError:
+            pass
+    if dst.is_file():
+        dst.unlink()
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
 def import_local_model(
     settings: AppSettings,
     *,
     source_path: str,
     name: str,
-    kind: Literal["tts", "stt"],
+    kind: ModelKind,
 ) -> CatalogModelEntry:
     src = Path(source_path.strip()).expanduser().resolve()
     if not src.exists():
         raise FileNotFoundError(f"Path not found: {src}")
 
-    clean_id = _slugify(name or src.stem)
+    # Auto-install the required self-contained runtime in the background for end users.
+    try:
+        from .runtimes import runtime_manager
+
+        if kind == "live" and not runtime_manager.is_installed("speech.cpp"):
+            runtime_manager.start_install("speech.cpp")
+        elif kind == "llm" and not runtime_manager.is_installed("llama.cpp"):
+            runtime_manager.start_install("llama.cpp")
+    except Exception:
+        pass
+
     models_root = resolved_models_dir(settings)
-    sub = "stt" if kind == "stt" else "tts"
+
+    # Recognize single-file weights matching a built-in catalog quant so importing
+    # activates the existing catalog card instead of duplicating it as a custom entry.
+    if src.is_file():
+        src_name_l = src.name.lower()
+        for m in BUILTIN_MODELS:
+            if m.get("kind") != kind:
+                continue
+            for q in m.get("quants", []):
+                q_files = q.get("files") or []
+                if len(q_files) == 1 and q_files[0].lower() == src_name_l:
+                    if kind in ("stt", "live", "llm"):
+                        dest_dir = models_root / kind / m["id"]
+                    else:
+                        dn = m.get("dir_names", [m["id"]])[0]
+                        dest_dir = models_root / "tts" / dn
+                    canonical_name = q_files[0]
+                    _link_or_copy_file(src, dest_dir / canonical_name)
+                    _meta_file(dest_dir).write_text(
+                        json.dumps(
+                            {
+                                "repo_id": m["repo_id"],
+                                "quant": q["id"],
+                                "files": [canonical_name],
+                            },
+                            indent=2,
+                        ),
+                        encoding="utf-8",
+                    )
+                    cat = build_catalog(settings)
+                    entry = next((item for item in cat if item.id == m["id"]), None)
+                    assert entry is not None
+                    return entry
+
+    clean_id = _slugify(name or src.stem)
+    sub = kind if kind in ("tts", "stt", "live", "llm") else "tts"
     dest_dir = models_root / sub / clean_id
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     copied_files: list[str] = []
     if src.is_file():
         dst = dest_dir / src.name
-        shutil.copy2(src, dst)
+        _link_or_copy_file(src, dst)
         copied_files.append(src.name)
     else:
         for item in src.rglob("*"):
             if item.is_file():
                 rel = item.relative_to(src)
                 dst = dest_dir / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(item, dst)
+                _link_or_copy_file(item, dst)
                 copied_files.append(rel.as_posix())
 
     if not copied_files:
         raise ValueError("Selected folder contains no files.")
 
+    quant_id = (_extract_quant_label(src.name) if src.is_file() else "") or "local"
     disk_mb = _dir_size_mb(dest_dir)
     _meta_file(dest_dir).write_text(
-        json.dumps({"source": "local", "quant": "local", "files": copied_files}, indent=2),
+        json.dumps({"source": "local", "quant": quant_id, "files": copied_files}, indent=2),
         encoding="utf-8",
     )
 
@@ -2264,10 +2920,11 @@ def import_local_model(
             "name": (name or src.stem).strip(),
             "kind": kind,
             "source": "local",
+            "quant": quant_id,
             "repo_id": str(src),
             "files": copied_files,
             "disk_mb": disk_mb,
-            "vram_mib": 1200 if kind == "tts" else 800,
+            "vram_mib": 4600 if kind == "live" else (2800 if kind == "llm" else (1200 if kind == "tts" else 800)),
         }
     )
     save_custom_registry(settings, reg)
@@ -2393,7 +3050,7 @@ class DownloadManager:
         if entry is None:
             raise ValueError(f"Unknown built-in model: {model_id}")
 
-        if not _runtime_supported_for_builtin(entry):
+        if not entry.get("download_only") and not _runtime_supported_for_builtin(entry):
             raise ValueError(
                 f"Model {model_id} has no compatible local runtime yet."
             )
@@ -2421,11 +3078,22 @@ class DownloadManager:
             chosen = {**chosen, "id": chosen["id"], "files": explicit_files}
 
         models_root = resolved_models_dir(settings)
-        if entry["kind"] == "stt":
-            dest_dir = models_root / "stt" / model_id
+        if entry["kind"] in ("stt", "live", "llm"):
+            dest_dir = models_root / entry["kind"] / model_id
         else:
             dn = entry.get("dir_names", [model_id])[0]
             dest_dir = models_root / "tts" / dn
+
+        # Auto-install the required self-contained runtime in the background for end users.
+        try:
+            from .runtimes import runtime_manager
+
+            if entry["kind"] == "live" and not runtime_manager.is_installed("speech.cpp"):
+                runtime_manager.start_install("speech.cpp")
+            elif entry["kind"] == "llm" and not runtime_manager.is_installed("llama.cpp"):
+                runtime_manager.start_install("llama.cpp")
+        except Exception:
+            pass
 
         return self._enqueue(
             model_id=model_id,
@@ -2437,6 +3105,8 @@ class DownloadManager:
             explicit_files=explicit_files,
             engine=entry["engine"],
             direct_urls=dict(entry.get("direct_urls") or {}),
+            revision=entry.get("revision"),
+            asset_sha256=dict(entry.get("asset_sha256") or {}),
         )
 
     def start_url_download(
@@ -2446,7 +3116,7 @@ class DownloadManager:
         source: Literal["huggingface", "modelscope", "direct"] = "huggingface",
         repo_id: str,
         name: str,
-        kind: Literal["tts", "stt"],
+        kind: ModelKind,
         selected_files: list[str],
         direct_urls: Optional[dict[str, str]] = None,
         crispasr_backend: Optional[str] = None,
@@ -2455,7 +3125,7 @@ class DownloadManager:
     ) -> DownloadJob:
         clean_id = _slugify(name or repo_id.split("/")[-1])
         models_root = resolved_models_dir(settings)
-        sub = "stt" if kind == "stt" else "tts"
+        sub = kind if kind in ("tts", "stt", "live", "llm") else "tts"
         dest_dir = models_root / sub / clean_id
 
         reg = [r for r in load_custom_registry(settings) if r.get("id") != clean_id]
@@ -2469,10 +3139,20 @@ class DownloadManager:
                 "files": selected_files,
                 "crispasr_backend": crispasr_backend or "",
                 "disk_mb": 0,
-                "vram_mib": 1200 if kind == "tts" else 800,
+                "vram_mib": 4600 if kind == "live" else (2800 if kind == "llm" else (1200 if kind == "tts" else 800)),
             }
         )
         save_custom_registry(settings, reg)
+
+        try:
+            from .runtimes import runtime_manager
+
+            if kind == "live" and not runtime_manager.is_installed("speech.cpp"):
+                runtime_manager.start_install("speech.cpp")
+            elif kind == "llm" and not runtime_manager.is_installed("llama.cpp"):
+                runtime_manager.start_install("llama.cpp")
+        except Exception:
+            pass
 
         return self._enqueue(
             model_id=clean_id,
@@ -2482,7 +3162,7 @@ class DownloadManager:
             repo_id=repo_id,
             dest_dir=dest_dir,
             explicit_files=selected_files,
-            engine=crispasr_backend or f"custom-{source}",
+            engine=crispasr_backend or ("speech-cpp-dialogue" if kind == "live" else ("gguf-llm" if kind == "llm" else f"custom-{source}")),
             direct_urls=direct_urls or {},
             convert_script=convert_script if convert_to_gguf else None,
         )
@@ -2494,7 +3174,7 @@ class DownloadManager:
         *,
         repo_id: str,
         name: str,
-        kind: Literal["tts", "stt"],
+        kind: ModelKind,
         selected_files: list[str],
     ) -> DownloadJob:
         return self.start_url_download(
@@ -2511,7 +3191,7 @@ class DownloadManager:
         *,
         model_id: str,
         name: str,
-        kind: Literal["tts", "stt"],
+        kind: ModelKind,
         quant: str,
         repo_id: str,
         dest_dir: Path,
@@ -2519,6 +3199,8 @@ class DownloadManager:
         engine: str,
         direct_urls: dict[str, str],
         convert_script: Optional[str] = None,
+        revision: Optional[str] = None,
+        asset_sha256: Optional[dict[str, str]] = None,
     ) -> DownloadJob:
         with self._lock:
             for existing in self._jobs.values():
@@ -2541,7 +3223,7 @@ class DownloadManager:
 
         t = threading.Thread(
             target=self._run_job,
-            args=(job_id, repo_id, dest_dir, explicit_files, engine, quant, direct_urls, ev, convert_script),
+            args=(job_id, repo_id, dest_dir, explicit_files, engine, quant, direct_urls, ev, convert_script, revision, asset_sha256),
             daemon=True,
         )
         t.start()
@@ -2558,6 +3240,8 @@ class DownloadManager:
         direct_urls: dict[str, str],
         cancel_ev: threading.Event,
         convert_script: Optional[str] = None,
+        revision: Optional[str] = None,
+        asset_sha256: Optional[dict[str, str]] = None,
     ) -> None:
         part_files: list[Path] = []
         last_milestone = 0
@@ -2585,7 +3269,7 @@ class DownloadManager:
                 target_files = explicit_files or list(direct_urls.keys())
             else:
                 api = HfApi()
-                info = api.model_info(repo_id, files_metadata=True)
+                info = api.model_info(repo_id, files_metadata=True, **({"revision": revision} if revision else {}))
                 all_repo_files: list[str] = []
                 for s in info.siblings or []:
                     rf = getattr(s, "rfilename", "") or ""
@@ -2623,13 +3307,15 @@ class DownloadManager:
 
                     out_path = dest_dir / rel_path
                     out_path.parent.mkdir(parents=True, exist_ok=True)
-                    if out_path.is_file() and size_map.get(rel_path, 0) > 0 and out_path.stat().st_size == size_map[rel_path]:
+                    expected = (asset_sha256 or {}).get(rel_path)
+                    if not expected and out_path.is_file() and size_map.get(rel_path, 0) > 0 and out_path.stat().st_size == size_map[rel_path]:
                         downloaded_so_far += out_path.stat().st_size
                         continue
 
                     part_path = out_path.with_name(out_path.name + ".part")
                     part_files.append(part_path)
-                    url = direct_urls.get(rel_path) or hf_hub_url(repo_id=repo_id, filename=rel_path)
+                    url = direct_urls.get(rel_path) or hf_hub_url(repo_id=repo_id, filename=rel_path, **({"revision": revision} if revision else {}))
+                    digest = sha256() if expected else None
 
                     with self._lock:
                         self._jobs[job_id].current_file = Path(rel_path).name
@@ -2647,12 +3333,16 @@ class DownloadManager:
                                 if cancel_ev.is_set():
                                     raise _DownloadCancelled()
                                 fh.write(chunk)
+                                if digest is not None:
+                                    digest.update(chunk)
                                 downloaded_so_far += len(chunk)
                                 pct = min(99, int((downloaded_so_far * 100) / max(total_bytes, 1)))
                                 with self._lock:
                                     self._jobs[job_id].downloaded_bytes = downloaded_so_far
                                     self._jobs[job_id].progress = pct
 
+                    if digest is not None and digest.hexdigest() != expected:
+                        raise ValueError(f"SHA-256 mismatch for {rel_path}")
                     if part_path.exists():
                         part_path.replace(out_path)
 

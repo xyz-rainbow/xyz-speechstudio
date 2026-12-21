@@ -1,3 +1,4 @@
+import "./modelsCatalogLayout.css";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Check,
@@ -23,6 +24,7 @@ import {
   ejectWorker,
   ejectWorkerGroup,
   fetchModelsCatalog,
+  fetchRuntimesStatus,
   loadQwenWorker,
   loadSttWorker,
   loadXttsWorker,
@@ -31,6 +33,7 @@ import {
   removeInstalledModel,
   setModelRuntime,
   testExternalEndpoint,
+  unloadLlm,
 } from "../services/api";
 import type {
   AppSettings,
@@ -39,6 +42,8 @@ import type {
   EndpointProtocol,
   EndpointTestResponse,
   ExternalEndpointConfig,
+  ModelKind,
+  RuntimesStatusResponse,
   SourceMode,
   VramStatus,
   WorkersSnapshot,
@@ -49,6 +54,8 @@ import {
   reconcileActiveEndpointId,
 } from "../utils/endpointPresets";
 import { GlassCard } from "./GlassCard";
+import { LiveModelsPanel } from "./LiveModelsPanel";
+import { LlmModelsPanel } from "./LlmModelsPanel";
 import { ModelHubModal } from "./ModelHubModal";
 import { LoquendoInstallControl } from "./LoquendoInstallControl";
 import { XyzIoquendoInstallControl } from "./XyzIoquendoInstallControl";
@@ -62,6 +69,7 @@ interface ModelsViewProps {
   onWorkersChange: (next: WorkersSnapshot) => void;
   onCatalogChange?: (models: CatalogModelEntry[]) => void;
   onAfterGpuAction: () => void;
+  requestedTab?: { kind: ModelKind; seq: number } | null;
 }
 
 function formatDiskSize(mb: number): string {
@@ -133,9 +141,11 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   onWorkersChange,
   onCatalogChange,
   onAfterGpuAction,
+  requestedTab,
 }) => {
   const { t } = useI18n();
   const [catalog, setCatalog] = useState<CatalogModelEntry[]>([]);
+  const [catalogState, setCatalogState] = useState<"loading" | "ready" | "error">("loading");
   const [downloads, setDownloads] = useState<DownloadJob[]>([]);
   const [modelsDir, setModelsDir] = useState<string>("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -147,7 +157,16 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   const [removeQuantId, setRemoveQuantId] = useState<string | null>(null);
 
   // Unified Model Hub / Import modal
-  const [hubModalKind, setHubModalKind] = useState<"tts" | "stt" | null>(null);
+  const [hubModalKind, setHubModalKind] = useState<ModelKind | null>(null);
+  const [activeTab, setActiveTab] = useState<ModelKind>("tts");
+
+  useEffect(() => {
+    if (requestedTab) setActiveTab(requestedTab.kind);
+  }, [requestedTab]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterMode, setFilterMode] = useState<"all" | "installed">("all");
+  const [runtimesStatus, setRuntimesStatus] = useState<RuntimesStatusResponse | null>(null);
+  const [freeingVram, setFreeingVram] = useState(false);
 
   // Endpoint create / edit modal
   const [epModalMode, setEpModalMode] = useState<"create" | "edit">("create");
@@ -158,13 +177,16 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
 
   const refreshCatalog = useCallback(async () => {
     if (!baseUrl) return;
+    void fetchRuntimesStatus(baseUrl).then(setRuntimesStatus).catch(() => {});
     try {
       const res = await fetchModelsCatalog(baseUrl);
       setCatalog(res.models);
+      setCatalogState("ready");
       onCatalogChange?.(res.models);
       setDownloads(res.downloads);
       setModelsDir(res.models_dir);
     } catch (err) {
+      setCatalogState(previous => previous === "ready" ? previous : "error");
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [baseUrl, onCatalogChange]);
@@ -173,9 +195,12 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
     refreshCatalog();
   }, [refreshCatalog]);
 
-  const hasActiveDownloads = downloads.some(
-    (d) => d.status === "queued" || d.status === "downloading"
+  const hasActiveRuntimeInstall = !!runtimesStatus?.installs?.some((j) =>
+    ["queued", "downloading", "verifying", "extracting"].includes(j.status)
   );
+  const hasActiveDownloads =
+    hasActiveRuntimeInstall ||
+    downloads.some((d) => d.status === "queued" || d.status === "downloading");
 
   useEffect(() => {
     if (!hasActiveDownloads) return;
@@ -205,8 +230,20 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
       (d) => d.model_id === modelId && (d.status === "queued" || d.status === "downloading")
     );
 
-  const openCreateEndpointModal = (kind: "tts" | "stt") => {
-    const fresh = createEndpointFromPreset(kind);
+  const openCreateEndpointModal = (kind: ModelKind) => {
+    const fresh: ExternalEndpointConfig =
+      kind === "tts" || kind === "stt"
+        ? createEndpointFromPreset(kind)
+        : {
+            id: `ep-${Date.now()}`,
+            name: "",
+            kind,
+            protocol: kind === "live" ? "realtime_ws" : "openai",
+            base_url: kind === "llm" ? "https://api.openai.com/v1" : "ws://127.0.0.1:8080/v1/dialogue",
+            api_key: "",
+            model: kind === "llm" ? "gpt-4o-mini" : "",
+            voice: "",
+          };
     fresh.name = "";
     setEpModalMode("create");
     setEpDraft(fresh);
@@ -224,7 +261,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   const persistEndpointDraft = async (ep: ExternalEndpointConfig): Promise<AppSettings> => {
     const normalized: ExternalEndpointConfig = {
       ...ep,
-      name: ep.name.trim() || (ep.kind === "tts" ? "Custom TTS" : "Custom STT"),
+      name: ep.name.trim() || `Custom ${ep.kind.toUpperCase()}`,
       base_url: ep.base_url.trim(),
       model: ep.model.trim(),
       voice: ep.kind === "tts" ? ep.voice.trim() : "",
@@ -460,8 +497,29 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
 
   const ttsModels = catalog.filter((m) => m.kind === "tts");
   const sttModels = catalog.filter((m) => m.kind === "stt");
+  const liveModels = catalog.filter((m) => m.kind === "live");
+  const llmModels = catalog.filter((m) => m.kind === "llm");
   const ttsEndpoints = settings.external_endpoints.filter((e) => e.kind === "tts");
   const sttEndpoints = settings.external_endpoints.filter((e) => e.kind === "stt");
+  const llmEndpoints = settings.external_endpoints.filter((e) => e.kind === "llm");
+
+  const handleFreeAllVram = async () => {
+    if (!baseUrl) return;
+    setFreeingVram(true);
+    setError(null);
+    try {
+      await Promise.allSettled([
+        ejectWorkerGroup(baseUrl, "tts"),
+        ejectWorkerGroup(baseUrl, "stt"),
+        ejectWorker(baseUrl, "speech_cpp"),
+        unloadLlm(baseUrl, {}),
+      ]);
+      await refreshCatalog();
+      onAfterGpuAction();
+    } finally {
+      setFreeingVram(false);
+    }
+  };
 
   const renderSection = (opts: {
     kind: "tts" | "stt";
@@ -478,9 +536,22 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
     onSelectEndpoint: (id: string) => void;
   }) => {
     const isEndpoint = opts.source === "endpoint";
-    const visibleLocalCards = opts.localCards.filter(
-      (card) => card.installed || card.id === "loquendo-tts7" || !!activeJobFor(card.id)
-    );
+    const q = searchQuery.trim().toLowerCase();
+    const visibleLocalCards = opts.localCards.filter((card) => {
+      if (["loquendo-tts7", "xyz-ioquendo", "windows-sapi5"].includes(card.id)) return false;
+      if (filterMode === "installed" && !card.installed && !activeJobFor(card.id)) {
+        return false;
+      }
+      if (filterMode === "all" && !card.installed && !activeJobFor(card.id) && !q) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        card.name.toLowerCase().includes(q) ||
+        card.family_name.toLowerCase().includes(q) ||
+        card.repo_id.toLowerCase().includes(q)
+      );
+    });
     const triggerAdd = () =>
       isEndpoint ? openCreateEndpointModal(opts.kind) : setHubModalKind(opts.kind);
 
@@ -526,7 +597,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-start gap-3 overflow-x-auto pb-2">
+        <div className="models-card-grid grid gap-3 pb-2">
           {!isEndpoint
             ? visibleLocalCards.map((card) => {
                 const pyWorker =
@@ -590,7 +661,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                   <div
                     key={card.id}
                     className={clsx(
-                      "min-w-[225px] max-w-[225px] min-h-[144px] shrink-0 rounded-2xl border p-3 flex flex-col gap-2 transition-colors",
+                      "model-card min-w-0 rounded-2xl border p-3 flex flex-col gap-2 transition-colors",
                       isLoaded
                         ? "border-cyan-400/55"
                         : isSelected
@@ -623,7 +694,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                         {isSelected ? `${t("models.active")}: ${activeQuantDisplay}` : activeQuantDisplay}
                       </span>
                       <span>·</span>
-                      <span>{formatDiskSize(card.disk_mb)}</span>
+                      <span>{formatDiskSize(card.disk_mb)}</span>{card.installed && <span className="text-emerald-400">{t("models.installedBadge")}</span>}
                       {card.external && (
                         <span className="rounded-full px-1.5 py-0.5 bg-amber-500/15 text-amber-300 border border-amber-500/30">
                           {t("models.externalBadge")}
@@ -752,7 +823,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                         {card.id === "loquendo-tts7" && (
                           <LoquendoInstallControl baseUrl={baseUrl} supported={card.runtime_supported} onRefresh={refreshCatalog} />
                         )}
-                        {!card.runtime_supported && card.id !== "loquendo-tts7" && card.id !== "xyz-ioquendo" && (
+                        {!card.runtime_supported && card.id !== "xyz-ioquendo" && (
                           <span className="text-[10px] font-mono text-amber-300/80">
                             {t("models.runtimeLater")}
                           </span>
@@ -860,7 +931,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                   <div
                     key={ep.id}
                     className={clsx(
-                      "min-w-[235px] max-w-[235px] shrink-0 rounded-2xl border p-3 flex flex-col gap-2",
+                      "model-card min-w-0 rounded-2xl border p-3 flex flex-col gap-2",
                       active ? "border-emerald-400/60" : "border-white/10"
                     )}
                     style={{ backgroundColor: "var(--bg-input)" }}
@@ -930,14 +1001,24 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
 
           {!isEndpoint && visibleLocalCards.length === 0 && (
             <div
-              className="flex-1 min-w-[240px] rounded-2xl border border-dashed px-4 py-3 flex items-center text-xs leading-relaxed"
+              className="min-w-0 rounded-2xl border border-dashed px-4 py-3 flex items-center text-xs leading-relaxed"
               style={{
                 borderColor: "var(--border-glass)",
                 backgroundColor: "var(--bg-input)",
                 color: "var(--text-muted)",
               }}
             >
-              {t("models.emptySectionHint")}
+              {catalogState === "loading" ? (
+                <div className="flex w-full flex-col gap-2" role="status">
+                  <span>{t("models.catalogLoading")}</span>
+                  <progress className="h-1.5 w-full rounded-full accent-cyan-400" aria-label={t("models.catalogLoading")} />
+                </div>
+              ) : catalogState === "error" ? (
+                <button type="button" className="rounded-full border border-white/15 px-3 py-1.5 hover:border-cyan-400/50"
+                  onClick={() => { setCatalogState("loading"); void refreshCatalog(); }}>
+                  {t("models.catalogRetry")}
+                </button>
+              ) : t("models.emptySectionHint")}
             </div>
           )}
 
@@ -945,7 +1026,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
           <button
             type="button"
             onClick={triggerAdd}
-            className="min-w-[165px] max-w-[165px] min-h-[144px] shrink-0 rounded-2xl border border-dashed p-3 flex flex-col items-center justify-center gap-2 transition-colors hover:border-cyan-400/60 text-cyan-300/85 hover:text-cyan-200"
+            className="model-add-card min-w-0 rounded-2xl border border-dashed p-3 flex flex-col items-center justify-center gap-2 transition-colors hover:border-cyan-400/60 text-cyan-300/85 hover:text-cyan-200"
             style={{
               borderColor: "var(--border-glass)",
               backgroundColor: "var(--bg-input)",
@@ -963,8 +1044,101 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
     );
   };
 
+  const tabs: Array<{ id: ModelKind; label: string }> = [
+    { id: "tts", label: t("models.tabTts") },
+    { id: "stt", label: t("models.tabStt") },
+    { id: "live", label: t("models.tabLive") },
+    { id: "llm", label: t("models.tabLlm") },
+  ];
+
+  const effectiveVram = runtimesStatus?.vram?.available ? runtimesStatus.vram : vram;
+
   return (
-    <div className="flex flex-col gap-3 pb-4">
+    <div className="models-catalog flex min-w-0 flex-col gap-4 pb-4">
+      {/* Unified 4-Tab Header Bar (zero hover tooltips) */}
+      <GlassCard className="models-toolbar p-3">
+        <div className="models-toolbar-tabs flex min-w-0 flex-wrap items-center gap-2">
+          <div
+            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border"
+            style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
+          >
+            {tabs.map((tabItem) => {
+              const isAct = activeTab === tabItem.id;
+              return (
+                <button
+                  key={tabItem.id} aria-pressed={isAct}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tabItem.id);
+                    setError(null);
+                  }}
+                  className={clsx(
+                    "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-150",
+                    isAct
+                      ? "bg-purple-500/25 text-white border border-purple-400/50"
+                      : "border border-transparent opacity-65 hover:opacity-100"
+                  )}
+                >
+                  {tabItem.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border"
+            style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
+          >
+            {(["all", "installed"] as const).map((fm) => (
+              <button
+                key={fm} aria-pressed={filterMode === fm}
+                type="button"
+                onClick={() => setFilterMode(fm)}
+                className={clsx(
+                  "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                  filterMode === fm
+                    ? "bg-white/15 text-white"
+                    : "opacity-60 hover:opacity-95"
+                )}
+              >
+                {fm === "all" ? t("models.filterAll") : t("models.filterInstalled")}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="models-toolbar-tools flex min-w-0 flex-wrap items-center gap-2">
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label={t("models.searchModels")} placeholder={t("models.searchModels")}
+            className="models-toolbar-search h-8 min-w-0 rounded-full border px-3 text-xs outline-none"
+            style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
+          />
+          {effectiveVram?.available && (
+            <span
+              className="rounded-full px-2.5 py-1 text-[10px] font-mono border shrink-0"
+              style={{
+                borderColor: "var(--border-glass)",
+                backgroundColor: "var(--bg-input)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              {effectiveVram.used_mib}/{effectiveVram.total_mib} MiB
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={freeingVram}
+            onClick={handleFreeAllVram}
+            className="h-8 inline-flex items-center gap-1.5 rounded-full border border-rose-500/35 bg-rose-500/10 px-3 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40 shrink-0"
+          >
+            {freeingVram ? <Loader2 className="w-3 h-3 animate-spin" /> : <Power className="w-3 h-3" />}
+            {t("models.freeVram")}
+          </button>
+        </div>
+      </GlassCard>
+
       <div className="flex items-center gap-2 px-1 text-[11px] font-mono truncate" style={{ color: "var(--text-muted)" }}>
         <HardDrive className="w-3.5 h-3.5 shrink-0" />
         <span className="truncate">{modelsDir || "..."}</span>
@@ -976,39 +1150,84 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
         </div>
       )}
 
-      {renderSection({
-        kind: "tts",
-        title: t("models.ttsSection"),
-        accentClass: "text-purple-400",
-        source: settings.tts_source,
-        running: ttsRunning,
-        badgeText: qwenWorker?.running
-          ? `${qwenWorker.model_id || t("models.running")} · ${qwenWorker.device?.toUpperCase()}`
-          : null,
-        ejectLabel: t("models.ejectTts"),
-        onSourceChange: (next) => onSaveSettings({ ...settings, tts_source: next }),
-        localCards: ttsModels,
-        endpoints: ttsEndpoints,
-        activeEndpointId: settings.active_tts_endpoint_id,
-        onSelectEndpoint: (id) => onSaveSettings({ ...settings, active_tts_endpoint_id: id }),
-      })}
+      {activeTab === "tts" &&
+        renderSection({
+          kind: "tts",
+          title: t("models.ttsSection"),
+          accentClass: "text-purple-400",
+          source: settings.tts_source,
+          running: ttsRunning,
+          badgeText: qwenWorker?.running
+            ? `${qwenWorker.model_id || t("models.running")} · ${qwenWorker.device?.toUpperCase()}`
+            : null,
+          ejectLabel: t("models.ejectTts"),
+          onSourceChange: (next) => onSaveSettings({ ...settings, tts_source: next }),
+          localCards: ttsModels,
+          endpoints: ttsEndpoints,
+          activeEndpointId: settings.active_tts_endpoint_id,
+          onSelectEndpoint: (id) => onSaveSettings({ ...settings, active_tts_endpoint_id: id }),
+        })}
 
-      {renderSection({
-        kind: "stt",
-        title: t("models.sttSection"),
-        accentClass: "text-cyan-400",
-        source: settings.stt_source,
-        running: sttRunning,
-        badgeText: sttWorker?.running
-          ? `${sttWorker.model_id} · ${sttWorker.device?.toUpperCase()}`
-          : null,
-        ejectLabel: t("models.ejectStt"),
-        onSourceChange: (next) => onSaveSettings({ ...settings, stt_source: next }),
-        localCards: sttModels,
-        endpoints: sttEndpoints,
-        activeEndpointId: settings.active_stt_endpoint_id,
-        onSelectEndpoint: (id) => onSaveSettings({ ...settings, active_stt_endpoint_id: id }),
-      })}
+      {activeTab === "stt" &&
+        renderSection({
+          kind: "stt",
+          title: t("models.sttSection"),
+          accentClass: "text-cyan-400",
+          source: settings.stt_source,
+          running: sttRunning,
+          badgeText: sttWorker?.running
+            ? `${sttWorker.model_id} · ${sttWorker.device?.toUpperCase()}`
+            : null,
+          ejectLabel: t("models.ejectStt"),
+          onSourceChange: (next) => onSaveSettings({ ...settings, stt_source: next }),
+          localCards: sttModels,
+          endpoints: sttEndpoints,
+          activeEndpointId: settings.active_stt_endpoint_id,
+          onSelectEndpoint: (id) => onSaveSettings({ ...settings, active_stt_endpoint_id: id }),
+        })}
+
+      {activeTab === "live" && (
+        <LiveModelsPanel
+          baseUrl={baseUrl}
+          settings={settings}
+          models={liveModels}
+          downloads={downloads}
+          vram={effectiveVram}
+          speechCpp={runtimesStatus?.speech_cpp ?? null}
+          searchQuery={searchQuery}
+          filterMode={filterMode}
+          onSaveSettings={onSaveSettings}
+          onRefresh={refreshCatalog}
+          onOpenHub={() => setHubModalKind("live")}
+          onRequestRemove={(entry, quantId) => {
+            setRemoveTarget(entry);
+            setRemoveQuantId(quantId ?? null);
+          }}
+        />
+      )}
+
+      {activeTab === "llm" && (
+        <LlmModelsPanel
+          baseUrl={baseUrl}
+          settings={settings}
+          models={llmModels}
+          downloads={downloads}
+          vram={effectiveVram}
+          llamaCpp={runtimesStatus?.llama_cpp ?? null}
+          providers={runtimesStatus?.llm_providers ?? null}
+          endpoints={llmEndpoints}
+          searchQuery={searchQuery}
+          onSaveSettings={onSaveSettings}
+          onRefresh={refreshCatalog}
+          onOpenHub={() => setHubModalKind("llm")}
+          onAddEndpoint={() => openCreateEndpointModal("llm")}
+          onEditEndpoint={openEditEndpointModal}
+          onRequestRemove={(entry, quantId) => {
+            setRemoveTarget(entry);
+            setRemoveQuantId(quantId ?? null);
+          }}
+        />
+      )}
 
       {/* Endpoint Create / Edit Modal */}
       {epDraft && (
@@ -1254,6 +1473,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
       )}
 
       <ModelHubModal
+        translate={t}
         open={hubModalKind !== null}
         kind={hubModalKind ?? "tts"}
         baseUrl={baseUrl}
@@ -1270,11 +1490,32 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
         onActivateQuant={async (modelId, quantId) => {
           if (hubModalKind === "stt") {
             await onSaveSettings({ ...settings, active_stt_model: `${modelId}-${quantId}` });
+          } else if (hubModalKind === "live") {
+            await onSaveSettings({
+              ...settings,
+              live_source: "local",
+              active_live_model: modelId,
+              active_live_quant: quantId,
+            });
+          } else if (hubModalKind === "llm") {
+            await onSaveSettings({
+              ...settings,
+              llm_source: "local",
+              active_llm_model: modelId,
+            });
           } else {
             await onSaveSettings({ ...settings, active_tts_model: `${modelId}-${quantId}` });
           }
         }}
-        activeModelId={hubModalKind === "stt" ? settings.active_stt_model : settings.active_tts_model}
+        activeModelId={
+          hubModalKind === "stt"
+            ? settings.active_stt_model
+            : hubModalKind === "live"
+              ? settings.active_live_model || ""
+              : hubModalKind === "llm"
+                ? settings.active_llm_model || ""
+                : settings.active_tts_model
+        }
         onInstalledLanguagesChange={(next) => {
           void onSaveSettings({ ...settings, installed_languages: next });
         }}

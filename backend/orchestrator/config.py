@@ -70,6 +70,18 @@ class AppSettings(BaseModel):
     # TTS capabilities UX (Fase 1): feature flag + per-family language stock.
     capabilities_v1: bool = True
     installed_languages: dict[str, list[str]] = Field(default_factory=dict)
+    # Live / S2S & LLM modular runtime settings
+    live_device: Literal["gpu", "cpu"] = "gpu"
+    llm_device: Literal["gpu", "cpu"] = "gpu"
+    live_source: Literal["local", "endpoint"] = "local"
+    llm_source: Literal["local", "ollama", "lmstudio", "endpoint"] = "local"
+    active_live_model: str = "haru-4b"
+    active_live_quant: str = "Q4_K"
+    active_llm_model: str = ""
+    active_live_endpoint_id: str = ""
+    active_llm_endpoint_id: str = ""
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    lmstudio_base_url: str = "http://127.0.0.1:1234"
 
     @model_validator(mode="after")
     def lan_bind_requires_bearer_token(self) -> "AppSettings":

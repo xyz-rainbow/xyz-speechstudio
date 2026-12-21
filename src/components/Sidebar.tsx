@@ -7,6 +7,7 @@ import {
   FileAudio,
   PanelLeftClose,
   PanelLeftOpen,
+  Phone,
   Settings,
   Users,
 } from "lucide-react";
@@ -25,6 +26,7 @@ interface SidebarProps {
 
 const NAV_ITEMS: { id: AppTabId; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "synthesize", icon: AudioLines },
+  { id: "live", icon: Phone },
   { id: "profiles", icon: Users },
   { id: "persona", icon: Compass },
   { id: "transcriber", icon: FileAudio },
@@ -45,7 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       className={clsx(
-        "relative z-10 flex flex-col justify-between rounded-[20px] border backdrop-blur-xl transition-all duration-300 p-2",
+        "relative z-10 flex min-h-0 shrink-0 flex-col rounded-[20px] border backdrop-blur-xl transition-all duration-300 p-2",
         collapsed ? "w-[68px]" : "w-[154px]"
       )}
       style={{
@@ -54,7 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         boxShadow: "var(--glow-card)",
       }}
     >
-      <div className="flex flex-col gap-1.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5">
         <div
           className={clsx(
             "flex items-center px-1.5 py-2 mb-1.5",
@@ -90,7 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        <nav className="flex flex-col gap-1">
+        <nav className="flex min-h-0 flex-col gap-1 overflow-y-auto">
           {NAV_ITEMS.map(({ id, icon: Icon }) => {
             const active = activeTab === id;
             const label = t(`nav.${id}`);
@@ -126,12 +128,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
       </div>
 
-      <UpdateBadge
+      <div className="shrink-0 pt-2"><UpdateBadge
         baseUrl={baseUrl}
         collapsed={collapsed}
         active={activeTab === "updates"}
         onOpen={() => onSelectTab("updates")}
-      />
+      /></div>
     </aside>
   );
 };

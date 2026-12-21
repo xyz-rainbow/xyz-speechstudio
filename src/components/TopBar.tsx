@@ -99,9 +99,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         boxShadow: "var(--glow-card)",
       }}
     >
-      <div className="flex items-center gap-2.5 min-w-[200px] flex-1">
+      <div className="flex items-center gap-2.5 min-w-0 flex-1 basis-[180px]">
         <Cpu className="w-4 h-4 text-cyan-400 shrink-0" />
-        <div className="flex flex-col gap-1 min-w-[160px] max-w-[280px] flex-1">
+        <div className="flex flex-col gap-1 min-w-0 max-w-[280px] flex-1">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-medium truncate">
               {vram.available ? vram.gpu : t("topbar.noGpu")}
@@ -118,7 +118,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex flex-wrap items-center gap-1.5 max-w-full">
         <DeviceSlideToggle label={t("topbar.ttsLabel")} value={ttsDevice} source={ttsSource} onChange={onChangeTtsDevice} />
         <DeviceSlideToggle label={t("topbar.sttLabel")} value={sttDevice} source={sttSource} onChange={onChangeSttDevice} />
 

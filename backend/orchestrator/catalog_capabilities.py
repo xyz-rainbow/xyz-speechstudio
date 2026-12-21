@@ -7,9 +7,13 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+ModelKind = Literal["tts", "stt", "live", "llm"]
+RuntimeId = Literal["crispasr", "speech.cpp", "python", "ollama", "lmstudio", "llama.cpp", "remote"]
 InstallMode = Literal["shared_weights", "per_language_checkpoint", "voices_pack"]
 VoiceMode = Literal["clone_profile", "builtin_voices"]
 QuantPolicy = Literal["gguf", "checkpoint", "onnx", "binary", "post_quantize"]
+ParameterKind = Literal["enum", "float", "int", "bool", "string", "text", "voice_ref"]
+ParameterGroup = Literal["identity", "context", "turn_taking", "sampling", "voice", "system"]
 
 INSTALL_MODES: tuple[InstallMode, ...] = (
     "shared_weights",
@@ -130,7 +134,44 @@ _ENGINE_DEFAULTS: dict[str, dict[str, Any]] = {
         "quant_policy": "gguf",
         "languages": ["en"],
     },
+    "speech-cpp-dialogue": {
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "gguf",
+        "languages": ["de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh"],
+        "live_duplex": True,
+        "live_text_injection": False,
+        "supports_speak_first": True,
+        "supports_barge_in": True,
+        "audio_sample_rate": 24000,
+    },
+    "gguf-llm": {
+        "install_mode": "shared_weights",
+        "voice_mode": "builtin_voices",
+        "quant_policy": "gguf",
+        "languages": ["en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh", "ru"],
+        "live_duplex": False,
+        "live_text_injection": True,
+        "supports_speak_first": True,
+        "supports_barge_in": True,
+        "audio_sample_rate": 24000,
+    },
 }
+
+
+class ParameterSpec(BaseModel):
+    key: str
+    label: str
+    label_key: str = ""
+    kind: ParameterKind = "string"
+    group: ParameterGroup = "sampling"
+    default: Any = None
+    min: Optional[float] = None
+    max: Optional[float] = None
+    step: Optional[float] = None
+    choices: list[str] = Field(default_factory=list)
+    steers: bool = True
+    mutable_live: bool = False
 
 
 class ModelCapabilities(BaseModel):
@@ -138,6 +179,11 @@ class ModelCapabilities(BaseModel):
     voice_mode: VoiceMode = "clone_profile"
     quant_policy: QuantPolicy = "checkpoint"
     languages: list[str] = Field(default_factory=list)
+    live_duplex: bool = False
+    live_text_injection: bool = False
+    supports_speak_first: bool = False
+    supports_barge_in: bool = False
+    audio_sample_rate: int = 24000
 
 
 def defaults_for_engine(engine: str) -> ModelCapabilities:
@@ -147,6 +193,11 @@ def defaults_for_engine(engine: str) -> ModelCapabilities:
         voice_mode=raw.get("voice_mode", "clone_profile"),
         quant_policy=raw.get("quant_policy", "checkpoint"),
         languages=list(raw.get("languages", [])),
+        live_duplex=bool(raw.get("live_duplex", False)),
+        live_text_injection=bool(raw.get("live_text_injection", False)),
+        supports_speak_first=bool(raw.get("supports_speak_first", False)),
+        supports_barge_in=bool(raw.get("supports_barge_in", False)),
+        audio_sample_rate=int(raw.get("audio_sample_rate", 24000)),
     )
 
 
@@ -161,7 +212,125 @@ def capabilities_from_spec(spec: dict[str, Any]) -> ModelCapabilities:
         voice_mode=spec.get("voice_mode", base.voice_mode),
         quant_policy=spec.get("quant_policy", base.quant_policy),
         languages=[str(x) for x in langs],
+        live_duplex=bool(spec.get("live_duplex", base.live_duplex)),
+        live_text_injection=bool(spec.get("live_text_injection", base.live_text_injection)),
+        supports_speak_first=bool(spec.get("supports_speak_first", base.supports_speak_first)),
+        supports_barge_in=bool(spec.get("supports_barge_in", base.supports_barge_in)),
+        audio_sample_rate=int(spec.get("audio_sample_rate", base.audio_sample_rate)),
     )
+
+
+def default_parameter_schema_for_engine(engine: str) -> list[ParameterSpec]:
+    """Declarative parameter schema for dynamic Custom modal & live Settings drawer."""
+    eng = (engine or "").strip().lower()
+    if eng == "speech-cpp-dialogue":
+        return [
+            ParameterSpec(
+                key="name", label="Character Name", label_key="live.param.name",
+                kind="string", group="identity", default="", steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="persona", label="Persona / Style", label_key="live.param.persona",
+                kind="text", group="identity", default="", steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="gender", label="Gender", label_key="live.param.gender",
+                kind="enum", group="identity", default="", choices=["", "female", "male"], steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="other_name", label="User Name", label_key="live.param.otherName",
+                kind="string", group="context", default="", steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="relationship", label="Relationship", label_key="live.param.relationship",
+                kind="string", group="context", default="", steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="situation", label="Situation", label_key="live.param.situation",
+                kind="text", group="context", default="", steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="language", label="Language", label_key="live.param.language",
+                kind="enum", group="context", default="auto",
+                choices=["auto", "de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh"],
+                steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="backchannel", label="Backchannel Frequency", label_key="live.param.backchannel",
+                kind="enum", group="turn_taking", default="mid", choices=["low", "mid", "high"],
+                steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="speak_first", label="Speak First", label_key="live.param.speakFirst",
+                kind="bool", group="turn_taking", default=False, steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="max_seconds", label="Max Session Seconds", label_key="live.param.maxSeconds",
+                kind="float", group="system", default=120, min=10, max=3600, step=10,
+                steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="temperature", label="Temperature", label_key="live.param.temperature",
+                kind="float", group="sampling", default=0.7, min=0.0, max=2.0, step=0.05,
+                steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="top_k", label="Top K", label_key="live.param.topK",
+                kind="int", group="sampling", default=25, min=0, max=248320, step=1,
+                steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="top_p", label="Top P", label_key="live.param.topP",
+                kind="float", group="sampling", default=1.0, min=0.05, max=1.0, step=0.05,
+                steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="guidance_scale", label="Guidance Scale", label_key="live.param.guidanceScale",
+                kind="float", group="sampling", default=1.5, min=1.0, max=2.0, step=0.05,
+                steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="eop_bias", label="EOP Bias", label_key="live.param.eopBias",
+                kind="float", group="turn_taking", default=0.0, min=-10000.0, max=10000.0, step=0.5,
+                steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="seed", label="Seed", label_key="live.param.seed",
+                kind="int", group="sampling", default=None, min=0, max=9007199254740991, step=1,
+                steers=True, mutable_live=False,
+            ),
+            ParameterSpec(
+                key="voice", label="Reference Voice", label_key="live.param.voice",
+                kind="voice_ref", group="voice", default="", steers=True, mutable_live=False,
+            ),
+        ]
+    if eng in ("gguf-llm", "live_call"):
+        return [
+            ParameterSpec(
+                key="system_prompt", label="System Prompt", label_key="live.param.systemPrompt",
+                kind="text", group="identity", default="", steers=True, mutable_live=True,
+            ),
+            ParameterSpec(
+                key="temperature", label="Temperature", label_key="live.param.temperature",
+                kind="float", group="sampling", default=0.7, min=0.0, max=2.0, step=0.05,
+                steers=True, mutable_live=True,
+            ),
+            ParameterSpec(
+                key="top_p", label="Top P", label_key="live.param.topP",
+                kind="float", group="sampling", default=0.9, min=0.05, max=1.0, step=0.05,
+                steers=True, mutable_live=True,
+            ),
+            ParameterSpec(
+                key="max_tokens", label="Max Tokens", label_key="live.param.maxTokens",
+                kind="int", group="sampling", default=256, min=16, max=4096, step=16,
+                steers=True, mutable_live=True,
+            ),
+            ParameterSpec(
+                key="speak_first", label="Speak First", label_key="live.param.speakFirst",
+                kind="bool", group="turn_taking", default=False, steers=True, mutable_live=False,
+            ),
+        ]
+    return []
 
 
 def resolve_quant(quants: list[Any], quant_id: Optional[str] = None) -> Any | None:

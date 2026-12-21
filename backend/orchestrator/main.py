@@ -28,6 +28,7 @@ from pydantic import BaseModel
 
 from . import chunking, downloader, external_providers, history, profiles, updates
 from . import __version__
+from .catalog_capabilities import ModelKind
 from .api_access import DESKTOP_ORIGINS, DEV_ORIGIN_PATTERN, DesktopAccessMiddleware
 from .config import (
     APP_ROOT,
@@ -75,7 +76,7 @@ class HfInspectRequest(BaseModel):
 class HfInstallRequest(BaseModel):
     repo_id: str
     name: str
-    kind: Literal["tts", "stt"] = "stt"
+    kind: ModelKind = "stt"
     files: list[str]
 
 
@@ -83,7 +84,7 @@ class UrlInstallRequest(BaseModel):
     source: Literal["huggingface", "modelscope", "direct"] = "huggingface"
     repo_id: str
     name: str
-    kind: Literal["tts", "stt"] = "stt"
+    kind: ModelKind = "stt"
     files: list[str]
     direct_urls: dict[str, str] = {}
     crispasr_ready: bool = False
@@ -95,7 +96,7 @@ class UrlInstallRequest(BaseModel):
 class LocalImportRequest(BaseModel):
     source_path: str
     name: str
-    kind: Literal["tts", "stt"] = "stt"
+    kind: ModelKind = "stt"
 
 
 class LoadSttRequest(BaseModel):
@@ -721,11 +722,13 @@ from .voice_pack_routes import router as voice_pack_router  # noqa: E402
 
 app.include_router(voice_pack_router)
 
+from . import live_routes
 from . import persona_routes
 from . import voice_design_routes
 
 app.include_router(persona_routes.router)
 app.include_router(voice_design_routes.router)
+app.include_router(live_routes.router)
 
 
 def _update_http(exc: updates.UpdateError) -> HTTPException:
@@ -879,11 +882,17 @@ def install_hf_model(req: HfInstallRequest):
 
 @app.get("/api/models/hub/search")
 def search_models_hub(
-    kind: Literal["tts", "stt"] = "tts",
+    kind: ModelKind = "tts",
     q: str = "",
     page: int = 1,
     page_size: int = 6,
     ready_only: bool = True,
+    format: Optional[str] = None,
+    language: Optional[str] = None,
+    license: Optional[str] = None,
+    library: Optional[str] = None,
+    sort: str = "downloads",
+    gpu_order: bool = False,
 ):
     try:
         return downloader.search_hf_hub(
@@ -892,7 +901,13 @@ def search_models_hub(
             page=page,
             page_size=page_size,
             ready_only=ready_only,
+            format=format, language=language, license=license, library=library, sort=sort,
+            gpu_order=gpu_order,
+            gpu_catalog=tuple(downloader.build_catalog(load_settings())) if gpu_order else (),
+            gpu_memory=query_nvidia_vram() if gpu_order else (0, 0),
         ).model_dump()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Hub search failed: {exc}")
 
@@ -910,7 +925,13 @@ def install_url_model(req: UrlInstallRequest):
     if not req.files:
         raise HTTPException(status_code=400, detail="Select at least one model file to download.")
     has_gguf = any(f.lower().endswith(".gguf") for f in req.files)
-    if not req.crispasr_ready and not has_gguf and not (req.convert_to_gguf and req.convert_script):
+    if req.kind in ("live", "llm"):
+        if not has_gguf:
+            raise HTTPException(
+                status_code=400,
+                detail="Select at least one .gguf weight file for Live or LLM models.",
+            )
+    elif not req.crispasr_ready and not has_gguf and not (req.convert_to_gguf and req.convert_script):
         raise HTTPException(
             status_code=400,
             detail=(
@@ -1646,6 +1667,8 @@ def _run_tts(
     from . import crispasr
 
     entry = _active_tts_catalog_entry(settings)
+    if entry is not None and entry.download_only:
+        raise HTTPException(status_code=501, detail="Weights are downloadable, but this model has no compatible local synthesis runtime.")
     tts_dev = "cpu" if settings.tts_device == "cpu" else "gpu"
     if entry is not None:
         if entry.engine == "sapi5":

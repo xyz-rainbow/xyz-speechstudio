@@ -24,6 +24,8 @@ runtime/bin/*.dylib
 runtime/bin/cuda/
 runtime/bin/cpu/
 runtime/bin/vulkan/
+runtime/bin/speech.cpp/
+runtime/bin/llama.cpp/
 .venv/
 venv/
 __pycache__/

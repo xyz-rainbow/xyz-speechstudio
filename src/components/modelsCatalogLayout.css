@@ -1,0 +1,24 @@
+/* Match the catalogue layout to its own width, excluding the app sidebar. */
+.models-catalog { container-type: inline-size; }
+.models-card-grid { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+.models-card-grid > * { min-width: 0; }
+@container (min-width: 510px) {
+  .models-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 780px) {
+  .models-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.model-card { display: flex; flex-direction: column; gap: .5rem; }
+.models-catalog .models-card-grid > :is(.model-card, .model-add-card) { min-block-size: 14.75rem; }
+
+.models-toolbar { display: flex; flex-direction: column; gap: .75rem; }
+.models-toolbar-tools { padding-top: .75rem; border-top: 1px solid var(--border-glass); }
+.models-toolbar-search { flex: 1 1 9rem; max-width: 13rem; }
+@container (min-width: 780px) {
+  .models-toolbar { flex-direction: row; align-items: center; justify-content: space-between; }
+  .models-toolbar-tabs { flex-shrink: 0; flex-wrap: nowrap; }
+  .models-toolbar-tools { flex: 1 1 0; justify-content: flex-end; flex-wrap: nowrap; gap: .375rem; padding-top: 0; border-top: 0; }
+  .models-toolbar-search { flex: 1 1 6rem; min-width: 5rem; max-width: 11rem; }
+  .models-toolbar-tabs button { padding-inline: .5rem; }
+}

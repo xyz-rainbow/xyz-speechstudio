@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { isTauri } from "../services/api";
 import { AppWindow, Captions, ChevronDown, Copy, Monitor, RefreshCw, X } from "lucide-react";
 import { clsx } from "clsx";
 import { BorderBeamButton } from "./BorderBeamButton";
@@ -173,6 +174,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
   );
 
   useEffect(() => {
+    if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
     let disposed = false;
     listen<string>("caption", (ev) => {

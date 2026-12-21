@@ -76,6 +76,7 @@ interface TtsStudioViewProps {
   onHistoryChange: (next: GenerationRecord[]) => void;
   onAfterGpuAction: () => void;
   incomingSpeak?: { text: string; nonce: number } | null;
+  incomingDraft?: { text: string; nonce: number } | null;
   notificationsEnabled: boolean;
   onOpenModels?: () => void;
   onOpenProfiles?: () => void;
@@ -251,6 +252,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   onHistoryChange,
   onAfterGpuAction,
   incomingSpeak,
+  incomingDraft,
   notificationsEnabled,
   onOpenModels,
   onOpenProfiles,
@@ -969,6 +971,12 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
       setBusyMode(null);
     }
   };
+
+  useEffect(() => {
+    if (!incomingDraft) return;
+    setSubView("editor");
+    setText(incomingDraft.text);
+  }, [incomingDraft?.nonce]);
 
   // Global hotkey "read selection": toggle pause/resume on same text, otherwise stop and play the new text.
   useEffect(() => {
