@@ -880,23 +880,49 @@ export const LiveView: React.FC<LiveViewProps> = ({
 
   const [presetDeleting, setPresetDeleting] = useState(false);
   const presetDeleteLock = useRef(false);
+  const profilePayload = {
+    name: contactName.trim() || "Preset",
+    mode,
+    model_id: mode === "session" ? selectedLiveModelId : selectedLlmModel,
+    quant_id: mode === "session" ? selectedLiveQuant : selectedSttQuant,
+    profile_id: profileId,
+    params: {
+      ...(isHaru ? presetTemplate(formValues) : formValues),
+      language: selectedLanguage,
+      speak_first: speakFirst,
+      _studio_live: {
+        infinity: mode === "session" && continuous,
+        device,
+        sttModel: mode === "live_call" ? selectedSttId : "",
+        llmSource: mode === "live_call" ? selectedLlmSource : "local",
+      },
+    },
+  };
+  const profileSignature = JSON.stringify(profilePayload, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value);
+  const [savedProfileSignature, setSavedProfileSignature] = useState<string | null>(null);
+  const captureLoadedProfile = useRef(false);
+  useLayoutEffect(() => {
+    if (captureLoadedProfile.current) {
+      captureLoadedProfile.current = false;
+      setSavedProfileSignature(profileSignature);
+    }
+  });
+  const profileDirty = Boolean(contactName.trim()) && (selectedPresetId
+    ? savedProfileSignature !== null && savedProfileSignature !== profileSignature
+    : presetsLoaded);
   const handleSavePreset = async () => {
     if (!baseUrl || presetSaving || presetDeleteLock.current || !contactName.trim()) return;
     setPresetSaving(true);
     restoredPreset.current = true;
     setError(null);
     try {
-      const payload = {
-        name: contactName.trim() || "Preset",
-        mode,
-        model_id: mode === "session" ? selectedLiveModelId : selectedLlmModel,
-        quant_id: mode === "session" ? selectedLiveQuant : selectedSttQuant,
-        profile_id: profileId,
-        params: { ...(isHaru ? presetTemplate(formValues) : formValues), language: selectedLanguage, speak_first: speakFirst },
-      };
       const saved = selectedPresetId
-        ? await updateLivePreset(baseUrl, selectedPresetId, payload)
-        : await createLivePreset(baseUrl, payload);
+        ? await updateLivePreset(baseUrl, selectedPresetId, profilePayload)
+        : await createLivePreset(baseUrl, profilePayload);
+      setSavedProfileSignature(profileSignature);
       if (!selectedPresetId) {
         try { localStorage.setItem("live.profileColor." + saved.id, draftProfileColor); }
         catch { /* Storage unavailable. */ }
@@ -927,6 +953,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
     if (!p || callActive || presetSaving) return;
     restoredPreset.current = true;
     draftAvatar.current = null;
+    captureLoadedProfile.current = true;
     setSelectedPresetId(pid);
     rememberLivePreset(pid);
     setMode(p.mode);
@@ -938,7 +965,17 @@ export const LiveView: React.FC<LiveViewProps> = ({
       setSelectedLlmModel(p.model_id);
     }
     setSelectedProfileId(p.profile_id || "");
-    setParams(p.model_id === "haru-4b" ? presetTemplate(p.params || {}) : { ...p.params });
+    // Profile UI settings are stored with the preset, never sent to the model.
+    const { _studio_live, ...engineParams } = p.params ?? {};
+    const ui = _studio_live && typeof _studio_live === "object"
+      ? _studio_live as Record<string, unknown> : {};
+    setParams(p.model_id === "haru-4b" ? presetTemplate(engineParams) : engineParams);
+    setContinuous(p.mode === "session" && ui.infinity === true);
+    setDevice(ui.device === "cpu" ? "cpu" : "gpu");
+    setSelectedSttId(typeof ui.sttModel === "string" ? ui.sttModel : "");
+    setSelectedSttQuant(p.mode === "live_call" ? (p.quant_id || "") : "");
+    setSelectedLlmSource(ui.llmSource === "ollama" || ui.llmSource === "lmstudio" || ui.llmSource === "endpoint" || ui.llmSource === "local"
+      ? ui.llmSource : settings.llm_source || "local");
     setSelectedLanguage(typeof p.params?.language === "string" ? p.params.language : "es");
     setSpeakFirst(p.params?.speak_first === true);
     if (p.avatar_ext) {
@@ -946,7 +983,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
     } else {
       setAvatarUrl("");
     }
-  }, [presets, baseUrl, avatarBust, callActive, presetSaving]);
+  }, [presets, baseUrl, avatarBust, callActive, presetSaving, settings.llm_source]);
 
   useEffect(() => {
     if (!presetsLoaded || restoredPreset.current || callActive || presetSaving) return;
@@ -991,8 +1028,10 @@ export const LiveView: React.FC<LiveViewProps> = ({
   const createPresetDraft = () => {
     restoredPreset.current = true;
     draftAvatar.current = null;
+    setSavedProfileSignature(null);
     setSelectedPresetId("");
     setDraftProfileColor(randomLivePresetColor());
+    setContinuous(false);
     setAvatarUrl("");
     setContactName("");
     requestAnimationFrame(() => contactNameRef.current?.focus());
@@ -1764,9 +1803,16 @@ export const LiveView: React.FC<LiveViewProps> = ({
           <div className="inline-flex shrink-0 items-center gap-2">
           <button type="button" disabled={presetLocked || !baseUrl || !contactName.trim()}
             onClick={() => void handleSavePreset()}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-glass)] px-3 text-xs font-medium hover:border-cyan-400/50 disabled:opacity-40">
+            aria-busy={presetSaving}
+            aria-label={profileDirty ? t("live.saveProfile") + " · " + t("live.profileUnsaved") : t("live.saveProfile")}
+            title={profileDirty ? t("live.profileUnsaved") : undefined}
+            className={clsx("inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-medium transition-colors disabled:opacity-40",
+              profileDirty && !presetLocked
+                ? "border-cyan-300/65 bg-cyan-400/15 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.22)]"
+                : "border-[var(--border-glass)] hover:border-cyan-400/50")}>
             <Save aria-hidden="true" className="h-3.5 w-3.5" />
             {t("live.saveProfile")}
+            {profileDirty && !presetLocked && <span className="size-1.5 rounded-full bg-cyan-300" aria-hidden="true" />}
           </button>
           <span className="inline-flex shrink-0" title={presetIndex < 0 ? t("live.deleteProfileDraft") : presetIndex === 0 ? t("live.deleteProfileProtected") : undefined}>
             <button type="button" disabled={presetLocked || !baseUrl || presetIndex <= 0 || presets.length < 2} aria-busy={presetDeleting}
