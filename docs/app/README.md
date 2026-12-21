@@ -8,7 +8,7 @@ Fecha de este corte: 28 de noviembre de 2026. Los cambios de esta sesión siguen
 | --- | --- | --- |
 | [arquitectura.md](arquitectura.md) | Procesos, entornos y comunicación | Revisar frente al runtime empaquetado actual |
 | [tts.md](tts.md) | Síntesis, voces, VoiceDesign y audio por tramos | Código, VoiceDesign `--instruct` y pruebas reales locales con CrispASR/eSpeak |
-| [persona.md](persona.md) | Biblioteca, adaptación y publicación | UI, descarga verificada e integración local montada; servicio k3s listo sin desplegar |
+| [persona.md](persona.md) | Biblioteca, adaptación y publicación | UI, descarga verificada e integración local montada; catálogo estático en Hugging Face (`scripts/persona_catalog.py`) y servicio opcional self-hosted |
 | [stt.md](stt.md) | Transcripción de archivos y cancelación | Faster-Whisper (`compute_type`), CrispASR Whisper real y `/api/stt/cancel` |
 | [live-captions.md](live-captions.md) | Captura hasta overlay | Código en revisión; audio real pendiente por sistema |
 | [modelos.md](modelos.md) | Descarga, selección, GGUF unificado y borrado | Pruebas multi-variante, Piper/Kokoro GGUF y bloqueo honesto de runtimes |

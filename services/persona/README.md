@@ -1,7 +1,8 @@
-# Speech Studio — Persona Library Service (k3s / Rancher)
+# Speech Studio — Persona Library Service (opcional, self-hosted)
 
-Servicio HTTP `/v1` independiente preparado para alojar la biblioteca de perfiles de voz compartidos en k3s/Rancher.
-Este paquete está listo para construir y desplegar, pero **no incluye audios prepublicados ni ha sido desplegado**.
+Servicio HTTP `/v1` independiente (FastAPI + SQLite + almacenamiento local) para ejecutar una biblioteca Persona dinámica en local o en un contenedor Docker propio.
+
+**No es obligatorio desplegar este servicio**: la opción recomendada y gratuita para publicar una biblioteca de voces Persona es un **catálogo estático en un dataset de Hugging Face** (`index.json` + `audio/`), generado con `scripts/persona_catalog.py`.
 
 ## Endpoints
 
@@ -21,26 +22,26 @@ $env:PERSONA_AUTOSTART_APP = "1"
 uvicorn app:app --host 127.0.0.1 --port 8080
 ```
 
-## Despliegue en k3s / Rancher (cuando decidas desplegarlo)
+## Ejecución con Docker (alternativa self-hosted)
 
-1. Construir y subir la imagen desde `services/persona/`:
-   ```bash
-   docker build -t registry.example.internal/speech-studio/persona:v1 .
-   docker push registry.example.internal/speech-studio/persona:v1
-   ```
-2. Ajustar la imagen en `k8s/deployment.yaml` y el hostname TLS en `k8s/ingress.yaml`.
-3. Crear el Secret real (sin usar `secret.example.yaml` literal):
-   ```bash
-   kubectl create namespace speech-studio-persona --dry-run=client -o yaml | kubectl apply -f -
-   kubectl -n speech-studio-persona create secret generic persona-secrets \
-     --from-literal=PERSONA_WRITE_TOKEN="<token-aleatorio-fuerte>"
-   ```
-4. Aplicar con Kustomize o desde Rancher:
-   ```bash
-   kubectl apply -k services/persona/k8s
-   ```
-5. Consentimiento: `POST /v1/personas` **rechaza** uploads sin `consent.speaker_consent_confirmed=true`. No publicar clips de terceros sin autorización escrita.
-6. Smoke post-deploy: `GET /v1/health` → publish de prueba con token → `GET /v1/personas` → descarga audio + cabecera `X-Persona-SHA256` desde un segundo cliente Speech Studio.
+```bash
+docker build -t speech-studio-persona:local services/persona
+docker run --rm -p 8080:8080 \
+  -e PERSONA_WRITE_TOKEN="<token-aleatorio-fuerte>" \
+  -v persona-data:/data \
+  speech-studio-persona:local
+```
+
+Consentimiento: `POST /v1/personas` **rechaza** uploads sin `consent.speaker_consent_confirmed=true`. No publicar clips de terceros sin autorización escrita.
+
+## Catálogo estático en Hugging Face (recomendado)
+
+```powershell
+python scripts/persona_catalog.py check personas
+python scripts/persona_catalog.py build personas dataset
+```
+
+Sube el contenido de `dataset/` (`index.json` y `audio/`) a un dataset público de Hugging Face y configura su URL (`https://huggingface.co/datasets/<usuario>/<repo>`) en **Persona → Configurar fuente → Biblioteca remota**.
 
 ### xyz-Ioquendo
 

@@ -257,10 +257,11 @@ def test_voice_design_profile_persists_instruct(
     assert reloaded.design_instruct == instruct
 
 
-def test_persona_documentation_exists_and_covers_k3s_contract() -> None:
+def test_persona_documentation_exists_and_covers_contract() -> None:
     doc = (ROOT / "docs" / "app" / "persona.md").read_text(encoding="utf-8")
     assert "/v1/personas" in doc
-    assert "k3s" in doc.lower()
+    assert "hugging face" in doc.lower()
+    assert "index.json" in doc
     assert "ref_original_path" in doc
 
 
