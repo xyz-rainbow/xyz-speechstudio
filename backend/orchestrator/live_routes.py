@@ -13,6 +13,7 @@ from typing import Any, Literal, Optional
 
 import threading
 
+import httpx
 import websockets
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, StreamingResponse
@@ -302,6 +303,23 @@ def get_llm_models(provider: Optional[LlmProviderId] = None):
         return {"models": llm_registry.list_models(settings, provider=provider)}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.get("/api/llm/ollama/cloud/catalog")
+def get_ollama_cloud_catalog():
+    from .ollama_cloud import cloud_catalog
+
+    try:
+        return {"models": cloud_catalog()}
+    except (ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail="Ollama Cloud catalog unavailable.") from exc
+
+
+@router.get("/api/llm/ollama/cloud/check")
+def get_ollama_cloud_model_check(model: str):
+    from .ollama_cloud import check_cloud_model
+
+    return check_cloud_model(load_settings().ollama_base_url, model)
 
 
 @router.post("/api/llm/test")

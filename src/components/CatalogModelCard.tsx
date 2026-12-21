@@ -1,6 +1,10 @@
 import type { ComponentPropsWithoutRef } from "react";
 import { clsx } from "clsx";
 
+export function ttsModelAccentKey(modelId: string): string {
+  return ["fish-s2-pro-gguf", "fish-s2-pro-weights"].includes(modelId) ? "fish-s2-pro" : modelId;
+}
+
 function accentFor(model: string) {
   let hash = 2166136261;
   for (const char of model) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);

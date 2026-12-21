@@ -929,6 +929,18 @@ export async function fetchLMStudioDownload(baseUrl: string, jobId: string) {
   return parseErrorOrJson<LMStudioDownloadJob>(res);
 }
 
+export type OllamaCloudModel = { id: string; can_chat: boolean; capabilities: string[] };
+
+export async function fetchOllamaCloudCatalog(baseUrl: string, signal?: AbortSignal): Promise<OllamaCloudModel[]> {
+  const response = await fetch(baseUrl + "/api/llm/ollama/cloud/catalog", { signal });
+  return (await parseErrorOrJson<{ models: OllamaCloudModel[] }>(response)).models;
+}
+
+export async function checkOllamaCloudModel(baseUrl: string, model: string): Promise<{ status: string; model?: string }> {
+  const response = await fetch(baseUrl + "/api/llm/ollama/cloud/check?model=" + encodeURIComponent(model));
+  return parseErrorOrJson(response);
+}
+
 export async function fetchLlmModels(
   baseUrl: string,
   provider?: LlmSourceMode

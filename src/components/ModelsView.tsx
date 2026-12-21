@@ -1,5 +1,5 @@
 import { StudioSelect } from "./StudioSelect";
-import { CatalogModelCard } from "./CatalogModelCard";
+import { CatalogModelCard, ttsModelAccentKey } from "./CatalogModelCard";
 import "./modelsCatalogLayout.css";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -678,7 +678,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                 return (
                   <CatalogModelCard
                     key={card.id}
-                    accentKey={card.kind === "tts" ? (["fish-s2-pro-gguf", "fish-s2-pro-weights"].includes(card.id) ? "fish-s2-pro" : card.id) : undefined}
+                    accentKey={card.kind === "tts" ? ttsModelAccentKey(card.id) : undefined}
                     className={clsx(
                       "transition-colors",
                       isLoaded
@@ -1520,6 +1520,8 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
         open={hubModalKind !== null}
         kind={hubModalKind ?? "tts"}
         opensOllama={hubModalKind === "llm" && settings.llm_source === "ollama"}
+        activeOllamaModel={settings.llm_source === "ollama" ? settings.active_llm_model : undefined}
+        onApplyOllamaCloud={(model) => onSaveSettings({ ...settings, llm_source: "ollama", active_llm_model: model })}
         baseUrl={baseUrl}
         catalog={catalog}
         downloads={downloads}
