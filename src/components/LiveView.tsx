@@ -423,19 +423,25 @@ export const LiveView: React.FC<LiveViewProps> = ({
     return () => window.removeEventListener("focus", refreshPresets);
   }, [refreshPresets]);
 
+  // Published Ollama Cloud aliases may not be registered in the local provider list.
+  const isOllamaCloudAlias = (id: string) => /^[a-z0-9][a-z0-9._-]*:(?:cloud|[a-z0-9][a-z0-9._-]*-cloud)$/i.test(id);
+
   // Load LLM provider models for Live Call selector
   useEffect(() => {
     if (!baseUrl || mode !== "live_call") return;
+    let ignore = false;
     fetchLlmModels(baseUrl, selectedLlmSource)
       .then((list) => {
+        if (ignore) return;
         setProviderLlmList(list);
         if (list.length > 0) {
           setSelectedLlmModel((prev) =>
-            prev && list.some((m) => m.id === prev) ? prev : list[0].id
+            prev && (list.some((m) => m.id === prev) || (selectedLlmSource === "ollama" && isOllamaCloudAlias(prev))) ? prev : list[0].id
           );
         }
       })
-      .catch(() => setProviderLlmList([]));
+      .catch(() => { if (!ignore) setProviderLlmList([]); });
+    return () => { ignore = true; };
   }, [baseUrl, mode, selectedLlmSource]);
 
   // Load declarative ParameterSchema from backend
@@ -1021,9 +1027,15 @@ export const LiveView: React.FC<LiveViewProps> = ({
   const llmChoices: StudioSelectOption[] = providerLlmList.map((m) => ({
     value: m.id,
     label: m.name,
-    subtitle: [m.provider, m.quant].filter(Boolean).join(" · "),
+    subtitle: m.provider === "ollama" && isOllamaCloudAlias(m.id)
+      ? t("live.ollamaCloudOption")
+      : [m.provider, m.quant].filter(Boolean).join(" · "),
     statusColor: m.state === "loaded" ? "emerald" : "cyan",
   }));
+
+  if (selectedLlmSource === "ollama" && isOllamaCloudAlias(selectedLlmModel) && !llmChoices.some(option => option.value === selectedLlmModel)) {
+    llmChoices.unshift({ value: selectedLlmModel, label: selectedLlmModel, subtitle: t("live.ollamaCloudOption"), statusColor: "muted" });
+  }
 
   const profileChoices: StudioSelectOption[] = [
     { value: "", label: t("live.defaultVoice") },
@@ -1899,7 +1911,8 @@ export const LiveView: React.FC<LiveViewProps> = ({
                   onModelChange={(src) => {
                     setSelectedLlmSource(src as LlmSourceMode);
                     setSelectedLlmModel("");
-                    void onSaveSettings({ ...settings, llm_source: src as LlmSourceMode });
+                    const leavingCloud = src !== "ollama" && isOllamaCloudAlias(settings.active_llm_model || "");
+                    void onSaveSettings({ ...settings, llm_source: src as LlmSourceMode, ...(leavingCloud ? { active_llm_model: "" } : {}) });
                   }}
                   quantValue={selectedLlmModel}
                   quantOptions={llmChoices}

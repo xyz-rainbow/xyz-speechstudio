@@ -1,4 +1,5 @@
 import { OllamaMarketplacePanel } from "./ProviderModelDownloads";
+import { OllamaCloudGrid, RunZoneChips, useOllamaCloudCatalog, type RunZone } from "./OllamaCloudGrid";
 import { WindowsSapiAvailabilityControl } from "./WindowsSapiAvailabilityControl";
 import { createPortal } from "react-dom";
 import { refreshSapi5Voices, type HubSearchFilters } from "../services/api";
@@ -38,6 +39,7 @@ import type {
   VramStatus,
 } from "../types";
 import { GlassCard } from "./GlassCard";
+import { CatalogModelCard, ttsModelAccentKey } from "./CatalogModelCard";
 import { LoquendoInstallControl } from "./LoquendoInstallControl";
 import { XyzIoquendoInstallControl } from "./XyzIoquendoInstallControl";
 
@@ -46,6 +48,8 @@ interface ModelHubModalProps {
   open: boolean;
   kind: ModelKind;
   opensOllama?: boolean;
+  onApplyOllamaCloud?: (model: string) => Promise<void>;
+  activeOllamaModel?: string;
   baseUrl: string;
   catalog: CatalogModelEntry[];
   downloads: DownloadJob[];
@@ -104,6 +108,8 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
   open,
   kind,
   opensOllama = false,
+  onApplyOllamaCloud,
+  activeOllamaModel,
   baseUrl,
   catalog,
   downloads,
@@ -130,6 +136,9 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
 
   // Featured state
   const [featuredPage, setFeaturedPage] = useState(1);
+  const [featuredZone, setFeaturedZone] = useState<RunZone>("all");
+  const cloudData = useOllamaCloudCatalog(baseUrl, open && kind === "llm" && !!onApplyOllamaCloud);
+  const cloud = onApplyOllamaCloud ? { data: cloudData, apply: onApplyOllamaCloud, active: activeOllamaModel } : undefined;
   const [variantChoice, setVariantChoice] = useState<Record<string, string>>({});
   const [quantChoice, setQuantChoice] = useState<Record<string, string>>({});
   const [installingId, setInstallingId] = useState<string | null>(null);
@@ -217,6 +226,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
     setTab(opensOllama ? "hub" : "featured");
     setHubFiltersOpen(false);
     setFeaturedPage(1);
+    setFeaturedZone("all");
     setHubPage(1);
     setInspectPreview(null);
     setConvertToGguf(false);
@@ -637,6 +647,8 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
         <div className="models-catalog flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-3">
           {tab === "featured" && (
             <>
+              {kind === "llm" && <RunZoneChips value={featuredZone} onChange={setFeaturedZone} />}
+              {featuredZone !== "cloud" && <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {pagedFamilies.map((row) => {
                   if ("ref" in row) {
@@ -718,8 +730,9 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                     installMode === "voices_pack";
 
                   return (
-                    <div
+                    <CatalogModelCard
                       key={fam.familyId}
+                      accentKey={kind === "tts" ? ttsModelAccentKey(variant.id) : undefined}
                       className={featuredCardClass}
                       style={{
                         borderColor: variant.installed
@@ -1015,7 +1028,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                           {t(variant.download_only ? "models.downloadWeights" : "models.install")}
                         </button>
                       )}
-                    </div>
+                    </CatalogModelCard>
                   );
                 })}
               </div>
@@ -1055,6 +1068,8 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
               )}
 
 
+              </>}
+              {kind === "llm" && featuredZone !== "local" && cloud && <OllamaCloudGrid baseUrl={baseUrl} cloud={cloud} />}
             </>
           )}
 
@@ -1068,7 +1083,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
               ))}
             </div>
           )}
-          {tab === "hub" && kind === "llm" && hubProvider === "ollama" && <OllamaMarketplacePanel baseUrl={baseUrl} />}
+          {tab === "hub" && kind === "llm" && hubProvider === "ollama" && <OllamaMarketplacePanel baseUrl={baseUrl} cloud={cloud} />}
           {tab === "hub" && (kind !== "llm" || hubProvider !== "ollama") &&
             (inspectPreview ? (
               renderInspectPanel(() => setInspectPreview(null))
