@@ -71,3 +71,30 @@ def test_stream_live_call_chat_emits_silent_for_ignored_reaction(monkeypatch) ->
     assert "silent" in types
     assert "sentence" not in types
     assert types[-1] == "done"
+
+
+def test_stream_live_call_chat_flushes_prefix_when_not_silent(monkeypatch) -> None:
+    import asyncio
+
+    monkeypatch.setattr(
+        "backend.orchestrator.live_routes.llm_registry.stream_chat",
+        lambda *a, **kw: iter(["[", "smiles] ", "Hola!"]),
+    )
+    resp = stream_live_call_chat(LiveCallChatRequest(reaction="😊"))
+
+    async def _collect():
+        out = []
+        async for chunk in resp.body_iterator:
+            out.append(chunk)
+        return out
+
+    chunks = asyncio.run(_collect())
+    events = [
+        json.loads(c.removeprefix("data: ").strip())
+        for c in chunks
+        if str(c).startswith("data: ")
+    ]
+    tokens = "".join(e["text"] for e in events if e["type"] == "token")
+    assert tokens == "[smiles] Hola!"
+    assert not any(e["type"] == "silent" for e in events)
+    assert events[-1]["type"] == "done"

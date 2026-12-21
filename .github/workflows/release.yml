@@ -45,11 +45,15 @@ jobs:
                 --notes-file "$NOTES"
             fi
           else
-            gh release create "$GITHUB_REF_NAME" \
-              --draft \
-              --verify-tag \
-              --generate-notes \
-              --title "$TITLE"
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              gh release edit "$GITHUB_REF_NAME" --title "$TITLE"
+            else
+              gh release create "$GITHUB_REF_NAME" \
+                --draft \
+                --verify-tag \
+                --generate-notes \
+                --title "$TITLE"
+            fi
           fi
 
   installers:

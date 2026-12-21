@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 
-REQUIRED = ("fastapi", "uvicorn", "httpx", "multipart")
+REQUIRED = ("fastapi", "uvicorn", "httpx", "pydantic", "websockets", "multipart")
 
 
 def main() -> int:
@@ -44,6 +44,9 @@ def main() -> int:
         "/api/voice-packs/{pack_id}",
         "/api/stt/cancel",
         "/api/updates/latest",
+        "/api/vram",
+        "/api/runtimes/status",
+        "/api/live/presets",
     }
     missing_routes = sorted(expected_routes - route_paths)
     if missing_routes:

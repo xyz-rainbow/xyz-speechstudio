@@ -746,6 +746,7 @@ def stream_live_call_chat(req: LiveCallChatRequest):
     def _iter_events():
         full_text = ""
         clause_buf = ""
+        pending_tokens: list[str] = []
         sentence_idx = 0
         suppress_output = False
         try:
@@ -761,11 +762,17 @@ def stream_live_call_chat(req: LiveCallChatRequest):
                 full_text += token
                 if _SILENT_TOKEN in full_text.upper():
                     suppress_output = True
+                    pending_tokens.clear()
                     continue
                 if req.reaction and len(full_text.strip()) < len(_SILENT_TOKEN) and _SILENT_TOKEN.startswith(full_text.strip().upper()):
                     # Hold initial characters briefly to detect [SILENT] before emitting spoken clauses
+                    pending_tokens.append(token)
                     clause_buf += token
                     continue
+                if pending_tokens:
+                    for buffered in pending_tokens:
+                        yield _sse({"type": "token", "text": buffered})
+                    pending_tokens.clear()
                 yield _sse({"type": "token", "text": token})
                 clause_buf += token
                 clauses, clause_buf = pop_spoken_clauses(clause_buf, final=False)
@@ -779,6 +786,11 @@ def stream_live_call_chat(req: LiveCallChatRequest):
                 yield _sse({"type": "silent"})
                 yield _sse({"type": "done", "full_text": ""})
                 return
+
+            if pending_tokens:
+                for buffered in pending_tokens:
+                    yield _sse({"type": "token", "text": buffered})
+                pending_tokens.clear()
 
             final_clauses, _ = pop_spoken_clauses(clause_buf, final=True)
             for clause in final_clauses:

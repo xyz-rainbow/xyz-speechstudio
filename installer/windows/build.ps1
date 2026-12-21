@@ -14,6 +14,12 @@ if (-not $appVersion) {
     Write-Host "[ERROR] No se pudo leer version desde src-tauri\tauri.conf.json" -ForegroundColor Red
     exit 1
 }
+$syncPy = Join-Path $repo "runtime\envs\core\Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $syncPy)) { $syncPy = "python" }
+& $syncPy (Join-Path $repo "scripts\sync_version.py") --check
+if ($LASTEXITCODE -ne 0) {
+    throw "Version mismatch detected by scripts\sync_version.py --check"
+}
 $payload = Join-Path $PSScriptRoot "app_payload"
 $exe = Join-Path $repo "src-tauri\target\release\speech-studio.exe"
 $icon = Join-Path $repo "src-tauri\icons\icon.ico"
@@ -45,8 +51,8 @@ Copy-Item -LiteralPath (Join-Path $repo "backend") -Destination (Join-Path $payl
 Get-ChildItem -LiteralPath (Join-Path $payload "backend") -Recurse -Directory -Filter "__pycache__" |
     Remove-Item -Recurse -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $payload "scripts") | Out-Null
-Copy-Item -LiteralPath (Join-Path $repo "scripts\notify.ps1") -Destination (Join-Path $payload "scripts\notify.ps1")
 Copy-Item -LiteralPath (Join-Path $repo "scripts\fetch-crispasr.ps1") -Destination (Join-Path $payload "scripts\fetch-crispasr.ps1")
+Copy-Item -LiteralPath (Join-Path $repo "scripts\smoke_boot_runtime.py") -Destination (Join-Path $payload "scripts\smoke_boot_runtime.py")
 if (Test-Path -LiteralPath (Join-Path $repo "scripts\speechstudio.cmd")) {
     Copy-Item -LiteralPath (Join-Path $repo "scripts\speechstudio.cmd") -Destination (Join-Path $payload "scripts\speechstudio.cmd")
 }
@@ -112,8 +118,11 @@ Write-Host "[INFO] CrispASR empaquetado ($packed archivos; $($variants -join ', 
 $stagedInstaller = Join-Path $payload "installer"
 New-Item -ItemType Directory -Force -Path $stagedInstaller | Out-Null
 Copy-Item -LiteralPath (Join-Path $repo "installer\setup-env.ps1") -Destination $stagedInstaller
-Get-ChildItem -LiteralPath (Join-Path $repo "installer") -Filter "requirements-*.txt" | ForEach-Object {
-    Copy-Item -LiteralPath $_.FullName -Destination $stagedInstaller
+foreach ($reqName in @("requirements-core.txt", "requirements-pytts.txt", "requirements-stt.txt", "requirements-stt-cpu.txt")) {
+    $reqPath = Join-Path $repo (Join-Path "installer" $reqName)
+    if (Test-Path -LiteralPath $reqPath) {
+        Copy-Item -LiteralPath $reqPath -Destination $stagedInstaller
+    }
 }
 
 # uv is a build-time dependency. The installed app carries this interpreter.
@@ -137,6 +146,10 @@ if (Test-Path -LiteralPath $runtimeOut) {
 }
 & $buildPython (Join-Path $repo 'scripts\package_runtime.py') --output $runtimeOut
 if ($LASTEXITCODE -ne 0) { throw 'Could not package the standalone core runtime' }
+& $buildPython (Join-Path $repo 'scripts\sync_version.py') --check
+if ($LASTEXITCODE -ne 0) { throw 'Project versions are out of sync. Run scripts/sync_version.py.' }
+& (Join-Path $runtimeOut 'python.exe') (Join-Path $payload 'scripts\smoke_boot_runtime.py')
+if ($LASTEXITCODE -ne 0) { throw 'Packaged core runtime failed smoke_boot_runtime.py' }
 
 $isccCandidates = @(
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",

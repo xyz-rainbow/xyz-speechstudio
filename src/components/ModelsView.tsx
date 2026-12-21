@@ -1322,6 +1322,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                   <option value="openai">OpenAI Compatible</option>
                   {epDraft.kind === "tts" && <option value="elevenlabs">ElevenLabs</option>}
                   {epDraft.kind === "stt" && <option value="deepgram">Deepgram</option>}
+                  {epDraft.kind === "live" && <option value="realtime_ws">Realtime WebSocket</option>}
                 </select>
               </div>
 

@@ -1036,7 +1036,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             {floatingBubble && (
               <div
                 key={floatingBubble.key}
-                className="absolute -top-4 -right-6 max-w-[190px] rounded-2xl border border-white/20 bg-white/15 backdrop-blur-xl px-3.5 py-2 text-sm text-white shadow-xl animate-bounce"
+                className="absolute -top-4 -right-6 max-w-[190px] rounded-2xl border border-[var(--border-glass)] bg-[var(--bg-elevated)] backdrop-blur-xl px-3.5 py-2 text-sm text-[var(--text-primary)] shadow-xl animate-bounce"
               >
                 <span className="break-words">{floatingBubble.text}</span>
               </div>
@@ -1052,17 +1052,17 @@ export const LiveView: React.FC<LiveViewProps> = ({
 
           {mode === "session" && callStatus !== "connecting" && (
             <div className="flex flex-col items-center gap-2 text-xs w-full max-w-[260px]">
-              <div className="w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2">
+              <div className="w-full rounded-xl border border-[var(--border-glass)] bg-[var(--bg-input)] px-3 py-2">
                 <div className="flex items-center justify-between gap-3 text-[11px]">
-                  <span className="flex items-center gap-1.5 text-white/75">
+                  <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
                     {muted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
                     {t("live.inputLevel")}
                   </span>
-                  <span className="font-mono tabular-nums text-white/70">
+                  <span className="font-mono tabular-nums text-[var(--text-secondary)]">
                     {muted ? t("live.muted") : inLevel > 0 ? `${Math.round(inputDb)} dBFS` : "−∞ dBFS"}
                   </span>
                 </div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10" role="meter"
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--border-glass)]" role="meter"
                   aria-label={t("live.inputLevel")} aria-valuemin={-60} aria-valuemax={0}
                   aria-valuenow={muted ? -60 : Math.round(inputDb)}
                   aria-valuetext={muted ? t("live.muted") : inLevel > 0 ? `${Math.round(inputDb)} dBFS` : "−∞ dBFS"}>
@@ -1081,7 +1081,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 </p>
               )}
               {modelCaption && (
-                <p className="text-sm font-medium leading-snug line-clamp-2 text-white/95">
+                <p className="text-sm font-medium leading-snug line-clamp-2 text-[var(--text-primary)]">
                   {modelCaption}
                 </p>
               )}

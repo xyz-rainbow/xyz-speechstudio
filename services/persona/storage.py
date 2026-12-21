@@ -10,9 +10,10 @@ import sqlite3
 import tempfile
 import threading
 import wave
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Iterator, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -115,10 +116,16 @@ class PersonaStore:
         self.audio_dir.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        return conn
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self.db_path, check_same_thread=False)) as conn:
+            conn.row_factory = sqlite3.Row
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
 
     def _init_db(self) -> None:
         with self._lock, self._connect() as conn:
@@ -344,38 +351,42 @@ class PersonaStore:
             author = meta.author.strip() or meta.consent.attribution.strip() or "Contributor"
             locale = meta.locale.strip() or meta.language.strip()
 
-            with self._connect() as conn:
-                conn.execute(
-                    """
-                    INSERT INTO personas (
-                        id, slug, version, name, language, locale, origin,
-                        description, author, tags_json, ref_text, audio_json,
-                        consent_json, recommended_engines_json, audio_filename,
-                        sha256, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        raw_id,
-                        slug,
-                        meta.version.strip() or "1.0.0",
-                        meta.name.strip(),
-                        meta.language.strip(),
-                        locale,
-                        meta.origin,
-                        meta.description.strip(),
-                        author,
-                        json.dumps([t.strip() for t in meta.tags if t.strip()]),
-                        meta.ref_text.strip(),
-                        json.dumps(audio_spec),
-                        json.dumps(meta.consent.model_dump()),
-                        json.dumps(meta.recommended_engines),
-                        audio_filename,
-                        digest,
-                        now,
-                        now,
-                    ),
-                )
-                conn.commit()
+            try:
+                with self._connect() as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO personas (
+                            id, slug, version, name, language, locale, origin,
+                            description, author, tags_json, ref_text, audio_json,
+                            consent_json, recommended_engines_json, audio_filename,
+                            sha256, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            raw_id,
+                            slug,
+                            meta.version.strip() or "1.0.0",
+                            meta.name.strip(),
+                            meta.language.strip(),
+                            locale,
+                            meta.origin,
+                            meta.description.strip(),
+                            author,
+                            json.dumps([t.strip() for t in meta.tags if t.strip()]),
+                            meta.ref_text.strip(),
+                            json.dumps(audio_spec),
+                            json.dumps(meta.consent.model_dump()),
+                            json.dumps(meta.recommended_engines),
+                            audio_filename,
+                            digest,
+                            now,
+                            now,
+                        ),
+                    )
+                    conn.commit()
+            except Exception:
+                target_path.unlink(missing_ok=True)
+                raise
             created = self.get_persona(raw_id)
             assert created is not None
             return created
