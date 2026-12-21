@@ -52,8 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux, windows, macos]
-    if: ${{ matrix.platform != 'windows' || inputs.use_github_hosted }}
+        platform: ${{ fromJSON(inputs.use_github_hosted && '["linux","windows","macos"]' || '["linux","macos"]') }}
     runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || matrix.platform == 'macos' && (inputs.use_github_hosted && 'macos-latest' || fromJSON('["self-hosted","macOS","k3s"]')) || (inputs.use_github_hosted && 'ubuntu-24.04' || 'arc-xyz-speechstudio') }}
     steps:
       - name: Checkout
