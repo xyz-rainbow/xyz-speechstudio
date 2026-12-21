@@ -1695,11 +1695,11 @@ export const LiveView: React.FC<LiveViewProps> = ({
 
       </GlassCard>
 
-      {library ? (
-        <GlassCard className="w-full max-w-2xl min-h-[28rem] shrink-0 p-4 sm:p-6">
+      {library && (
+        <GlassCard className="w-full max-w-2xl shrink-0 p-3 sm:p-5">
           {historyOpen ? <LocalHistoryPanel baseUrl={baseUrl} /> : <RecordsPanel />}
         </GlassCard>
-      ) : (
+      )}
       <GlassCard className="w-full max-w-2xl shrink-0 p-4 sm:p-6 flex flex-col items-center gap-4 sm:gap-5">
         <div className="flex w-full flex-wrap items-center gap-2.5">
           <div className="inline-flex shrink-0 items-center gap-2">
@@ -2183,7 +2183,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
         )}
 
       </GlassCard>
-      )}
+
       </div>
 
       <SchemaConfigModal

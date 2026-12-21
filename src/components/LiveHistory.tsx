@@ -1,5 +1,5 @@
-import { History, Archive } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { History, Archive, ChevronDown } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import {
   activeHistoryTurn,
@@ -14,6 +14,7 @@ export type HistoryTake = {
   title?: string;
   pinned?: boolean;
   createdAt: string;
+  durationSeconds?: number;
   userAudioUrl?: string;
   assistantAudioUrl?: string;
   transcript: HistoryTurn[];
@@ -28,7 +29,8 @@ export type HistoryTake = {
 export type LiveHistoryProps = {
   takes: HistoryTake[];
   selectedId?: string;
-  onSelectId?: (id: string) => void;
+  onSelectId?: (id: string | undefined) => void;
+  selectedActions?: React.ReactNode;
   retentionLimit?: number | null;
   onTogglePin?: (id: string, pinned: boolean) => void | Promise<void>;
   onSetRetentionLimit?: (limit: number | null) => void | Promise<void>;
@@ -64,6 +66,7 @@ export function LiveHistory({
   takes,
   selectedId,
   onSelectId,
+  selectedActions,
   onExport,
   onDelete,
   retentionLimit,
@@ -79,8 +82,9 @@ export function LiveHistory({
   const [limitDraft, setLimitDraft] = useState<string>();
   const [storageConfirm, setStorageConfirm] = useState<"clear" | "limit">();
 
-  const effectiveSelectedId = selectedId ?? internalSelected;
-  const selectTake = (id: string) => {
+  const listId = useId();
+  const effectiveSelectedId = onSelectId ? selectedId : internalSelected;
+  const selectTake = (id: string | undefined) => {
     if (onSelectId) onSelectId(id);
     else setInternalSelected(id);
     setConfirm(undefined);
@@ -93,7 +97,7 @@ export function LiveHistory({
   const validLimit = nextLimit !== undefined;
   const needsLimitConfirm =
     validLimit && confirmRetentionReduction(nextLimit, retentionLimit, unpinned);
-  const take = takes.find((item) => item.id === effectiveSelectedId) ?? takes[0];
+  const take = takes.find((item) => item.id === effectiveSelectedId);
   const params = Object.entries(take?.parameters ?? {}).filter(
     ([key, value]) =>
       samplingKeys.has(key.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase())) &&
@@ -115,16 +119,109 @@ export function LiveHistory({
     }
   }
 
+  const detail = take && (
+        <div className="min-w-0 space-y-3">
+          <dl className="flex flex-wrap gap-4 text-sm">
+            <div>
+              <dt>{t("liveHistory.model")}</dt>
+              <dd>{take.model ?? t("liveHistory.noneRecorded")}</dd>
+            </div>
+            <div>
+              <dt>{t("liveHistory.quant")}</dt>
+              <dd>{take.quant ?? t("liveHistory.noneRecorded")}</dd>
+            </div>
+            <div>
+              <dt>{t("liveHistory.mode")}</dt>
+              <dd>{take.mode ?? t("liveHistory.noneRecorded")}</dd>
+            </div>
+            <div>
+              <dt>{t("liveHistory.backchannel")}</dt>
+              <dd>{take.backchannel ?? t("liveHistory.noneRecorded")}</dd>
+            </div>
+            <div>
+              <dt>{t("liveHistory.eop")}</dt>
+              <dd>{take.eop ?? t("liveHistory.noneRecorded")}</dd>
+            </div>
+          </dl>
+          <HistoryPlayer key={take.id} take={take} />
+          {selectedActions}
+          {params.length > 0 && (
+            <details className="rounded-lg border border-[var(--border-glass)] p-3">
+              <summary>{t("liveHistory.effectiveParams")}</summary>
+              <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
+                {params.map(([name, value]) => (
+                  <div key={name}>
+                    <dt>{name}</dt>
+                    <dd>{String(value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={control}
+              disabled={busy}
+              onClick={() => void run(onExport, take.id)}
+            >
+              {t("liveHistory.download")}
+            </button>
+            {onTogglePin && (
+              <button
+                type="button"
+                className={control}
+                disabled={busy}
+                aria-pressed={!!take.pinned}
+                onClick={() => void run((id) => onTogglePin(id, !take.pinned), take.id)}
+              >
+                {take.pinned ? t("liveHistory.unpin") : t("liveHistory.pin")}
+              </button>
+            )}
+            {take.pinned ? (
+              <span className="self-center text-sm opacity-75">
+                {t("liveHistory.unpinToDelete")}
+              </span>
+            ) : confirm !== take.id ? (
+              <button
+                type="button"
+                className={control}
+                disabled={busy}
+                onClick={() => setConfirm(take.id)}
+              >
+                {t("liveHistory.delete")}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={control}
+                  disabled={busy}
+                  onClick={() => void run(onDelete, take.id)}
+                >
+                  {t("liveHistory.confirmDelete")}
+                </button>
+                <button
+                  type="button"
+                  className={control}
+                  disabled={busy}
+                  onClick={() => setConfirm(undefined)}
+                >
+                  {t("liveHistory.cancel")}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      );
+
   return (
     <section
-      className={
-        takes.length
-          ? "grid min-h-0 gap-4 p-4 lg:grid-cols-[16rem_1fr]"
-          : "flex min-h-[23rem] flex-col gap-4 p-2 sm:p-4"
-      }
+      className="min-w-0 space-y-3"
       aria-label={t("liveHistory.ariaLabel")}
     >
-      <aside className="space-y-2">
+      <div className="space-y-2">
+        <h2 className="text-lg font-semibold">{t("liveHistory.title")}</h2>
         {(onSetRetentionLimit || onClearUnpinned) && (
           <details className="space-y-2">
             <summary className="w-fit cursor-pointer rounded-full border border-[var(--border-glass)] bg-[var(--bg-input)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:border-violet-400/50">
@@ -216,25 +313,27 @@ export function LiveHistory({
             )}
           </details>
         )}
-        <h2 className="text-lg font-semibold">{t("liveHistory.title")}</h2>
-
-        {takes.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={take?.id === item.id}
-            className={
-              control + " block w-full text-left aria-pressed:border-cyan-400/60 aria-pressed:bg-cyan-500/15"
-            }
-            onClick={() => selectTake(item.id)}
-          >
-            {item.title || new Date(item.createdAt).toLocaleString()}
-            {item.pinned && (
-              <span className="ml-2 text-xs">{t("liveHistory.pinnedBadge")}</span>
-            )}
-          </button>
-        ))}
-      </aside>
+      </div>
+      <div className="space-y-2">
+        {takes.map((item, index) => {
+          const expanded = take?.id === item.id;
+          const panelId = listId + "-take-" + index;
+          return <article key={item.id} className="rounded-xl border border-[var(--border-glass)] bg-[var(--bg-input)]">
+            <button type="button" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+              className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2.5 text-left text-[var(--text-primary)] hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-500"
+              onClick={() => selectTake(expanded ? undefined : item.id)}>
+              <span className="min-w-0 grow basis-32 truncate text-sm font-semibold">{item.title || new Date(item.createdAt).toLocaleString()}</span>
+              <time dateTime={item.createdAt} className="text-xs text-[var(--text-secondary)]">{new Date(item.createdAt).toLocaleString()}</time>
+              {typeof item.durationSeconds === "number" && Number.isFinite(item.durationSeconds) && (
+                <span className="text-xs tabular-nums text-[var(--text-secondary)]">{historyTime(item.durationSeconds)}</span>
+              )}
+              {item.pinned && <span className="rounded-full border border-[var(--border-glass)] px-2 py-0.5 text-xs">{t("liveHistory.pinnedBadge")}</span>}
+              <ChevronDown aria-hidden="true" className={"ml-auto h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none" + (expanded ? " rotate-180" : "")} />
+            </button>
+            {expanded && <div id={panelId} className="border-t border-[var(--border-glass)] p-3 sm:p-4">{detail}</div>}
+          </article>;
+        })}
+      </div>
       {!takes.length && (
         <div className="flex flex-1 items-center justify-center">
           <div className="w-full max-w-sm rounded-[1.75rem] border border-violet-300/25 bg-gradient-to-br from-violet-500/10 to-cyan-400/5 px-6 py-8 text-center shadow-xl shadow-violet-950/10">
@@ -248,100 +347,6 @@ export function LiveHistory({
             <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-glass)] px-2.5 py-1 text-xs opacity-80">
               <History className="h-3 w-3" aria-hidden="true" /> {t("liveHistory.deviceOnly")}
             </p>
-          </div>
-        </div>
-      )}
-      {take && (
-        <div className="min-w-0 space-y-3">
-          <dl className="flex flex-wrap gap-4 text-sm">
-            <div>
-              <dt>{t("liveHistory.model")}</dt>
-              <dd>{take.model ?? t("liveHistory.noneRecorded")}</dd>
-            </div>
-            <div>
-              <dt>{t("liveHistory.quant")}</dt>
-              <dd>{take.quant ?? t("liveHistory.noneRecorded")}</dd>
-            </div>
-            <div>
-              <dt>{t("liveHistory.mode")}</dt>
-              <dd>{take.mode ?? t("liveHistory.noneRecorded")}</dd>
-            </div>
-            <div>
-              <dt>{t("liveHistory.backchannel")}</dt>
-              <dd>{take.backchannel ?? t("liveHistory.noneRecorded")}</dd>
-            </div>
-            <div>
-              <dt>{t("liveHistory.eop")}</dt>
-              <dd>{take.eop ?? t("liveHistory.noneRecorded")}</dd>
-            </div>
-          </dl>
-          <HistoryPlayer key={take.id} take={take} />
-          {params.length > 0 && (
-            <details className="rounded-lg border border-[var(--border-glass)] p-3">
-              <summary>{t("liveHistory.effectiveParams")}</summary>
-              <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
-                {params.map(([name, value]) => (
-                  <div key={name}>
-                    <dt>{name}</dt>
-                    <dd>{String(value)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </details>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={control}
-              disabled={busy}
-              onClick={() => void run(onExport, take.id)}
-            >
-              {t("liveHistory.download")}
-            </button>
-            {onTogglePin && (
-              <button
-                type="button"
-                className={control}
-                disabled={busy}
-                aria-pressed={!!take.pinned}
-                onClick={() => void run((id) => onTogglePin(id, !take.pinned), take.id)}
-              >
-                {take.pinned ? t("liveHistory.unpin") : t("liveHistory.pin")}
-              </button>
-            )}
-            {take.pinned ? (
-              <span className="self-center text-sm opacity-75">
-                {t("liveHistory.unpinToDelete")}
-              </span>
-            ) : confirm !== take.id ? (
-              <button
-                type="button"
-                className={control}
-                disabled={busy}
-                onClick={() => setConfirm(take.id)}
-              >
-                {t("liveHistory.delete")}
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className={control}
-                  disabled={busy}
-                  onClick={() => void run(onDelete, take.id)}
-                >
-                  {t("liveHistory.confirmDelete")}
-                </button>
-                <button
-                  type="button"
-                  className={control}
-                  disabled={busy}
-                  onClick={() => setConfirm(undefined)}
-                >
-                  {t("liveHistory.cancel")}
-                </button>
-              </>
-            )}
           </div>
         </div>
       )}
