@@ -22,6 +22,7 @@ export interface StoredLiveTake {
   assistantAudio?: Blob;
   stereoAudio?: Blob;
   transcript: LiveHistorySegment[];
+  transcriptTiming?: "window";
   pinned?: boolean;
 }
 
@@ -186,4 +187,25 @@ export async function listLiveRecords(): Promise<LiveRecord[]> {
 
 export function deleteLiveRecord(id: string) {
   return operation("readwrite", store => store.delete(id), recordsName);
+}
+
+export async function saveLiveTranscript(id: string, transcript: LiveHistorySegment[], signal: AbortSignal): Promise<void> {
+  const db = await openHistory();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      if (signal.aborted) { reject(new Error("Canceled")); return; }
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      const req = store.get(id);
+      const abort = () => { try { tx.abort(); } catch { /* transaction already closed */ } };
+      signal.addEventListener("abort", abort, { once: true });
+      tx.oncomplete = () => { signal.removeEventListener("abort", abort); resolve(); };
+      tx.onabort = () => { signal.removeEventListener("abort", abort); reject(tx.error ?? new Error("History transcription not saved")); };
+      req.onsuccess = () => {
+        const row = req.result as StoredLiveTake | undefined;
+        if (!row || signal.aborted) { tx.abort(); return; }
+        store.put({ ...row, transcript, transcriptTiming: "window" });
+      };
+    });
+  } finally { db.close(); }
 }

@@ -1,3 +1,4 @@
+import { transcribeLocalTake } from "./liveHistoryLocalTranscription";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LiveHistory, type HistoryTake } from "../components/LiveHistory";
 import { useI18n } from "../i18n";
@@ -7,7 +8,7 @@ import {
   deleteLiveTake,
   listLiveTakes,
   readLiveTakeLimit,
-  saveLiveTake,
+  saveLiveTake, saveLiveTranscript,
   setLiveTakeLimit,
   setLiveTakePinned,
   type LiveHistoryParameter,
@@ -121,7 +122,7 @@ export function useCallRecording() {
   return { start, stop, recording, busy, recordingNotice };
 }
 
-export function LocalHistoryPanel() {
+export function LocalHistoryPanel({ baseUrl }: { baseUrl: string }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<StoredLiveTake[]>([]);
   const [selectedId, setSelectedId] = useState<string | undefined>();
@@ -143,6 +144,32 @@ export function LocalHistoryPanel() {
     if (selectedId && rows.some((row) => row.id === selectedId)) return selectedId;
     return rows[0]?.id;
   }, [rows, selectedId]);
+
+  const [transcribing, setTranscribing] = useState(false);
+  const [transcriptionStatus, setTranscriptionStatus] = useState("");
+  const transcriptionRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => transcriptionRequest.current?.abort(), []);
+  const activeTake = rows.find(row => row.id === activeId);
+  async function transcribe() {
+    if (!activeTake?.userAudio || !activeTake.assistantAudio || transcriptionRequest.current) return;
+    const controller = new AbortController();
+    transcriptionRequest.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 510000);
+    setTranscribing(true);
+    setTranscriptionStatus("");
+    try {
+      const segments = await transcribeLocalTake(baseUrl, activeTake.userAudio, activeTake.assistantAudio, controller.signal);
+      if (!segments.length) { setTranscriptionStatus(t("liveHistory.transcribeEmpty")); return; }
+      await saveLiveTranscript(activeTake.id, segments, controller.signal);
+      await reload();
+    } catch {
+      setTranscriptionStatus(t(controller.signal.aborted ? "liveHistory.transcribeCanceled" : "liveHistory.transcribeFailed"));
+    } finally {
+      clearTimeout(timeout);
+      transcriptionRequest.current = null;
+      setTranscribing(false);
+    }
+  }
 
   const [activeUrls, setActiveUrls] = useState<{
     id?: string;
@@ -185,6 +212,16 @@ export function LocalHistoryPanel() {
   return (
     <div className="w-full">
       {readError && <p role="alert">{t("liveHistory.openFailed")}</p>}
+      {activeTake?.userAudio && activeTake.assistantAudio && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+          <button type="button" disabled={transcribing} onClick={() => void transcribe()} className="rounded-lg border border-white/15 px-3 py-2 disabled:opacity-50">
+            {t(transcribing ? "liveHistory.transcribing" : "liveHistory.transcribeLocal")}
+          </button>
+          {transcribing && <button type="button" onClick={() => transcriptionRequest.current?.abort()} className="rounded-lg px-3 py-2">{t("liveHistory.transcribeCancel")}</button>}
+          {activeTake.transcriptTiming === "window" && <span>{t("liveHistory.transcribeApprox")}</span>}
+          {transcriptionStatus && <span role="status">{transcriptionStatus}</span>}
+        </div>
+      )}
       <LiveHistory
         takes={takes}
         selectedId={activeId}
