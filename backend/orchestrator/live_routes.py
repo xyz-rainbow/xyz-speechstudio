@@ -15,6 +15,7 @@ import threading
 
 import websockets
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.routing import APIRoute
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -728,6 +729,107 @@ async def _bridge_dialogue(ws: WebSocket, upstream_url: str):
             await ws.close()
         except Exception:
             pass
+
+
+_history_transcription_lock = threading.Lock()
+_HISTORY_TRACK_LIMIT = 58 * 1024 * 1024
+
+
+def _history_model(settings):
+    """Only the app's configured installed, supported GGUF; no user-supplied path."""
+    from . import crispasr
+
+    if settings.stt_source != "local":
+        raise HTTPException(status_code=409, detail="Select an installed local GGUF first")
+    target = settings.active_stt_model.strip()
+    root = resolved_models_dir(settings).resolve()
+    for entry in downloader.build_catalog(settings):
+        if entry.kind != "stt" or not entry.installed or not entry.runtime_supported or not entry.install_dir:
+            continue
+        selected = (entry.installed_quant if target == entry.id else
+                    target[len(entry.id) + 1:] if target.startswith(entry.id + "-") else None)
+        if not selected:
+            continue
+        model_id = next((key for key in (entry.engine, target) if crispasr.stt_backend_for_model(key)), None)
+        quant = next((q for q in entry.quants if q.id == selected), None)
+        install_dir = Path(entry.install_dir).resolve()
+        if not model_id or not quant or not install_dir.is_relative_to(root):
+            continue
+        ggufs = [f for f in quant.files if f.lower().endswith(".gguf")]
+        if len(ggufs) == 1:
+            model = (install_dir / ggufs[0]).resolve()
+            if model.is_relative_to(install_dir) and model.is_file() and str(model).isascii():
+                return model, model_id
+    raise HTTPException(status_code=409, detail="No installed local CrispASR GGUF is selected")
+
+
+_HISTORY_MULTIPART_LIMIT = 2 * _HISTORY_TRACK_LIMIT + 64 * 1024
+
+
+class _BoundedHistoryRoute(APIRoute):
+    """Limit the aggregate body before the multipart parser sees it."""
+
+    def get_route_handler(self):
+        delegate = super().get_route_handler()
+
+        async def bounded(request: Request):
+            content_length = request.headers.get("content-length")
+            if content_length is not None:
+                if not content_length.isascii() or not content_length.isdecimal() or len(content_length) > 12:
+                    raise HTTPException(status_code=400, detail="Invalid recording upload length")
+                if int(content_length) > _HISTORY_MULTIPART_LIMIT:
+                    raise HTTPException(status_code=413, detail="History upload is too large")
+            seen = 0
+
+            async def receive():
+                nonlocal seen
+                message = await request.receive()
+                if message["type"] == "http.request":
+                    seen += len(message.get("body", b""))
+                    if seen > _HISTORY_MULTIPART_LIMIT:
+                        raise HTTPException(status_code=413, detail="History upload is too large")
+                return message
+
+            return await delegate(Request(request.scope, receive=receive))
+
+        return bounded
+
+
+_history_router = APIRouter(route_class=_BoundedHistoryRoute)
+
+
+@_history_router.post("/api/live/history/local-transcript")
+def local_history_transcript(
+    request: Request, user_audio: UploadFile = File(...), assistant_audio: UploadFile = File(...),
+):
+    import ipaddress
+    import wave
+    from .live_history_gguf import transcribe_history_offline
+
+    try:
+        local = request.client is not None and ipaddress.ip_address(request.client.host).is_loopback
+    except ValueError:
+        local = False
+    if not local:
+        raise HTTPException(status_code=403, detail="History transcription is available only on this device")
+    if not _history_transcription_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="A history transcription is already running")
+    try:
+        model_file, model_id = _history_model(load_settings())
+        user = user_audio.file.read(_HISTORY_TRACK_LIMIT + 1)
+        assistant = assistant_audio.file.read(_HISTORY_TRACK_LIMIT + 1)
+        if max(len(user), len(assistant)) > _HISTORY_TRACK_LIMIT:
+            raise HTTPException(status_code=413, detail="Recording tracks are too large")
+        DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)
+        return transcribe_history_offline(user, assistant, DEFAULT_TMP_DIR.resolve(),
+                                          model_file=model_file, model_id=model_id)
+    except (ValueError, EOFError, wave.Error) as exc:
+        raise HTTPException(status_code=400, detail="Invalid recording or local model unavailable") from exc
+    finally:
+        _history_transcription_lock.release()
+
+
+router.include_router(_history_router)
 
 
 @router.post("/api/live/session/local-transcript")

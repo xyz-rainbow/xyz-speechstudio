@@ -863,6 +863,13 @@
     }
   },
   "liveHistory": {
+    "transcribeLocal": "Transcribir en local",
+    "transcribing": "Transcribiendo en local…",
+    "transcribeCancel": "Dejar de esperar",
+    "transcribeApprox": "Marcas aproximadas en bloques de 15 s.",
+    "transcribeEmpty": "No se reconoció voz. La toma no cambió.",
+    "transcribeCanceled": "Se dejó de esperar. No se guardaron cambios.",
+    "transcribeFailed": "No se pudo transcribir. Comprueba que el motor y el modelo GGUF locales estén instalados.",
     "title": "Historial",
     "ariaLabel": "Historial de llamadas",
     "retention": "Conservación",

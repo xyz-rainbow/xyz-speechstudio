@@ -863,6 +863,13 @@
     }
   },
   "liveHistory": {
+    "transcribeLocal": "Transcribe locally",
+    "transcribing": "Transcribing locally…",
+    "transcribeCancel": "Stop waiting",
+    "transcribeApprox": "Approximate timestamps in 15-second windows.",
+    "transcribeEmpty": "No speech recognized. The take was not changed.",
+    "transcribeCanceled": "Stopped waiting. No changes were saved.",
+    "transcribeFailed": "Could not transcribe. Check that the local engine and GGUF model are installed.",
     "title": "History",
     "ariaLabel": "Call history",
     "retention": "Retention",
