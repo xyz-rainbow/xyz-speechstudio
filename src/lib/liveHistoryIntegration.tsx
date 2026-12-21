@@ -1,3 +1,5 @@
+import { ChevronDown } from "lucide-react";
+import { historyTime } from "../components/liveHistoryTimeline";
 import { transcribeLocalTake } from "./liveHistoryLocalTranscription";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LiveHistory, type HistoryTake } from "../components/LiveHistory";
@@ -142,7 +144,7 @@ export function LocalHistoryPanel({ baseUrl }: { baseUrl: string }) {
 
   const activeId = useMemo(() => {
     if (selectedId && rows.some((row) => row.id === selectedId)) return selectedId;
-    return rows[0]?.id;
+    return undefined;
   }, [rows, selectedId]);
 
   const [transcribing, setTranscribing] = useState(false);
@@ -161,7 +163,7 @@ export function LocalHistoryPanel({ baseUrl }: { baseUrl: string }) {
       const segments = await transcribeLocalTake(baseUrl, activeTake.userAudio, activeTake.assistantAudio, controller.signal);
       if (!segments.length) { setTranscriptionStatus(t("liveHistory.transcribeEmpty")); return; }
       await saveLiveTranscript(activeTake.id, segments, controller.signal);
-      await reload();
+      setRows(current => current.map(row => row.id === activeTake.id ? { ...row, transcript: segments, transcriptTiming: "window" } : row));
     } catch {
       setTranscriptionStatus(t(controller.signal.aborted ? "liveHistory.transcribeCanceled" : "liveHistory.transcribeFailed"));
     } finally {
@@ -196,7 +198,7 @@ export function LocalHistoryPanel({ baseUrl }: { baseUrl: string }) {
       assistantAudioUrl: makeUrl(target.assistantAudio),
     });
     return () => urls.forEach((value) => URL.revokeObjectURL(value));
-  }, [rows, activeId]);
+  }, [activeId, activeTake?.userAudio, activeTake?.assistantAudio]);
 
   const takes: HistoryTake[] = useMemo(
     () =>
@@ -212,7 +214,10 @@ export function LocalHistoryPanel({ baseUrl }: { baseUrl: string }) {
   return (
     <div className="w-full">
       {readError && <p role="alert">{t("liveHistory.openFailed")}</p>}
-      {activeTake?.userAudio && activeTake.assistantAudio && (
+      <LiveHistory
+        takes={takes}
+        selectedId={activeId}
+        selectedActions={activeTake?.userAudio && activeTake.assistantAudio && (
         <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
           <button type="button" disabled={transcribing} onClick={() => void transcribe()} className="rounded-lg border border-white/15 px-3 py-2 disabled:opacity-50">
             {t(transcribing ? "liveHistory.transcribing" : "liveHistory.transcribeLocal")}
@@ -222,9 +227,6 @@ export function LocalHistoryPanel({ baseUrl }: { baseUrl: string }) {
           {transcriptionStatus && <span role="status">{transcriptionStatus}</span>}
         </div>
       )}
-      <LiveHistory
-        takes={takes}
-        selectedId={activeId}
         onSelectId={setSelectedId}
         retentionLimit={limit}
         onTogglePin={async (id, pinned) => {
@@ -252,16 +254,25 @@ export function LocalHistoryPanel({ baseUrl }: { baseUrl: string }) {
   );
 }
 
-function RecordRow({ row, remove }: { row: LiveRecord; remove: () => void }) {
+function RecordRow({ row, remove, expanded, toggle }: { row: LiveRecord; remove: () => void; expanded: boolean; toggle: () => void }) {
   const { t } = useI18n();
   const [url, setUrl] = useState("");
   useEffect(() => {
+    if (!expanded) { setUrl(""); return; }
     const value = URL.createObjectURL(row.audio);
     setUrl(value);
     return () => URL.revokeObjectURL(value);
-  }, [row.audio]);
+  }, [expanded, row.audio]);
   return (
-    <li className="space-y-2 border-b border-white/10 py-4">
+    <li className="rounded-xl border border-[var(--border-glass)] bg-[var(--bg-input)]">
+      <button type="button" aria-expanded={expanded} onClick={toggle}
+        className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2.5 text-left text-[var(--text-primary)] hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-500">
+        <span className="min-w-0 grow basis-32 truncate text-sm font-semibold">{row.title}</span>
+        <time dateTime={row.createdAt} className="text-xs text-[var(--text-secondary)]">{new Date(row.createdAt).toLocaleString()}</time>
+        <span className="text-xs tabular-nums text-[var(--text-secondary)]">{historyTime(row.durationSeconds)}</span>
+        <ChevronDown aria-hidden="true" className={"ml-auto h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none" + (expanded ? " rotate-180" : "")} />
+      </button>
+      {expanded && <div className="space-y-2 border-t border-[var(--border-glass)] p-3 sm:p-4">
       <div className="flex flex-wrap items-center gap-3 text-xs">
         <strong>{row.title}</strong>
         <time className="mr-auto">{new Date(row.createdAt).toLocaleString()}</time>
@@ -273,6 +284,7 @@ function RecordRow({ row, remove }: { row: LiveRecord; remove: () => void }) {
         </button>
       </div>
       {url && <audio controls preload="none" className="w-full" src={url} />}
+      </div>}
     </li>
   );
 }
@@ -281,13 +293,14 @@ export function RecordsPanel() {
   const { t } = useI18n();
   const [rows, setRows] = useState<LiveRecord[]>([]);
   const [failed, setFailed] = useState(false);
+  const [expandedId, setExpandedId] = useState<string>();
   useEffect(() => { void listLiveRecords().then(setRows).catch(() => setFailed(true)); }, []);
   return <section>
     <h2 className="font-semibold">{t("live.records")}</h2>
     <p className="text-sm opacity-75">{t("live.recordLimit")}</p>
     {failed && <p role="alert">{t("liveHistory.openFailed")}</p>}
     {!failed && !rows.length && <p className="py-5">{t("live.emptyRecords")}</p>}
-    <ul>{rows.map(row => <RecordRow key={row.id} row={row} remove={() => {
+    <ul className="mt-3 space-y-2">{rows.map(row => <RecordRow key={row.id} row={row} expanded={expandedId === row.id} toggle={() => setExpandedId(id => id === row.id ? undefined : row.id)} remove={() => {
       void deleteLiveRecord(row.id).then(() => setRows(list => list.filter(item => item.id !== row.id)))
         .catch(() => setFailed(true));
     }} />)}</ul>
