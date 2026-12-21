@@ -2,8 +2,21 @@
 from pathlib import Path
 import math
 import subprocess
+import sys
 import tempfile
 import wave
+
+
+def _hidden_subprocess_kwargs() -> dict:
+    if sys.platform != "win32":
+        return {}
+    kwargs: dict = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    if hasattr(subprocess, "STARTUPINFO"):
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = subprocess.SW_HIDE
+        kwargs["startupinfo"] = si
+    return kwargs
 
 def _file(value):
     path = Path(value)
@@ -34,7 +47,8 @@ def synthesize(executable, weights, tokenizer, text, *, timeout=180, cuda_layers
             argv += ["--cuda", "0"]
         try:
             subprocess.run(argv, cwd=tmp, check=True, timeout=timeout, shell=False,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           **_hidden_subprocess_kwargs())
         except (subprocess.SubprocessError, OSError):
             raise RuntimeError("Local S2 synthesis failed or timed out") from None
         try:

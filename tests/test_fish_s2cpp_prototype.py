@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import tempfile
 import unittest
 import wave
@@ -19,6 +20,14 @@ class S2PrototypeTest(unittest.TestCase):
                 output = Path(argv[argv.index("--output")+1])
                 seen.append(output)
                 self.assertFalse(kw["shell"])
+                self.assertIs(kw["stdin"], subprocess.DEVNULL)
+                if sys.platform == "win32":
+                    self.assertEqual(kw["creationflags"], getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    if hasattr(subprocess, "STARTUPINFO"):
+                        si = kw.get("startupinfo")
+                        self.assertIsNotNone(si)
+                        self.assertTrue(si.dwFlags & subprocess.STARTF_USESHOWWINDOW)
+                        self.assertEqual(si.wShowWindow, subprocess.SW_HIDE)
                 self.assertEqual(argv[argv.index("--text")+1], 'Literal & "prueba"')
                 self.assertNotIn("--cuda", argv)
                 self.assertEqual(argv[argv.index("--gpu-layers")+1], "0")

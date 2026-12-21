@@ -375,3 +375,55 @@ def test_phonon_and_s2cpp_dynamic_availability_and_dispatch(tmp_path: Path, monk
     assert name_s == "Fish S2 Pro (community GGUF)" and res_s["duration_s"] == 0.5
 
     assert calls == [("phonon", phonon_dir), ("s2cpp", s2_dir)]
+
+
+def test_profileless_tts_and_builtin_voices_for_new_engines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.orchestrator import fish_s2cpp_engine, phonon_engine
+
+    models_dir = tmp_path / "models"
+    settings = AppSettings(models_dir=str(models_dir))
+
+    phonon_entry, phonon_dir = _seed_variant_files(models_dir, "phonon-40m-es", ["q8"])
+    s2_entry, _s2_dir = _seed_variant_files(models_dir, "fish-s2-pro-gguf", ["q4_k_m"])
+    (phonon_dir / "ana-es.safetensors").write_bytes(b"safe")
+    (phonon_dir / "default-voice.safetensors").write_bytes(b"safe")
+
+    # Absent binaries -> profileless synthesis blocked
+    monkeypatch.setattr(phonon_engine, "is_available", lambda *a, **kw: False)
+    monkeypatch.setattr(fish_s2cpp_engine, "is_available", lambda *a, **kw: False)
+    cat_off = {e.id: e for e in downloader.build_catalog(settings)}
+    assert main._supports_profileless_tts(cat_off["phonon-40m-es"], "cpu") is False
+    assert main._supports_profileless_tts(cat_off["fish-s2-pro-gguf"], "cpu") is False
+
+    # Present binaries -> profileless synthesis allowed and context resolves without 404
+    monkeypatch.setattr(phonon_engine, "is_available", lambda *a, **kw: True)
+    monkeypatch.setattr(fish_s2cpp_engine, "is_available", lambda *a, **kw: True)
+    monkeypatch.setattr(crispasr, "supports_engine", lambda *a, **kw: True)
+    cat_on = {e.id: e for e in downloader.build_catalog(settings)}
+    assert main._supports_profileless_tts(cat_on["phonon-40m-es"], "cpu") is True
+    assert main._supports_profileless_tts(cat_on["fish-s2-pro-gguf"], "cpu") is True
+    assert main._supports_profileless_tts(cat_on["omnivoice-gguf"], "cpu") is True
+    assert main._supports_profileless_tts(cat_on["voxcpm2-gguf"], "cpu") is True
+
+    monkeypatch.setattr(
+        main,
+        "load_settings",
+        lambda: settings.model_copy(update={"active_tts_model": "phonon-40m-es-q8", "tts_device": "cpu"}),
+    )
+    ctx_p = main._resolve_tts_context(main.SynthesizeRequest(profile_id="builtin", text="Hola"))
+    assert ctx_p[0] == "Hola" and ctx_p[2] is None
+
+    phonon_voices = main.list_tts_builtin_voices(model_id="phonon-40m-es")["voices"]
+    assert phonon_voices[0]["id"] == "default-voice"
+    assert [v["id"] for v in phonon_voices] == ["default-voice", "ana-es"]
+
+    monkeypatch.setattr(
+        main,
+        "load_settings",
+        lambda: settings.model_copy(update={"active_tts_model": "fish-s2-pro-gguf-q4_k_m", "tts_device": "cpu"}),
+    )
+    ctx_s = main._resolve_tts_context(main.SynthesizeRequest(profile_id="builtin", text="Hola"))
+    assert ctx_s[0] == "Hola" and ctx_s[2] is None
+    s2_voices = main.list_tts_builtin_voices(model_id="fish-s2-pro-gguf")["voices"]
+    assert s2_voices == [{"id": "default", "label": "Default (Fish S2 Pro)"}]
+    assert phonon_entry.installed is True and s2_entry.installed is True

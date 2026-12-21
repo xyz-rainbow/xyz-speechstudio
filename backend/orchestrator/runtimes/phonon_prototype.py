@@ -3,10 +3,23 @@ from pathlib import Path
 import math
 import os
 import subprocess
+import sys
 import tempfile
 import wave
 
 MAX_WAV = 24_000 * 2 * 120 + 65536
+
+
+def _hidden_subprocess_kwargs() -> dict:
+    if sys.platform != "win32":
+        return {}
+    kwargs: dict = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    if hasattr(subprocess, "STARTUPINFO"):
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = subprocess.SW_HIDE
+        kwargs["startupinfo"] = si
+    return kwargs
 
 
 def _local(path: Path, *, folder: bool = False) -> Path:
@@ -44,8 +57,9 @@ def synthesize_local_phonon(executable: Path, model_dir: Path, voice: Path,
         runner([str(exe), "--model", str(model), "--lang", "es", "--quant", "q8",
                 "--device", "cpu", "--threads", "2", "--voice", str(embedding),
                 "--file", str(input_file), "-o", str(output)], cwd=folder, env=env,
-               timeout=timeout, check=True, shell=False, stdout=subprocess.DEVNULL,
-               stderr=subprocess.DEVNULL)
+               timeout=timeout, check=True, shell=False, stdin=subprocess.DEVNULL,
+               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+               **_hidden_subprocess_kwargs())
         if not output.is_file() or output.is_symlink() or not 44 < output.stat().st_size <= MAX_WAV:
             raise ValueError("Invalid or oversized WAV")
         with wave.open(str(output), "rb") as wav:

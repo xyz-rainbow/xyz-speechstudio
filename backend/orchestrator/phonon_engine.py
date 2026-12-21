@@ -97,6 +97,35 @@ def resolve_voice_embedding(model_dir: Path, voice: Optional[str] = None) -> Pat
     )
 
 
+def list_voices(model_dir: Optional[Path]) -> list[dict[str, str]]:
+    """List available local `.safetensors` voice embeddings inside `model_dir`."""
+    if model_dir is None:
+        return []
+    try:
+        base = model_dir.resolve(strict=True)
+    except OSError:
+        return []
+    if not base.is_dir():
+        return []
+    files = [
+        p
+        for p in base.iterdir()
+        if p.suffix.lower() == ".safetensors" and not p.is_symlink() and p.is_file()
+    ]
+    files.sort(key=lambda p: (0 if p.stem == "default-voice" else 1, p.stem.lower()))
+    return [
+        {
+            "id": p.stem,
+            "label": (
+                "Default (es)"
+                if p.stem == "default-voice"
+                else p.stem.replace("-", " ").replace("_", " ").title()
+            ),
+        }
+        for p in files
+    ]
+
+
 def synthesize_tts(
     *,
     text: str,
@@ -110,8 +139,8 @@ def synthesize_tts(
     exe = resolve_phonon_bin(app_root)
     if exe is None:
         raise FileNotFoundError(
-            "Phonon runtime (ptts) is not installed. Place ptts(.exe) in runtime/bin/ptts/ "
-            "or install ptts from gradium-ai/xn-ptts."
+            "Phonon runtime (ptts) is not installed. Install ptts from the Models view "
+            "or place ptts(.exe) in runtime/bin/ptts/."
         )
     embedding = resolve_voice_embedding(model_dir, voice)
     DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)

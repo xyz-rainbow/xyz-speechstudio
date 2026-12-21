@@ -2000,6 +2000,15 @@ def list_tts_builtin_voices(model_id: Optional[str] = None, language: Optional[s
         iso = _lang_iso(language or "Spanish")
         items = VOICES_BY_LANG.get(iso) or VOICES_BY_LANG["en"]
         return {"voices": [{"id": v, "label": f"{v.capitalize()} ({iso})"} for v in items]}
+    if entry.engine == "phonon-40m-es":
+        from . import phonon_engine
+
+        model_dir = Path(entry.install_dir) if entry.install_dir else None
+        return {"voices": phonon_engine.list_voices(model_dir)}
+    if entry.engine == "fish-s2-pro-gguf":
+        return {
+            "voices": [{"id": "default", "label": "Default (Fish S2 Pro)"}] if entry.installed else []
+        }
     model_dir = Path(entry.install_dir) if entry.install_dir else None
     return {
         "voices": crispasr.list_builtin_voices(
@@ -2053,10 +2062,13 @@ def _supports_profileless_tts(entry, device: str = "gpu") -> bool:
         return False
     if entry.engine in ("kitten", "espeak", "sapi5"):
         return True
+    if entry.engine in ("phonon-40m-es", "fish-s2-pro-gguf"):
+        return bool(entry.runtime_supported)
     model_dir = Path(entry.install_dir) if entry.install_dir else None
     return crispasr.supports_engine(entry.engine, model_dir=model_dir, device=device) and (
         (entry.capabilities.voice_mode if entry.capabilities else "") == "builtin_voices"
         or (entry.engine in ("f5", "f5-tts") and "gguf" in entry.id.lower())
+        or entry.engine in ("omnivoice", "voxcpm2-tts")
     )
 
 
@@ -2572,6 +2584,7 @@ def openai_speech(request: Request, req: SpeechRequest):
             out_path=tmp_wav,
             seed=req.seed,
             force_stop_captions=False,
+            voice=(req.voice if prof is None and req.voice else None),
         )
         return Response(content=tmp_wav.read_bytes(), media_type="audio/wav")
     finally:

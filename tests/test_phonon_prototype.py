@@ -1,4 +1,6 @@
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 import wave
@@ -19,6 +21,14 @@ class PhononPrototypeTests(unittest.TestCase):
 
             def runner(argv, **flags):
                 self.assertFalse(flags["shell"])
+                self.assertIs(flags["stdin"], subprocess.DEVNULL)
+                if sys.platform == "win32":
+                    self.assertEqual(flags["creationflags"], getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    if hasattr(subprocess, "STARTUPINFO"):
+                        si = flags.get("startupinfo")
+                        self.assertIsNotNone(si)
+                        self.assertTrue(si.dwFlags & subprocess.STARTF_USESHOWWINDOW)
+                        self.assertEqual(si.wShowWindow, subprocess.SW_HIDE)
                 self.assertEqual(flags["env"]["HF_HUB_OFFLINE"], "1")
                 self.assertTrue(Path(argv[argv.index("--model") + 1]).samefile(model))
                 self.assertEqual(argv[argv.index("--device") + 1], "cpu")
