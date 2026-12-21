@@ -43,6 +43,8 @@ def _seed_variant_files(models_dir: Path, entry_id: str, quant_ids: list[str]) -
         ("cosyvoice3-0.5b-gguf", "q4_k", "f16"),
         ("orpheus-3b-gguf", "q4_k", "q8_0"),
         ("kokoro-82m", "f16", "q8_0"),
+        ("omnivoice-gguf", "q4_k", "q8_0"),
+        ("voxcpm2-gguf", "q4_k", "q8_0"),
     ],
 )
 def test_multi_variant_install_switch_restart_synth_and_safe_delete(
@@ -83,7 +85,7 @@ def test_multi_variant_install_switch_restart_synth_and_safe_delete(
                 device="cpu",
             )
             assert captured["model_path"] == model_dir / q_spec.files[0]
-            if len(q_spec.files) > 1 and reloaded.engine in ("chatterbox", "chatterbox-turbo", "indextts", "cosyvoice3-tts"):
+            if len(q_spec.files) > 1 and reloaded.engine in ("chatterbox", "chatterbox-turbo", "indextts", "cosyvoice3-tts", "omnivoice"):
                 assert captured["codec_path"] == model_dir / q_spec.files[1]
         else:
             talker, codec, resolved_id = downloader.resolve_qwen_paths(restarted_settings)
@@ -284,3 +286,92 @@ def test_kitten_int8_vs_int4_selection_passed_to_worker(tmp_path: Path, monkeypa
     assert handle.model_id == "kitten-tts-2-mini-int4"
     assert Path(captured["load_json"]["model_dir"]) == kdir
     assert captured["load_json"]["model_file"] == "kitten_tts_2_mini_int4.onnx"
+
+
+def test_crispasr_commands_for_omnivoice_and_voxcpm2(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "crispasr.exe"
+    fake_bin.write_bytes(b"bin")
+    omni_main = tmp_path / "omnivoice-q8_0.gguf"
+    omni_tok = tmp_path / "omnivoice-tokenizer-f16.gguf"
+    omni_main.write_bytes(b"GGUF")
+    omni_tok.write_bytes(b"GGUF")
+    vox_main = tmp_path / "voxcpm2-q8_0.gguf"
+    vox_main.write_bytes(b"GGUF")
+    out_wav = tmp_path / "out.wav"
+
+    assert crispasr.find_gguf_model(tmp_path, engine="omnivoice") == omni_main
+
+    omni_cmd = crispasr.build_tts_command(
+        binary=fake_bin,
+        engine="omnivoice",
+        text="Hola mundo",
+        out_path=out_wav,
+        language="es",
+        model_path=omni_main,
+        extra_args=["--codec-model", str(omni_tok)],
+    )
+    assert omni_cmd[omni_cmd.index("--backend") + 1] == "omnivoice"
+    assert omni_cmd[omni_cmd.index("--codec-model") + 1] == str(omni_tok)
+
+    vox_cmd = crispasr.build_tts_command(
+        binary=fake_bin,
+        engine="voxcpm2-tts",
+        text="Hola mundo",
+        out_path=out_wav,
+        language="es",
+        model_path=vox_main,
+    )
+    assert vox_cmd[vox_cmd.index("--backend") + 1] == "voxcpm2-tts"
+
+
+def test_phonon_and_s2cpp_dynamic_availability_and_dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.orchestrator import fish_s2cpp_engine, phonon_engine
+
+    models_dir = tmp_path / "models"
+    settings = AppSettings(models_dir=str(models_dir))
+
+    # Absent binaries → stay honestly download_only
+    monkeypatch.setattr(phonon_engine, "is_available", lambda *a, **kw: False)
+    monkeypatch.setattr(fish_s2cpp_engine, "is_available", lambda *a, **kw: False)
+    cat_off = {e.id: e for e in downloader.build_catalog(settings)}
+    assert cat_off["phonon-40m-es"].runtime_supported is False
+    assert cat_off["phonon-40m-es"].download_only is True
+    assert cat_off["fish-s2-pro-gguf"].runtime_supported is False
+    assert cat_off["fish-s2-pro-gguf"].download_only is True
+
+    # Present binaries → flip to runtime_supported=True, download_only=False
+    monkeypatch.setattr(phonon_engine, "is_available", lambda *a, **kw: True)
+    monkeypatch.setattr(fish_s2cpp_engine, "is_available", lambda *a, **kw: True)
+    cat_on = {e.id: e for e in downloader.build_catalog(settings)}
+    assert cat_on["phonon-40m-es"].runtime_supported is True
+    assert cat_on["phonon-40m-es"].download_only is False
+    assert cat_on["fish-s2-pro-gguf"].runtime_supported is True
+    assert cat_on["fish-s2-pro-gguf"].download_only is False
+
+    # Seed model files and verify _run_tts dispatches cleanly to both adapters
+    phonon_entry, phonon_dir = _seed_variant_files(models_dir, "phonon-40m-es", ["q8"])
+    s2_entry, s2_dir = _seed_variant_files(models_dir, "fish-s2-pro-gguf", ["q4_k_m"])
+    assert phonon_entry.installed is True
+    assert s2_entry.installed is True
+
+    calls: list[tuple[str, Path]] = []
+    monkeypatch.setattr(
+        phonon_engine,
+        "synthesize_tts",
+        lambda **kw: calls.append(("phonon", kw["model_dir"])) or {"duration_s": 0.4, "sr": 24000, "out_path": str(kw["out_path"])},
+    )
+    monkeypatch.setattr(
+        fish_s2cpp_engine,
+        "synthesize_tts",
+        lambda **kw: calls.append(("s2cpp", kw["model_dir"])) or {"duration_s": 0.5, "sr": 44100, "out_path": str(kw["out_path"])},
+    )
+
+    monkeypatch.setattr(main, "load_settings", lambda: settings.model_copy(update={"active_tts_model": "phonon-40m-es-q8", "tts_device": "cpu"}))
+    res_p, name_p = main._run_tts(prof=None, text="Hola", lang="es", out_path=tmp_path / "p.wav", seed=-1, force_stop_captions=False)
+    assert name_p == "Phonon 40M ES" and res_p["duration_s"] == 0.4
+
+    monkeypatch.setattr(main, "load_settings", lambda: settings.model_copy(update={"active_tts_model": "fish-s2-pro-gguf-q4_k_m", "tts_device": "cpu"}))
+    res_s, name_s = main._run_tts(prof=None, text="Hola", lang="es", out_path=tmp_path / "s.wav", seed=-1, force_stop_captions=False)
+    assert name_s == "Fish S2 Pro (community GGUF)" and res_s["duration_s"] == 0.5
+
+    assert calls == [("phonon", phonon_dir), ("s2cpp", s2_dir)]

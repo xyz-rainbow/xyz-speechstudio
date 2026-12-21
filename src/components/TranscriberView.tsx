@@ -90,7 +90,8 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
   useEffect(() => {
     if (active) return;
     if (stopRef.current) stopRef.current();
-    else generationRef.current++;
+    generationRef.current++;
+    setPending(0);
     setStarting(false);
   }, [active]);
   useEffect(() => {

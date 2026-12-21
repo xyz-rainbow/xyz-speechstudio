@@ -1,3 +1,4 @@
+import { CatalogModelCard } from "./CatalogModelCard";
 import { liveFit, liveQuantOptions } from "../utils/liveQuants";
 import React, { useMemo } from "react";
 import { Cpu, Download, Loader2, Plus, Power, Radio, Trash2 } from "lucide-react";
@@ -8,6 +9,7 @@ import {
   ejectWorker,
   installManagedRuntime,
   startModelDownload,
+  uninstallSpeechCpp,
 } from "../services/api";
 import type {
   AppSettings,
@@ -52,6 +54,7 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
   const [quantPick, setQuantPick] = React.useState<Record<string, string>>({});
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [confirmEngineRemoval, setConfirmEngineRemoval] = React.useState(false);
 
   const activeJobFor = (modelId: string) =>
     downloads.find(
@@ -75,6 +78,24 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
   const runtimeBusy =
     busyId === "runtime" ||
     (installJob && ["queued", "downloading", "verifying", "extracting"].includes(installJob.status));
+
+  const canRemoveEngine = speechCpp?.can_uninstall === true && speechCpp.binary_source === "user_data";
+  const removeEngineDisabled = !canRemoveEngine || !!runtimeBusy || speechCpp?.running || !!busyId;
+  const handleRemoveEngine = async () => {
+    if (!baseUrl || removeEngineDisabled) return;
+    setBusyId("remove-runtime");
+    setError(null);
+    try {
+      await uninstallSpeechCpp(baseUrl);
+      setConfirmEngineRemoval(false);
+      await onRefresh();
+    } catch (err) {
+      setConfirmEngineRemoval(false);
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleInstallRuntime = async () => {
     if (!baseUrl) return;
@@ -165,6 +186,13 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {canRemoveEngine && (
+            <button type="button" disabled={removeEngineDisabled} onClick={() => setConfirmEngineRemoval(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/10 px-3 py-1 text-[11px] font-medium text-rose-200 disabled:opacity-40"
+              title={speechCpp?.running ? t("models.runtimeRemoveStopFirst") : undefined}>
+              <Trash2 className="h-3 w-3" />{t("models.runtimeRemove")}
+            </button>
+          )}
           {!speechCpp?.binary_ready && (
             <button
               type="button"
@@ -191,6 +219,23 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
         </div>
       )}
 
+      {confirmEngineRemoval && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4" role="dialog" aria-modal="true" aria-label={t("models.runtimeRemove")}>
+          <GlassCard className="flex w-full max-w-sm flex-col gap-3 p-4">
+            <h3 className="text-sm font-semibold">{t("models.runtimeRemove")}</h3>
+            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{t("models.runtimeRemoveBody")}</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" autoFocus disabled={busyId === "remove-runtime"} onClick={() => setConfirmEngineRemoval(false)}
+                className="rounded-full border border-white/15 px-3 py-1.5 text-xs">{t("models.cancel")}</button>
+              <button type="button" disabled={removeEngineDisabled} onClick={handleRemoveEngine}
+                className="rounded-full border border-rose-500/60 bg-rose-500/20 px-3 py-1.5 text-xs text-rose-200 disabled:opacity-40">
+                {t("models.confirmRemove")}
+              </button>
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
       {/* Cards grid */}
       <div className="models-card-grid grid gap-3">
         {visibleModels.map((entry) => {
@@ -202,25 +247,32 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
             entry.quants[0]?.id ||
             "";
           const chosenQ = entry.quants.find((q) => q.id === defaultQuant) || entry.quants[0];
-          const isActive = settings.active_live_model === entry.id && entry.installed;
+          const isSelected = (settings.live_source ?? "local") === "local" && settings.active_live_model === entry.id && entry.installed;
+          const isRunning = speechCpp?.running === true && speechCpp.model_id === entry.id;
+          const isSelectedVariant = isSelected && defaultQuant === (settings.active_live_quant || entry.installed_quant || defaultQuant);
           const quantOptions = liveQuantOptions(entry, vram, t);
           const fit = liveFit(chosenQ?.vram_mib ?? entry.vram_mib, vram);
 
           return (
-            <div
+            <CatalogModelCard
               key={entry.id}
               className={clsx(
-                "model-card rounded-2xl border p-3.5 flex flex-col gap-2.5 transition-colors",
-                isActive && "ring-1 ring-purple-400/50"
+                "transition-colors",
+                isSelected && "ring-1 ring-purple-400/50"
               )}
               style={{
-                borderColor: isActive ? "var(--border-neon)" : "var(--border-glass)",
+                borderColor: isSelected ? "var(--border-neon)" : "var(--border-glass)",
                 backgroundColor: "var(--bg-input)",
               }}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold truncate">{entry.name}</div>{(isActive || entry.installed) && <div className="mt-1 text-[11px] font-medium text-emerald-400">{t(isActive ? "models.active" : "models.installedBadge")}</div>}
+                  <div className="text-sm font-semibold truncate">{entry.name}</div>
+                  {(isRunning || entry.installed) && (
+                    <div className="mt-1 text-[11px] font-medium text-emerald-400">
+                      {t(isRunning ? "models.liveEngineRunning" : "models.installedBadge")}
+                    </div>
+                  )}
                   <div className="text-[11px] font-mono truncate" style={{ color: "var(--text-muted)" }}>
                     {entry.repo_id}
                   </div>
@@ -313,6 +365,7 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
                   {entry.installed_quants.includes(defaultQuant) || (entry.installed && entry.custom) ? (
                     <button
                       type="button"
+                      disabled={isSelectedVariant}
                       onClick={() =>
                         void onSaveSettings({
                           ...settings,
@@ -323,12 +376,12 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
                       }
                       className={clsx(
                         "flex-1 h-8 rounded-full border text-xs font-medium transition-colors",
-                        isActive
+                        isSelectedVariant
                           ? "border-purple-400/60 bg-purple-500/20 text-purple-200"
                           : "border-white/15 bg-white/5 hover:border-cyan-400/45"
                       )}
                     >
-                      {isActive ? t("models.active") : t("models.select")}
+                      {t(isSelectedVariant ? "models.liveModelSelected" : "models.select")}
                     </button>
                   ) : (
                     <button
@@ -369,7 +422,7 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
                   )}
                 </div>
               )}
-            </div>
+            </CatalogModelCard>
           );
         })}
 

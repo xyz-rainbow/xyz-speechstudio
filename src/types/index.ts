@@ -14,7 +14,7 @@ export type DeviceMode = "gpu" | "cpu";
 export type SourceMode = "local" | "endpoint";
 export type ThemeMode = "dark" | "light";
 export type AccentPreset = "cyber" | "emerald" | "amber" | "rose";
-export type EngineKind = "qwen" | "xtts" | "f5" | "fish" | "chatterbox" | "chatterbox-turbo" | "cosyvoice3-tts" | "orpheus" | "indextts";
+export type EngineKind = "qwen" | "xtts" | "f5" | "fish" | "chatterbox" | "chatterbox-turbo" | "cosyvoice3-tts" | "orpheus" | "indextts" | "omnivoice" | "voxcpm2-tts";
 export type EndpointProtocol = "openai" | "elevenlabs" | "deepgram" | "realtime_ws";
 export type CloseBehavior = "ask" | "minimize" | "quit";
 
@@ -347,6 +347,7 @@ export interface RuntimeInstallJob {
 }
 
 export interface ManagedRuntimeStatus {
+  can_uninstall?: boolean;
   family: string;
   engine: string;
   binary_ready: boolean;

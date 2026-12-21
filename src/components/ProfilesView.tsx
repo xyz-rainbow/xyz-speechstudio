@@ -376,6 +376,12 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
     if (catalog.some((m) => m.kind === "tts" && m.engine === "indextts" && m.installed && m.runtime_supported)) {
       list.push({ value: "indextts", label: "IndexTTS 1.5" });
     }
+    if (catalog.some((m) => m.kind === "tts" && m.engine === "omnivoice" && m.installed && m.runtime_supported)) {
+      list.push({ value: "omnivoice", label: "OmniVoice" });
+    }
+    if (catalog.some((m) => m.kind === "tts" && m.engine === "voxcpm2-tts" && m.installed && m.runtime_supported)) {
+      list.push({ value: "voxcpm2-tts", label: "VoxCPM2" });
+    }
     if (catalog.some((m) => m.kind === "tts" && (m.engine === "f5-tts" || m.engine === "f5") && m.installed && m.runtime_supported)) {
       list.push({ value: "f5", label: "F5-TTS" });
     }

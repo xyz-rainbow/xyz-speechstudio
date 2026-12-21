@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import ipaddress
 import json
+import shutil
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -22,9 +25,16 @@ RUNTIME_JSON_PATH = DATA_DIR / "runtime.json"
 
 
 def reject_public_bind_without_token(bind_host: str, token: str) -> None:
-    """Listening on every interface without a bearer token is rejected."""
-    if bind_host == "0.0.0.0" and not (token or "").strip():
-        raise ValueError("api_bearer_token is required when api_bind_host is 0.0.0.0")
+    """Listening on any non-loopback interface without a bearer token is rejected."""
+    host = (bind_host or "").strip()
+    is_loopback = host.lower() == "localhost"
+    if not is_loopback:
+        try:
+            is_loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_loopback = False
+    if not is_loopback and not (token or "").strip():
+        raise ValueError(f"api_bearer_token is required when api_bind_host is {host}")
 
 
 def repair_open_lan_bind(raw: dict) -> dict | None:
@@ -113,6 +123,12 @@ def load_settings() -> AppSettings:
                         settings = None
                     else:
                         return save_settings(settings)
+        # Preserve unreadable or invalid user settings before resetting to defaults.
+        try:
+            backup_path = SETTINGS_PATH.with_name(f"settings.json.bak.{int(time.time())}")
+            shutil.copy2(SETTINGS_PATH, backup_path)
+        except OSError:
+            pass
     settings = AppSettings()
     return save_settings(settings)
 

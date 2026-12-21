@@ -229,19 +229,33 @@ fn capture_loop(
             return Ok(());
         }
 
-        let (mut socket, _) = connect(ws_url.as_str()).map_err(|err| err.to_string())?;
+        let (mut socket, _) = match connect(ws_url.as_str()) {
+            Ok(pair) => pair,
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                parec_pid.store(0, Ordering::SeqCst);
+                return Err(err.to_string());
+            }
+        };
         if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
-            stream
-                .set_read_timeout(Some(Duration::from_millis(40)))
-                .map_err(|err| err.to_string())?;
+            if let Err(err) = stream.set_read_timeout(Some(Duration::from_millis(40))) {
+                let _ = child.kill();
+                let _ = child.wait();
+                parec_pid.store(0, Ordering::SeqCst);
+                return Err(err.to_string());
+            }
         }
         let start = format!(
             "{{\"type\":\"start\",\"language\":{}}}",
             serde_json::to_string(&language).unwrap_or_else(|_| "\"auto\"".into())
         );
-        socket
-            .send(Message::Text(start))
-            .map_err(|err| err.to_string())?;
+        if let Err(err) = socket.send(Message::Text(start)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            parec_pid.store(0, Ordering::SeqCst);
+            return Err(err.to_string());
+        }
         // UI waits for this before marking the session active.
         emit_json(&app, r#"{"type":"status","text":"started"}"#);
         let socket = Arc::new(Mutex::new(socket));

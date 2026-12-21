@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -60,6 +61,30 @@ _ENGINE_DEFAULTS: dict[str, dict[str, Any]] = {
         "voice_mode": "clone_profile",
         "quant_policy": "gguf",
         "languages": ["zh", "en"],
+    },
+    "omnivoice": {
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "gguf",
+        "languages": ["en", "zh", "es", "fr", "de", "ja", "ko", "it", "pt", "ru"],
+    },
+    "voxcpm2-tts": {
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "gguf",
+        "languages": ["en", "zh", "es", "fr", "de", "ja", "ko", "it", "pt", "ru"],
+    },
+    "phonon-40m-es": {
+        "install_mode": "shared_weights",
+        "voice_mode": "builtin_voices",
+        "quant_policy": "gguf",
+        "languages": ["es"],
+    },
+    "fish-s2-pro-gguf": {
+        "install_mode": "shared_weights",
+        "voice_mode": "builtin_voices",
+        "quant_policy": "gguf",
+        "languages": ["en", "zh", "ja", "de", "fr", "es", "ko", "ar", "ru", "nl", "it", "pl", "pt"],
     },
     "xtts": {
         "install_mode": "shared_weights",
@@ -419,8 +444,22 @@ def uninstall_language_pack(
     """
     deleted: list[str] = []
     lang = language.strip().lower()
+    fam = (family_id or "").strip().lower()
     if not lang:
         raise ValueError("language is required")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", fam):
+        raise ValueError(f"Unsafe family_id: {family_id}")
+    if not re.fullmatch(r"[a-z]{2,3}(?:-[a-z0-9]{2,8})?", lang):
+        raise ValueError(f"Unsafe language code: {language}")
+    family_id = fam
+    tts_root = (models_root / "tts").resolve()
+
+    def _safe_within_tts(candidate: Path) -> bool:
+        try:
+            resolved = candidate.resolve()
+            return resolved != tts_root and resolved.is_relative_to(tts_root)
+        except (OSError, ValueError):
+            return False
 
     if install_mode == "shared_weights":
         return deleted
@@ -441,7 +480,7 @@ def uninstall_language_pack(
                 continue
             for name in spec.get("dir_names", [spec["id"]]):
                 target = models_root / "tts" / name
-                if target.is_dir():
+                if target.is_dir() and _safe_within_tts(target):
                     import shutil
 
                     shutil.rmtree(target, ignore_errors=True)
@@ -450,7 +489,7 @@ def uninstall_language_pack(
 
     # voices_pack
     family_dir = models_root / "tts" / family_id
-    if not family_dir.is_dir():
+    if not family_dir.is_dir() or not _safe_within_tts(family_dir):
         return deleted
     patterns = [
         f"voices_{lang}.npz",
@@ -461,6 +500,8 @@ def uninstall_language_pack(
     # here remove obvious packs and lang subdirs.
     for pat in patterns:
         path = family_dir / pat
+        if not _safe_within_tts(path):
+            continue
         if path.is_file():
             path.unlink(missing_ok=True)
             deleted.append(str(path))
@@ -471,7 +512,7 @@ def uninstall_language_pack(
             deleted.append(str(path))
     # Piper locale folders: es/es_ES/...
     for child in family_dir.iterdir():
-        if child.is_dir() and (
+        if child.is_dir() and _safe_within_tts(child) and (
             child.name == lang or child.name.startswith(f"{lang}_") or child.name.startswith(f"{lang}-")
         ):
             import shutil

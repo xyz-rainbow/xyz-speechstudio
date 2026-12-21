@@ -284,13 +284,35 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
     return Array.from(map.values());
   }, [catalog, kind]);
 
-  const PAGE_SIZE = 4;
-  const totalFeaturedPages = Math.max(1, Math.ceil(families.length / PAGE_SIZE));
+  const llmRefs = [
+    { id: "gemma-4-e2b-it", name: "Gemma 4 E2B", detail: "Q4_0", href: "https://gemma.ai/deployment/llamacpp/" },
+    { id: "gemma-4-e4b-it", name: "Gemma 4 E4B", detail: "Q4_0", href: "https://gemma.ai/deployment/llamacpp/" },
+    { id: "deepseek-r1-distill-qwen-7b", name: "DeepSeek R1 Distill Qwen 7B", detail: "Q4_K_M · 4.68 GB", href: "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF" },
+    { id: "qwen4-35b-a3b", name: "Qwen4-35B-A3B", detail: "GGUF · MoE", href: "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF" },
+    { id: "llama-4-scout", name: "Llama 4 Scout", detail: "Meta · MoE", href: "https://ai.meta.com/blog/llama-4-multimodal-intelligence/" },
+  ];
+  const availableIds = new Set(families.flatMap(family => family.variants.map(variant => variant.id)));
+  const featuredRows = [
+    ...families.map(family => ({ family } as const)),
+    ...(kind === "llm" ? llmRefs.filter(ref => !availableIds.has(ref.id)).map(ref => ({ ref } as const)) : []),
+  ];
+  if (kind === "llm" && vram?.available) {
+    const budget = Math.max(0, vram.free_mib - 400);
+    const capacity = Math.max(0, vram.total_mib - 400);
+    const score = (row: typeof featuredRows[number]) => {
+      if ("ref" in row) return 1;
+      const sizes = row.family.variants.flatMap(v => v.quants.map(q => q.vram_mib));
+      if (sizes.length && sizes.every(size => size > capacity)) return 2;
+      const fits = row.family.variants.some(v => v.runtime_supported && v.quants.some(q => q.vram_mib > 0 && q.vram_mib <= budget));
+      return fits ? 0 : 1;
+    };
+    featuredRows.sort((a, b) => score(a) - score(b));
+  }
+  const PAGE_SIZE = kind === "llm" ? 12 : 4;
+  const totalFeaturedPages = Math.max(1, Math.ceil(featuredRows.length / PAGE_SIZE));
   const safeFeaturedPage = Math.min(featuredPage, totalFeaturedPages);
-  const pagedFamilies = families.slice(
-    (safeFeaturedPage - 1) * PAGE_SIZE,
-    safeFeaturedPage * PAGE_SIZE
-  );
+  const pagedFamilies = featuredRows.slice((safeFeaturedPage - 1) * PAGE_SIZE, safeFeaturedPage * PAGE_SIZE);
+  const featuredCardClass = "rounded-2xl border p-3.5 flex flex-col gap-2.5";
 
   if (!open) return null;
 
@@ -610,7 +632,23 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
           {tab === "featured" && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {pagedFamilies.map((fam) => {
+                {pagedFamilies.map((row) => {
+                  if ("ref" in row) {
+                    const { ref } = row;
+                    return (
+                      <article key={ref.id} className={featuredCardClass}
+                        style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
+                        <div className="text-sm font-semibold">{ref.name}</div>
+                        <p className="text-[11px] leading-snug" style={{ color: "var(--text-secondary)" }}>{t("models.runtimeUnavailable")}</p>
+                        <span className="text-[10px] font-mono" style={{ color: "var(--text-muted)" }}>{t("models.quantization")}</span>
+                        <div className="rounded-xl border px-3 py-1.5 text-xs font-mono" style={{ borderColor: "var(--border-glass)" }}>{ref.detail}</div>
+                        <a href={ref.href} target="_blank" rel="noopener noreferrer"
+                          className="mt-auto inline-flex items-center justify-center rounded-xl border px-3 py-1.5 text-xs font-medium text-cyan-200 hover:border-cyan-400/60"
+                          style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }}>{t("models.communitySource")}</a>
+                      </article>
+                    );
+                  }
+                  const fam = row.family;
                   const installMode =
                     fam.variants[0]?.capabilities?.install_mode ?? "shared_weights";
                   const langs = familyLanguages(fam.variants);
@@ -654,6 +692,8 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                       "indextts",
                       "cosyvoice3-tts",
                       "orpheus",
+                      "omnivoice",
+                      "voxcpm2-tts",
                       "kokoro",
                       "piper",
                       "kitten",
@@ -674,7 +714,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                   return (
                     <div
                       key={fam.familyId}
-                      className="rounded-2xl border p-3.5 flex flex-col gap-2.5"
+                      className={featuredCardClass}
                       style={{
                         borderColor: variant.installed
                           ? "rgba(16,185,129,0.45)"
@@ -1006,26 +1046,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                   </button>
                 </div>
               )}
-              {kind === "llm" && <section className="space-y-2">
-                <h3 className="text-sm font-semibold">{t("models.communityFeatured")}</h3>
-                <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{t("models.communityUntested")}</p>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {([
-                    ["Gemma 4 E2B", "Q4_0", "compact", "https://gemma.ai/deployment/llamacpp/"],
-                    ["Gemma 4 E4B", "Q4_0", "compact", "https://gemma.ai/deployment/llamacpp/"],
-                    ["DeepSeek R1 Distill Qwen 7B", "Q4_K_M · 4.68 GB", "mid", "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF/tree/main"],
-                    ["Qwen4-35B-A3B", "GGUF · MoE", "large", "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"],
-                    ["Llama 4 Scout", "Meta · MoE", "large", "https://ai.meta.com/blog/llama-4-multimodal-intelligence/"],
-                  ] as const).map(([name, detail, tier, href]) => <article key={name}
-                    className="model-card rounded-2xl border p-3.5"
-                    style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
-                    <span className="text-[11px] font-medium text-cyan-300">{t("models.communityTier." + tier)}</span>
-                    <div><h4 className="text-sm font-semibold">{name}</h4>
-                      <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{detail}</p></div>
-                    <a href={href} target="_blank" rel="noopener noreferrer" className="mt-auto text-xs text-cyan-300 underline">{t("models.communitySource")}</a>
-                  </article>)}
-                </div>
-              </section>}
+
 
             </>
           )}

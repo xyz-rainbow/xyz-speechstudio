@@ -10,6 +10,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Literal, Optional
 
+import threading
+
 import websockets
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, StreamingResponse
@@ -241,6 +243,9 @@ def get_vram_status():
     return query_gpu_info()
 
 
+_speech_cpp_lifecycle_lock = threading.Lock()
+
+
 @router.get("/api/runtimes/status")
 def get_runtimes_status():
     settings = load_settings()
@@ -303,6 +308,9 @@ def test_llm_connection(req: LlmTestRequest):
 @router.post("/api/llm/load")
 def load_builtin_llm(req: LlmLoadRequest):
     settings = load_settings()
+    entry = next((m for m in downloader.build_catalog(settings) if m.id == req.model_id and m.kind == "llm"), None)
+    if entry is not None and entry.download_only:
+        raise HTTPException(status_code=501, detail="These model weights can be downloaded, but local runtime compatibility is not verified.")
     if not llama_cpp_manager.is_available():
         runtime_manager.start_install("llama.cpp")
         raise HTTPException(
@@ -541,6 +549,11 @@ def get_live_session_status():
 
 @router.post("/api/live/session/start")
 def start_live_session(req: LiveSessionStartRequest):
+    with _speech_cpp_lifecycle_lock:
+        return _start_live_session_locked(req)
+
+
+def _start_live_session_locked(req: LiveSessionStartRequest):
     settings = load_settings()
     if not speech_cpp_manager.is_available():
         runtime_manager.start_install("speech.cpp")
@@ -593,10 +606,25 @@ def start_live_session(req: LiveSessionStartRequest):
     return {"status": st, "evicted": evicted}
 
 
+@router.delete("/api/runtimes/speech.cpp")
+def uninstall_speech_cpp():
+    with _speech_cpp_lifecycle_lock:
+        if speech_cpp_manager.status()["running"]:
+            raise HTTPException(status_code=409, detail="Stop the live dialogue before removing speech.cpp.")
+        try:
+            removed = runtime_manager.uninstall_speech_cpp()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail="Cannot safely remove the managed speech.cpp runtime.") from exc
+        return {"removed": removed, "status": speech_cpp_manager.status()}
+
+
 @router.post("/api/live/session/stop")
 def stop_live_session():
-    stopped = speech_cpp_manager.eject()
-    return {"stopped": stopped}
+    with _speech_cpp_lifecycle_lock:
+        stopped = speech_cpp_manager.eject()
+        return {"stopped": stopped}
 
 
 @router.websocket("/api/live/session/ws")

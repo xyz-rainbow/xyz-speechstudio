@@ -358,14 +358,41 @@ fn update_tray(app: tauri::AppHandle, labels: tray::TrayLabels) -> Result<(), St
 
 #[tauri::command]
 fn reveal_in_explorer(path: String) -> Result<(), String> {
-    let p = std::path::Path::new(&path);
+    let trimmed = path.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("://")
+        || trimmed.starts_with("\\\\")
+        || trimmed.starts_with("//")
+    {
+        return Err("Invalid local path.".to_string());
+    }
+    let raw_path = std::path::Path::new(trimmed);
+    if !raw_path.exists() {
+        return Err("Path does not exist.".to_string());
+    }
+    let canonical = std::fs::canonicalize(raw_path).unwrap_or_else(|_| raw_path.to_path_buf());
+    let clean_str = {
+        let s = canonical.to_string_lossy();
+        #[cfg(windows)]
+        {
+            s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+        }
+        #[cfg(not(windows))]
+        {
+            s.to_string()
+        }
+    };
+    if clean_str.starts_with("\\\\") || clean_str.starts_with("//") {
+        return Err("Network paths are not allowed.".to_string());
+    }
+    let p = std::path::Path::new(&clean_str);
     #[cfg(windows)]
     {
         let mut cmd = Command::new("explorer");
         if p.is_file() {
-            cmd.arg(format!("/select,{}", path));
+            cmd.arg(format!("/select,{}", clean_str));
         } else {
-            cmd.arg(path);
+            cmd.arg(&clean_str);
         }
         cmd.spawn().map_err(|e| e.to_string())?;
         Ok(())
@@ -374,9 +401,9 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
     {
         let mut cmd = Command::new("open");
         if p.is_file() {
-            cmd.args(["-R", &path]);
+            cmd.args(["-R", &clean_str]);
         } else {
-            cmd.arg(&path);
+            cmd.arg(&clean_str);
         }
         cmd.spawn().map_err(|e| e.to_string())?;
         Ok(())

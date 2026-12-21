@@ -893,6 +893,11 @@ export async function fetchRuntimesStatus(baseUrl: string): Promise<RuntimesStat
   return parseErrorOrJson<RuntimesStatusResponse>(res);
 }
 
+export async function uninstallSpeechCpp(baseUrl: string): Promise<void> {
+  const res = await fetch(baseUrl + "/api/runtimes/speech.cpp", { method: "DELETE" });
+  await parseErrorOrJson<{ removed: boolean }>(res);
+}
+
 export async function installManagedRuntime(
   baseUrl: string,
   engine: "speech.cpp" | "llama.cpp"

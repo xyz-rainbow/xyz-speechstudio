@@ -322,7 +322,14 @@ def install_remote_persona(
         hasher = hashlib.sha256()
         header_bytes = bytearray()
 
-        with httpx.Client(follow_redirects=False, timeout=timeout_s, transport=transport) as client:
+        base_parsed = urlparse(target_url)
+        is_loopback = (base_parsed.hostname or "").lower() in {"127.0.0.1", "::1", "localhost"}
+        with httpx.Client(
+            follow_redirects=False,
+            timeout=timeout_s,
+            transport=transport,
+            trust_env=not is_loopback,
+        ) as client:
             current_url = target_url
             redirects = 0
             while True:

@@ -780,10 +780,13 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     if (!isEndpointMode && usesBuiltinVoices && !activeLocal?.runtime_supported) return;
 
     const targetText = textOverride ?? text;
-    const myToken = ++synthTokenRef.current;
     const profileId = selectedProfile?.id || (usesBuiltinVoices ? "builtin" : "mario");
     const voiceParam = usesBuiltinVoices && selectedBuiltinVoice ? selectedBuiltinVoice : undefined;
     const sig = buildSessionSignature(targetText);
+    const reusingPlaySession =
+      mode === "wav" && Boolean(sessionIdRef.current) && sessionSigRef.current === sig;
+    const expectedSessionId = reusingPlaySession ? sessionIdRef.current : null;
+    const myToken = reusingPlaySession ? synthTokenRef.current : ++synthTokenRef.current;
 
     setBusyMode(mode);
     setError(null);
@@ -921,12 +924,18 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
 
       // Smart Save ("wav"): reuse existing generated session chunks if signature matches;
       // otherwise synthesize full text directly as a single file in outputs_dir.
-      if (sessionIdRef.current && sessionSigRef.current === sig) {
+      if (reusingPlaySession && expectedSessionId) {
         if (prefetchPromiseRef.current) {
           await prefetchPromiseRef.current;
         }
-        if (myToken !== synthTokenRef.current) return;
-        const saved = await savePlaySession(baseUrl, sessionIdRef.current, forceStopCaptions);
+        if (
+          myToken !== synthTokenRef.current ||
+          sessionIdRef.current !== expectedSessionId ||
+          sessionSigRef.current !== sig
+        ) {
+          return;
+        }
+        const saved = await savePlaySession(baseUrl, expectedSessionId, forceStopCaptions);
         if (myToken !== synthTokenRef.current) return;
         onHistoryChange([saved.record, ...history]);
         setLastStats({

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -118,6 +119,8 @@ class CreateProfileRequest(BaseModel):
         "cosyvoice3-tts",
         "orpheus",
         "indextts",
+        "omnivoice",
+        "voxcpm2-tts",
     ] = "qwen"
     ref_audio_path: str = ""
     ref_text: str = ""
@@ -139,6 +142,8 @@ class UpdateProfileRequest(BaseModel):
             "cosyvoice3-tts",
             "orpheus",
             "indextts",
+            "omnivoice",
+            "voxcpm2-tts",
         ]
     ] = None
     ref_audio_path: Optional[str] = None
@@ -215,7 +220,7 @@ def _verify_local_api_access(request: Request, settings: AppSettings) -> None:
     token = settings.api_bearer_token.strip()
     if token:
         auth = request.headers.get("authorization", "")
-        if auth != f"Bearer {token}":
+        if not hmac.compare_digest(auth, f"Bearer {token}"):
             raise HTTPException(status_code=401, detail="Invalid or missing Bearer token.")
 
 
@@ -225,11 +230,11 @@ def _require_bearer_for_non_loopback(request: Request, settings: AppSettings) ->
     Loopback UI (Tauri → 127.0.0.1) stays unauthenticated so the tray/badge keep working.
     """
     client = (request.client.host if request.client else "") or ""
-    if client in {"127.0.0.1", "::1", "localhost"}:
+    if client in {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}:
         return
     token = settings.api_bearer_token.strip()
     auth = request.headers.get("authorization", "")
-    if not token or auth != f"Bearer {token}":
+    if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
         raise HTTPException(status_code=401, detail="Invalid or missing Bearer token.")
 
 
@@ -940,18 +945,21 @@ def install_url_model(req: UrlInstallRequest):
             ),
         )
     s = load_settings()
-    job = download_manager.start_url_download(
-        s,
-        source=req.source,
-        repo_id=req.repo_id,
-        name=req.name,
-        kind=req.kind,
-        selected_files=req.files,
-        direct_urls=req.direct_urls,
-        crispasr_backend=req.crispasr_backend,
-        convert_to_gguf=req.convert_to_gguf,
-        convert_script=req.convert_script,
-    )
+    try:
+        job = download_manager.start_url_download(
+            s,
+            source=req.source,
+            repo_id=req.repo_id,
+            name=req.name,
+            kind=req.kind,
+            selected_files=req.files,
+            direct_urls=req.direct_urls,
+            crispasr_backend=req.crispasr_backend,
+            convert_to_gguf=req.convert_to_gguf,
+            convert_script=req.convert_script,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {"job": job.model_dump()}
 
 
@@ -1060,13 +1068,16 @@ def uninstall_language_pack(req: UninstallLanguageRequest):
             detail="shared_weights has no per-language uninstall; remove the whole model instead.",
         )
     s = load_settings()
-    deleted = _uninstall(
-        models_root=resolved_models_dir(s),
-        install_mode=req.install_mode,
-        family_id=req.family_id,
-        language=req.language,
-        catalog_specs=BUILTIN_MODELS,
-    )
+    try:
+        deleted = _uninstall(
+            models_root=resolved_models_dir(s),
+            install_mode=req.install_mode,
+            family_id=req.family_id,
+            language=req.language,
+            catalog_specs=BUILTIN_MODELS,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     langs = dict(s.installed_languages)
     ready = [x for x in langs.get(req.family_id, []) if x != req.language]
     if ready:
@@ -1263,7 +1274,7 @@ def build_profile_route(profile_id: str, force_stop_captions: bool = False):
     prof = profiles.get_profile(profile_id)
     if prof is None:
         raise HTTPException(status_code=404, detail="Profile not found.")
-    if prof.engine in ("xtts", "f5", "f5-tts", "fish", "fish-audio", "chatterbox", "chatterbox-turbo", "cosyvoice3-tts", "indextts", "orpheus"):
+    if prof.engine in ("xtts", "f5", "f5-tts", "fish", "fish-audio", "chatterbox", "chatterbox-turbo", "cosyvoice3-tts", "indextts", "orpheus", "omnivoice", "voxcpm2-tts"):
         if not prof.ref_audio_path or not Path(prof.ref_audio_path).exists():
             raise HTTPException(status_code=400, detail="Profile needs a valid reference audio file.")
         updated = profiles.update_profile(prof.id, ready=True)
@@ -1474,7 +1485,7 @@ def _run_crispasr_tts(
         )
         if selected_quant and selected_quant.files:
             selected_model_path = model_dir / selected_quant.files[0]
-            if engine in ("chatterbox", "chatterbox-turbo", "indextts", "cosyvoice3-tts") and len(selected_quant.files) > 1:
+            if engine in ("chatterbox", "chatterbox-turbo", "indextts", "cosyvoice3-tts", "omnivoice") and len(selected_quant.files) > 1:
                 selected_codec_path = model_dir / selected_quant.files[1]
             if not selected_model_path.is_file() or (
                 selected_codec_path is not None and not selected_codec_path.is_file()
@@ -1703,6 +1714,58 @@ def _run_tts(
             except Exception as exc:
                 raise HTTPException(status_code=500, detail=f"eSpeak NG failed: {exc}")
 
+        if entry.engine == "phonon-40m-es":
+            from . import phonon_engine
+
+            if not entry.installed or not entry.install_dir:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Phonon 40M ES weights are not installed. Download them from Models first.",
+                )
+            try:
+                res = phonon_engine.synthesize_tts(
+                    text=text,
+                    out_path=out_path,
+                    model_dir=Path(entry.install_dir),
+                    voice=voice,
+                )
+                return res, entry.name
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=503, detail=str(exc))
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"Phonon synthesis failed: {exc}")
+
+        if entry.engine == "fish-s2-pro-gguf":
+            from . import fish_s2cpp_engine
+
+            if not entry.installed or not entry.install_dir:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Fish S2 Pro GGUF weights are not installed. Download them from Models first.",
+                )
+            if tts_dev == "gpu":
+                total_mib, free_mib = query_nvidia_vram()
+                supervisor.ensure_vram_or_evict(
+                    target_family="fish-s2-pro-gguf",
+                    device="gpu",
+                    vram_est_mib=entry.vram_mib or 7372,
+                    free_vram_mib=free_mib,
+                    total_vram_mib=total_mib,
+                    force_stop_captions=force_stop_captions,
+                )
+            try:
+                res = fish_s2cpp_engine.synthesize_tts(
+                    text=text,
+                    out_path=out_path,
+                    model_dir=Path(entry.install_dir),
+                    device=tts_dev,
+                )
+                return res, entry.name
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=503, detail=str(exc))
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"Fish S2 Pro synthesis failed: {exc}")
+
         entry, preferred_quant = _resolve_execution_tts_entry(settings, entry)
         model_dir = Path(entry.install_dir) if entry.install_dir else None
         voice_mode = entry.capabilities.voice_mode if entry.capabilities else "clone_profile"
@@ -1732,6 +1795,8 @@ def _run_tts(
                 )
             if voice_mode == "builtin_voices" or (
                 entry.engine in ("f5", "f5-tts") and "gguf" in entry.id.lower() and prof is None
+            ) or (
+                entry.engine in ("omnivoice", "voxcpm2-tts") and prof is None
             ):
                 return _run_crispasr_tts(
                     entry=entry,

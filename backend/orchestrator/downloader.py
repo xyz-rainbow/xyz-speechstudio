@@ -378,11 +378,11 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
         "variant_label": "S2 Pro · Q4_K_M GGUF",
         "repo_id": "rodrigomt/s2-pro-gguf",
         "dir_names": ["fish-s2-pro-gguf"],
-        "description": "Community S2 Pro weights. Downloadable; no compatible synthesis runtime in Speech Studio yet.",
+        "description": "Community S2 Pro Q4_K_M GGUF. Runs via local s2.cpp binary when placed in runtime/bin/s2.cpp/.",
         "runtime_supported": False,
         "download_only": True,
         "install_mode": "shared_weights",
-        "voice_mode": "clone_profile",
+        "voice_mode": "builtin_voices",
         "quant_policy": "gguf",
         "license_url": "https://huggingface.co/fishaudio/s2-pro/blob/1de9996b6be38b745688de084d87a5633f714e4e/LICENSE.md",
         "revision": "fd7fb6750315f0cdf7b0388bd57c03f6ca292400",
@@ -1109,7 +1109,7 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
         "variant_label": "40M ES (GGUF Q8)",
         "repo_id": "gradium/phonon-40m-es",
         "dir_names": ["phonon-40m-es"],
-        "description": "Lightweight 40M Spanish on-device TTS model (CC BY-NC 4.0). Weights downloadable; Speech Studio synthesis runtime not wired yet.",
+        "description": "Lightweight 40M Spanish on-device TTS model (CC BY-NC 4.0). Runs via local ptts binary when installed in runtime/bin/ptts/.",
         "runtime_supported": False,
         "download_only": True,
         "install_mode": "shared_weights",
@@ -1123,8 +1123,52 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
                 "label": "Q8 GGUF (On-device)",
                 "disk_mb": 75,
                 "vram_mib": 150,
-                "files": ["model.q8.gguf", "config.json", "tokenizer.json"],
+                "files": ["model.q8.gguf", "config.json", "tokenizer.json", "default-voice.safetensors"],
                 "recommended": True,
+            },
+        ],
+    },
+    {
+        "id": "omnivoice-gguf",
+        "name": "OmniVoice",
+        "kind": "tts",
+        "engine": "omnivoice",
+        "family_id": "omnivoice",
+        "family_name": "OmniVoice",
+        "variant_label": "GGUF (CrispASR · Voice Clone)",
+        "repo_id": "cstr/omnivoice-GGUF",
+        "dir_names": ["omnivoice-gguf"],
+        "description": "Multilingual zero-shot voice cloning & TTS running natively on CrispASR C++ (base + audio tokenizer).",
+        "runtime_supported": True,
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "gguf",
+        "license_url": "https://huggingface.co/cstr/omnivoice-GGUF",
+        "languages": ["en", "zh", "es", "fr", "de", "ja", "ko", "it", "pt", "ru"],
+        "quants": [
+            {
+                "id": "q4_k",
+                "label": "GGUF Q4_K + Tokenizer",
+                "disk_mb": 1001,
+                "vram_mib": 1600,
+                "files": ["omnivoice-q4_k.gguf", "omnivoice-tokenizer-f16.gguf"],
+                "recommended": False,
+            },
+            {
+                "id": "q8_0",
+                "label": "GGUF Q8_0 + Tokenizer",
+                "disk_mb": 1183,
+                "vram_mib": 1900,
+                "files": ["omnivoice-q8_0.gguf", "omnivoice-tokenizer-f16.gguf"],
+                "recommended": True,
+            },
+            {
+                "id": "f16",
+                "label": "GGUF F16 + Tokenizer",
+                "disk_mb": 1633,
+                "vram_mib": 2400,
+                "files": ["omnivoice-f16.gguf", "omnivoice-tokenizer-f16.gguf"],
+                "recommended": False,
             },
         ],
     },
@@ -1159,6 +1203,50 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
                 "audio_tokenizer/preprocessor_config.json", "audio_tokenizer/LICENSE",
             ], "recommended": True,
         }],
+    },
+    {
+        "id": "voxcpm2-gguf",
+        "name": "VoxCPM2",
+        "kind": "tts",
+        "engine": "voxcpm2-tts",
+        "family_id": "voxcpm2",
+        "family_name": "VoxCPM2",
+        "variant_label": "GGUF (CrispASR · 48 kHz Clone)",
+        "repo_id": "cstr/voxcpm2-GGUF",
+        "dir_names": ["voxcpm2-gguf"],
+        "description": "2B tokenizer-free multilingual 48 kHz TTS & voice cloning running natively on CrispASR C++.",
+        "runtime_supported": True,
+        "install_mode": "shared_weights",
+        "voice_mode": "clone_profile",
+        "quant_policy": "gguf",
+        "license_url": "https://huggingface.co/cstr/voxcpm2-GGUF",
+        "languages": ["en", "zh", "es", "fr", "de", "ja", "ko", "it", "pt", "ru"],
+        "quants": [
+            {
+                "id": "q4_k",
+                "label": "GGUF Q4_K",
+                "disk_mb": 1540,
+                "vram_mib": 2200,
+                "files": ["voxcpm2-q4_k.gguf"],
+                "recommended": False,
+            },
+            {
+                "id": "q8_0",
+                "label": "GGUF Q8_0 (Balanced)",
+                "disk_mb": 2900,
+                "vram_mib": 3600,
+                "files": ["voxcpm2-q8_0.gguf"],
+                "recommended": True,
+            },
+            {
+                "id": "f16",
+                "label": "GGUF F16 (Full Precision)",
+                "disk_mb": 4740,
+                "vram_mib": 5400,
+                "files": ["voxcpm2-f16.gguf"],
+                "recommended": False,
+            },
+        ],
     },
     {
         "id": "voxcpm2-weights",
@@ -1529,6 +1617,97 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
         ],
     },
     # --- Conversational LLM Models (GGUF via llama.cpp / Ollama) ---
+    {
+        "id": 'gemma-4-e2b-it',
+        "name": 'Gemma 4 E2B',
+        "kind": "llm",
+        "engine": "community-llm-weights",
+        "repo_id": 'ggml-org/gemma-4-E2B-it-GGUF',
+        "description": 'Light tier · Apache 2.0. Text weights only; compatibility is not verified in the installed app.',
+        "runtime_supported": False,
+        "download_only": True,
+        "quant_policy": "gguf",
+        "license_url": 'https://huggingface.co/google/gemma-4-E2B-it',
+        "revision": '64ef033dc9f85a88f88e70cceb0a7457366bea64',
+        "asset_sha256": {'gemma-4-E2B-it-Q4_0.gguf': '8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52'},
+        "quants": [{
+            "id": 'q4_0', "label": 'Q4_0', "disk_mb": 2840, "vram_mib": 0,
+            "files": ['gemma-4-E2B-it-Q4_0.gguf'], "recommended": True,
+        }],
+    },
+    {
+        "id": 'gemma-4-e4b-it',
+        "name": 'Gemma 4 E4B',
+        "kind": "llm",
+        "engine": "community-llm-weights",
+        "repo_id": 'ggml-org/gemma-4-E4B-it-GGUF',
+        "description": 'Mid tier · Apache 2.0. Text weights only; compatibility is not verified in the installed app.',
+        "runtime_supported": False,
+        "download_only": True,
+        "quant_policy": "gguf",
+        "license_url": 'https://huggingface.co/google/gemma-4-E4B-it',
+        "revision": '1288d42c1f05addc1e3d947f29c8a5669c25182f',
+        "asset_sha256": {'gemma-4-E4B-it-Q4_0.gguf': 'a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2'},
+        "quants": [{
+            "id": 'q4_0', "label": 'Q4_0', "disk_mb": 4590, "vram_mib": 0,
+            "files": ['gemma-4-E4B-it-Q4_0.gguf'], "recommended": True,
+        }],
+    },
+    {
+        "id": 'deepseek-r1-distill-qwen-7b',
+        "name": 'DeepSeek R1 Distill Qwen 7B',
+        "kind": "llm",
+        "engine": "community-llm-weights",
+        "repo_id": 'bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF',
+        "description": 'Mid tier · MIT. Text weights only; compatibility is not verified in the installed app.',
+        "runtime_supported": False,
+        "download_only": True,
+        "quant_policy": "gguf",
+        "license_url": 'https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B',
+        "revision": '3e96c9c6d250e67534ee31e188455d9a70b224b0',
+        "asset_sha256": {'DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf': '731ece8d06dc7eda6f6572997feb9ee1258db0784827e642909d9b565641937b'},
+        "quants": [{
+            "id": 'q4_k_m', "label": 'Q4_K_M', "disk_mb": 4680, "vram_mib": 0,
+            "files": ['DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf'], "recommended": True,
+        }],
+    },
+    {
+        "id": 'qwen4-35b-a3b',
+        "name": 'Qwen4 35B A3B',
+        "kind": "llm",
+        "engine": "community-llm-weights",
+        "repo_id": 'ggml-org/Qwen4-35B-A3B-GGUF',
+        "description": 'Workstation tier · Apache 2.0 · has 3 required shards. Text weights only; compatibility is not verified in the installed app.',
+        "runtime_supported": False,
+        "download_only": True,
+        "quant_policy": "gguf",
+        "license_url": 'https://huggingface.co/Qwen/Qwen4-35B-A3B',
+        "revision": '06c1bf24df22f0045948928730f4ac8169a81f30',
+        "asset_sha256": {'Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf': '3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c', 'Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf': '5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634', 'Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf': '70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7'},
+        "quants": [{
+            "id": 'q4_k_m', "label": 'Q4_K_M', "disk_mb": 32950, "vram_mib": 0,
+            "files": ['Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf', 'Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf', 'Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf'], "recommended": True,
+        }],
+    },
+    {
+        "id": 'llama-4-scout',
+        "name": 'Llama 4 Scout',
+        "kind": "llm",
+        "engine": "community-llm-weights",
+        "repo_id": 'ggml-org/Llama-4-Scout-17B-16E-Instruct-GGUF',
+        "description": 'High-memory tier · Meta Llama 4 Community License with separate eligibility and use restrictions · 2 required shards. Text weights only; compatibility is not verified in the installed app.',
+        "runtime_supported": False,
+        "download_only": True,
+        "quant_policy": "gguf",
+        "license_url": 'https://github.com/meta-llama/llama-models/blob/main/models/llama4/LICENSE',
+        "revision": '42675345da11ade9203a5187595da7b74d4ff2ac',
+        "asset_sha256": {'Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00001-of-00002.gguf': 'e1a3539e1b4c205d7038cb276d92dc01709babc5c2eb8225bce3753ba64bbed7', 'Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00002-of-00002.gguf': '53d9a61b90e38330daa4bb07afe56aa3e74a3d3aa31d344c053ebbdcfe5d59fe'},
+        "quants": [{
+            "id": 'q4_k_m', "label": 'Q4_K_M', "disk_mb": 65350, "vram_mib": 0,
+            "files": ['Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00001-of-00002.gguf', 'Llama-4-Scout-17B-16E-Instruct-Q4_K_M-00002-of-00002.gguf'], "recommended": True,
+        }],
+    },
+
     {
         "id": "qwen3-4b-instruct-gguf",
         "name": "Qwen3 4B Instruct",
@@ -2001,9 +2180,17 @@ def resolve_stt_load_target(settings: AppSettings, model_id: str) -> tuple[str, 
 
 def _runtime_supported_for_builtin(m: dict) -> bool:
     """Honor catalog flag; promote genuinely runnable CrispASR GGUF engines when binary is present."""
+    engine = (m.get("engine") or "").lower()
+    if engine == "phonon-40m-es":
+        from . import phonon_engine
+
+        return phonon_engine.is_available()
+    if engine == "fish-s2-pro-gguf":
+        from . import fish_s2cpp_engine
+
+        return fish_s2cpp_engine.is_available()
     if m.get("download_only"):
         return False
-    engine = (m.get("engine") or "").lower()
     if engine == "sapi5":
         from . import sapi5_engine
 
@@ -2053,7 +2240,7 @@ def _runtimes_for_model(m: dict, settings: AppSettings) -> tuple[list[str], str]
                 available = ["python"]
             else:
                 available = []
-        elif engine in ("piper", "kokoro", "chatterbox", "chatterbox-turbo", "cosyvoice3-tts", "indextts", "orpheus"):
+        elif engine in ("piper", "kokoro", "chatterbox", "chatterbox-turbo", "cosyvoice3-tts", "indextts", "orpheus", "omnivoice", "voxcpm2-tts"):
             available = ["crispasr"]
         elif engine in ("xtts", "fish-audio", "fish", "kitten"):
             available = ["python"]
@@ -2136,7 +2323,9 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
             if installed:
                 installed_quants = ["references"]
                 q_id = "references"
-        avail_rt, active_rt = ([], "") if m.get("download_only") else _runtimes_for_model(m, settings)
+        rt_supported = _runtime_supported_for_builtin(m)
+        is_download_only = bool(m.get("download_only")) and not rt_supported
+        avail_rt, active_rt = ([], "") if is_download_only else _runtimes_for_model(m, settings)
         param_schema = default_parameter_schema_for_engine(m["engine"]) if m["kind"] in ("live", "llm") else []
         entries.append(
             CatalogModelEntry(
@@ -2149,8 +2338,8 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                 variant_label=m.get("variant_label", m["name"]),
                 repo_id=m["repo_id"],
                 description=m.get("description", ""),
-                runtime_supported=_runtime_supported_for_builtin(m),
-                download_only=m.get("download_only", False),
+                runtime_supported=rt_supported,
+                download_only=is_download_only,
                 license_url=m.get("license_url"),
                 available_runtimes=avail_rt,
                 active_runtime=active_rt,
@@ -2288,6 +2477,32 @@ _CRISPASR_CONVERTERS: dict[str, str] = {
     "wav2vec2": "models/convert-wav2vec2-to-gguf.py",
     "qwen3": "models/convert-qwen3-asr-to-gguf.py",
 }
+
+_ALLOWED_CONVERTER_SCRIPTS: frozenset[str] = frozenset(_CRISPASR_CONVERTERS.values())
+
+
+def _validate_rel_dest(dest_dir: Path, rel_path: str) -> Path:
+    """Resolve a download relative path safely inside dest_dir, blocking traversal."""
+    raw = (rel_path or "").strip()
+    if not raw or raw.startswith(("/", "\\")) or ":" in raw:
+        raise ValueError(f"Unsafe target path: {rel_path}")
+    normalized = raw.replace("\\", "/")
+    parts = [p for p in normalized.split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        raise ValueError(f"Unsafe target path: {rel_path}")
+    base = dest_dir.resolve()
+    target = (base / Path(*parts)).resolve()
+    if not target.is_relative_to(base):
+        raise ValueError(f"Unsafe target path: {rel_path}")
+    return target
+
+
+def _validate_converter_script(convert_script: str) -> str:
+    cleaned = (convert_script or "").strip().lstrip("/")
+    if cleaned not in _ALLOWED_CONVERTER_SCRIPTS:
+        raise ValueError(f"Unsupported converter script: {convert_script}")
+    return cleaned
+
 
 _BACKEND_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("qwen3-tts", "qwen3-tts"),
@@ -3090,7 +3305,7 @@ class DownloadManager:
 
             if entry["kind"] == "live" and not runtime_manager.is_installed("speech.cpp"):
                 runtime_manager.start_install("speech.cpp")
-            elif entry["kind"] == "llm" and not runtime_manager.is_installed("llama.cpp"):
+            elif entry["kind"] == "llm" and not entry.get("download_only") and not runtime_manager.is_installed("llama.cpp"):
                 runtime_manager.start_install("llama.cpp")
         except Exception:
             pass
@@ -3123,6 +3338,11 @@ class DownloadManager:
         convert_to_gguf: bool = False,
         convert_script: Optional[str] = None,
     ) -> DownloadJob:
+        if convert_to_gguf or convert_script:
+            if convert_script:
+                convert_script = _validate_converter_script(convert_script)
+            elif convert_to_gguf:
+                raise ValueError("Missing converter script for GGUF conversion.")
         clean_id = _slugify(name or repo_id.split("/")[-1])
         models_root = resolved_models_dir(settings)
         sub = kind if kind in ("tts", "stt", "live", "llm") else "tts"
@@ -3305,7 +3525,7 @@ class DownloadManager:
                     if cancel_ev.is_set():
                         raise _DownloadCancelled()
 
-                    out_path = dest_dir / rel_path
+                    out_path = _validate_rel_dest(dest_dir, rel_path)
                     out_path.parent.mkdir(parents=True, exist_ok=True)
                     expected = (asset_sha256 or {}).get(rel_path)
                     if not expected and out_path.is_file() and size_map.get(rel_path, 0) > 0 and out_path.stat().st_size == size_map[rel_path]:
@@ -3352,12 +3572,13 @@ class DownloadManager:
             )
 
             if convert_script:
+                safe_script = _validate_converter_script(convert_script)
                 with self._lock:
-                    self._jobs[job_id].current_file = f"Converting ({Path(convert_script).name})..."
+                    self._jobs[job_id].current_file = f"Converting ({Path(safe_script).name})..."
                 conv_dir = DEFAULT_TMP_DIR / "converters"
                 conv_dir.mkdir(parents=True, exist_ok=True)
-                script_path = conv_dir / Path(convert_script).name
-                raw_url = f"https://raw.githubusercontent.com/CrispStrobe/CrispASR/main/{convert_script.lstrip('/')}"
+                script_path = conv_dir / Path(safe_script).name
+                raw_url = f"https://raw.githubusercontent.com/CrispStrobe/CrispASR/main/{safe_script}"
                 with httpx.Client(follow_redirects=True, timeout=30.0) as client:
                     resp = client.get(raw_url)
                     resp.raise_for_status()

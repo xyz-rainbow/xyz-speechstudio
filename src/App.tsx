@@ -146,12 +146,37 @@ function MainStudio() {
     setLang(settings.language);
   }, [settings.theme, settings.accent, settings.language, setLang]);
 
+  const hydratedBaseUrlRef = useRef("");
+  const hydrateForBackend = useCallback(async (baseUrl: string) => {
+    try {
+      const [s, profs, hist] = await Promise.all([
+        fetchSettings(baseUrl),
+        fetchProfiles(baseUrl),
+        fetchHistory(baseUrl),
+      ]);
+      hydratedBaseUrlRef.current = baseUrl;
+      setSettings(s.settings);
+      setResolvedModelsDir(s.resolved_models_dir);
+      setResolvedOutputsDir(s.resolved_outputs_dir);
+      setProfiles(profs);
+      if (profs.length > 0 && !profs.some((p) => p.id === "mario")) {
+        setSelectedProfileId(profs[0].id);
+      }
+      setHistory(hist);
+    } catch {
+      // retry on next poll tick if backend is still warming up
+    }
+  }, []);
+
   const refreshSystem = useCallback(async () => {
     try {
       const [v, b] = await Promise.all([getVramStatus(), getBackendInfo()]);
       setVram(v);
       setBackend(b);
       if (b.running && b.base_url) {
+        if (hydratedBaseUrlRef.current !== b.base_url) {
+          void hydrateForBackend(b.base_url);
+        }
         const [w, catalogRes, pending] = await Promise.all([
           fetchWorkers(b.base_url).catch(() => null),
           fetchModelsCatalog(b.base_url).catch(() => null),
@@ -170,7 +195,7 @@ function MainStudio() {
     } catch {
       // ignore transient startup polling errors
     }
-  }, []);
+  }, [hydrateForBackend]);
 
   useEffect(() => {
     let alive = true;
@@ -178,25 +203,9 @@ function MainStudio() {
       const b = await getBackendInfo();
       if (!alive) return;
       setBackend(b);
-      if (b.running && b.base_url) {
-        try {
-          const [s, profs, hist] = await Promise.all([
-            fetchSettings(b.base_url),
-            fetchProfiles(b.base_url),
-            fetchHistory(b.base_url),
-          ]);
-          if (!alive) return;
-          setSettings(s.settings);
-          setResolvedModelsDir(s.resolved_models_dir);
-          setResolvedOutputsDir(s.resolved_outputs_dir);
-          setProfiles(profs);
-          if (profs.length > 0 && !profs.some((p) => p.id === "mario")) {
-            setSelectedProfileId(profs[0].id);
-          }
-          setHistory(hist);
-        } catch {
-          // ignore
-        }
+      if (b.running && b.base_url && hydratedBaseUrlRef.current !== b.base_url) {
+        await hydrateForBackend(b.base_url);
+        if (!alive) return;
       }
       await refreshSystem();
     };
@@ -206,7 +215,7 @@ function MainStudio() {
       alive = false;
       clearInterval(timer);
     };
-  }, [refreshSystem]);
+  }, [hydrateForBackend, refreshSystem]);
 
   const handleSaveSettings = async (next: AppSettings) => {
     setSettings(next);
@@ -228,10 +237,18 @@ function MainStudio() {
   const tRef = useRef(t);
   tRef.current = t;
 
+  const performQuit = useCallback(async () => {
+    if (liveHangUpRef.current) {
+      await liveHangUpRef.current().catch(() => {});
+    }
+    await quitApp();
+  }, []);
+
   // Windows: UI Automation. Linux: primary selection only, never the clipboard.
   const lastHotkeyToastAt = useRef(0);
   useEffect(() => {
     if (!isTauri()) return;
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     listen<{ text?: string; code?: string } | string | null>("read-selection", (ev) => {
       const payload = ev.payload;
@@ -265,9 +282,13 @@ function MainStudio() {
       setActiveTab("synthesize");
       setIncomingSpeak((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
     }).then((fn) => {
-      unlisten = fn;
+      if (disposed) fn();
+      else unlisten = fn;
     });
-    return () => unlisten?.();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, []);
 
   // Window close confirmation popup / saved close behavior
@@ -275,25 +296,31 @@ function MainStudio() {
   settingsRef.current = settings;
   useEffect(() => {
     if (!isTauri()) return;
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     listen("close-requested", () => {
       const behavior = settingsRef.current.close_behavior;
       if (behavior === "minimize") {
         void hideMainWindow();
       } else if (behavior === "quit") {
-        void quitApp();
+        void performQuit();
       } else {
         setClosePromptOpen(true);
       }
     }).then((fn) => {
-      unlisten = fn;
+      if (disposed) fn();
+      else unlisten = fn;
     });
-    return () => unlisten?.();
-  }, []);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [performQuit]);
 
   // Tray menu actions.
   useEffect(() => {
     if (!isTauri()) return;
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     listen<string>("tray-action", async (ev) => {
       const base = baseUrlRef.current;
@@ -313,9 +340,13 @@ function MainStudio() {
         void notify(settings.notifications_enabled, t("toast.title"), t("toast.ejected"));
       }
     }).then((fn) => {
-      unlisten = fn;
+      if (disposed) fn();
+      else unlisten = fn;
     });
-    return () => unlisten?.();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, [refreshSystem, settings.notifications_enabled, t]);
 
   // Keep tray labels localized and in sync with Live Captions state.
@@ -330,7 +361,7 @@ function MainStudio() {
       exit: t("tray.exit"),
       subtitles_active: captionsActive,
     }).catch(() => {});
-  }, [settings.language, captionsActive]);
+  }, [settings.language, captionsActive, t]);
 
   return (
     <div className="relative w-screen h-screen overflow-hidden flex p-2.5 gap-2.5">
@@ -570,13 +601,10 @@ function MainStudio() {
         }}
         onQuit={async (remember) => {
           setClosePromptOpen(false);
-          if (liveHangUpRef.current) {
-            await liveHangUpRef.current().catch(() => {});
-          }
           if (remember) {
             await handleSaveSettings({ ...settings, close_behavior: "quit" }).catch(() => {});
           }
-          await quitApp();
+          await performQuit();
         }}
       />
     </div>

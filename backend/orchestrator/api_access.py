@@ -6,7 +6,7 @@ from starlette.responses import JSONResponse
 
 
 DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"]
-DEV_ORIGIN_PATTERN = r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?"
+DEV_ORIGIN_PATTERN = r"https?://(localhost|127\.0\.0\.1):1420"
 
 
 class DesktopAccessMiddleware:
@@ -21,7 +21,7 @@ class DesktopAccessMiddleware:
         client = scope.get("client")
         headers = dict(scope.get("headers", []))
         origin = headers.get(b"origin", b"").decode("latin-1")
-        local = bool(client and client[0] in {"127.0.0.1", "::1"})
+        local = bool(client and client[0] in {"127.0.0.1", "::1", "::ffff:127.0.0.1"})
         trusted_origin = not origin or origin in DESKTOP_ORIGINS or re.fullmatch(DEV_ORIGIN_PATTERN, origin)
         if local and trusted_origin:
             await self.app(scope, receive, send)

@@ -678,7 +678,7 @@ unsafe extern "system" fn handler_completed(
     operation: *mut core::ffi::c_void,
 ) -> HRESULT {
     let handler = &*(this as *const Handler);
-    let mut ready = handler.slot.lock().unwrap();
+    let mut ready = handler.slot.lock().unwrap_or_else(|e| e.into_inner());
     if operation.is_null() {
         ready.error = Some("WASAPI activation returned no operation".into());
     } else if let Some(op) =
@@ -951,9 +951,16 @@ fn capture_loop(
     let _done_guard = DoneGuard(done);
 
     let result = (|| -> Result<(), String> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        struct CoGuard(bool);
+        impl Drop for CoGuard {
+            fn drop(&mut self) {
+                if self.0 {
+                    unsafe { CoUninitialize() };
+                }
+            }
         }
+        let coinit = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let _co_guard = CoGuard(coinit.is_ok());
         let client = activate_loopback(pid).map_err(|e| format!("WASAPI activate: {e}"))?;
         if stop.load(Ordering::SeqCst) {
             return Ok(());

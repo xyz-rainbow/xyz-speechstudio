@@ -245,6 +245,38 @@ class ManagedRuntimeManager:
     def user_runtime_dir(self, engine: ManagedEngine) -> Path:
         return self.data_dir / "runtimes" / engine
 
+    def _speech_cpp_removal_path(self) -> Path:
+        root = self.data_dir.resolve(strict=True)
+        parent = self.data_dir / "runtimes"
+        target = self.user_runtime_dir("speech.cpp")
+        for part in (parent, target):
+            if part.is_symlink() or getattr(part, "is_junction", lambda: False)():
+                raise ValueError("Managed runtime path is redirected")
+        if target.resolve() != root / "runtimes" / "speech.cpp":
+            raise ValueError("Managed runtime escaped the user data directory")
+        if target.exists() and not target.is_dir():
+            raise ValueError("Managed runtime path is not a directory")
+        return target
+
+    def can_uninstall_speech_cpp(self) -> bool:
+        try:
+            return self._speech_cpp_removal_path().is_dir()
+        except (OSError, ValueError):
+            return False
+
+    def uninstall_speech_cpp(self) -> bool:
+        with self._lock:
+            if any(job.engine == "speech.cpp" and job.job_id in self._cancels
+                   for job in self._jobs.values()):
+                raise RuntimeError("Speech.cpp installation is still active")
+            if not self.data_dir.exists():
+                return False
+            target = self._speech_cpp_removal_path()
+            if not target.exists():
+                return False
+            shutil.rmtree(target)
+            return True
+
     def bundled_runtime_dir(self, engine: ManagedEngine) -> Path:
         return self.app_root / "runtime" / "bin" / engine
 
@@ -484,6 +516,8 @@ class ManagedRuntimeManager:
                 archive_path.unlink(missing_ok=True)
             if staging_dir.exists():
                 shutil.rmtree(staging_dir, ignore_errors=True)
+            with self._lock:
+                self._cancels.pop(job_id, None)
 
 
 def _is_within(child: Path, root: Path) -> bool:

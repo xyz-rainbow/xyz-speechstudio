@@ -1,3 +1,5 @@
+import { StudioSelect } from "./StudioSelect";
+import { CatalogModelCard } from "./CatalogModelCard";
 import "./modelsCatalogLayout.css";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -383,6 +385,10 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
           card.engine === "cosyvoice3-tts" ||
           card.engine === "orpheus" ||
           card.engine === "indextts" ||
+          card.engine === "omnivoice" ||
+          card.engine === "voxcpm2-tts" ||
+          card.engine === "phonon-40m-es" ||
+          card.engine === "fish-s2-pro-gguf" ||
           card.engine === "f5" ||
           card.engine === "f5-tts" ||
           card.engine === "fish" ||
@@ -455,8 +461,13 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
     }
   };
 
+  const removableQuants = removeTarget && !removeTarget.custom ? removeTarget.quants.filter(q =>
+    removeTarget.installed_quants.includes(q.id) && !!q.files?.length
+  ) : [];
+  const invalidRemoval = removableQuants.length > 0 && !removableQuants.some(q => q.id === removeQuantId);
+
   const confirmRemove = async () => {
-    if (!baseUrl || !removeTarget) return;
+    if (!baseUrl || !removeTarget || invalidRemoval) return;
     setBusyKey(`rm-${removeTarget.id}`);
     setError(null);
     try {
@@ -650,7 +661,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                   (isSelected ? card.installed_quant : null) ||
                   card.installed_quant ||
                   card.quants[0]?.id ||
-                  "GGUF";
+                  "";
                 const isComputeOnly =
                   card.kind === "stt" && card.quants.some((q) => Boolean(q.compute_type));
                 const variantPills = isComputeOnly
@@ -658,10 +669,10 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                   : card.installed_quants;
 
                 return (
-                  <div
+                  <CatalogModelCard
                     key={card.id}
                     className={clsx(
-                      "model-card min-w-0 rounded-2xl border p-3 flex flex-col gap-2 transition-colors",
+                      "transition-colors",
                       isLoaded
                         ? "border-cyan-400/55"
                         : isSelected
@@ -673,7 +684,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                     style={{ backgroundColor: "var(--bg-input)" }}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-xs font-semibold leading-snug">{card.name}</span>
+                      <span className="text-sm font-semibold leading-snug">{card.name}</span>
                       <span className="rounded-full px-1.5 py-0.5 text-[10px] font-mono border border-white/10 shrink-0">
                         {formatVramSize(card.vram_mib)}
                       </span>
@@ -683,75 +694,14 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                       className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono"
                       style={{ color: "var(--text-muted)" }}
                     >
-                      <span
-                        className={clsx(
-                          "rounded-full px-1.5 py-0.5 border",
-                          isSelected
-                            ? "border-purple-400/50 bg-purple-500/15 text-purple-200"
-                            : "border-white/10"
-                        )}
-                      >
-                        {isSelected ? `${t("models.active")}: ${activeQuantDisplay}` : activeQuantDisplay}
-                      </span>
-                      <span>·</span>
-                      <span>{formatDiskSize(card.disk_mb)}</span>{card.installed && <span className="text-emerald-400">{t("models.installedBadge")}</span>}
+                      {card.installed && <span className="text-emerald-400">{t(isSelected ? "models.active" : "models.installedBadge")}</span>}
+                      <span>{formatDiskSize(card.disk_mb)}</span>
                       {card.external && (
                         <span className="rounded-full px-1.5 py-0.5 bg-amber-500/15 text-amber-300 border border-amber-500/30">
                           {t("models.externalBadge")}
                         </span>
                       )}
                     </div>
-
-                    {card.installed && variantPills.length > 1 && card.runtime_supported && (
-                      <div className="flex flex-wrap items-center gap-1 pt-0.5 max-h-[44px] overflow-y-auto">
-                        {variantPills.map((qid) => {
-                          const pillId = `${card.id}-${qid}`;
-                          const isPillActive =
-                            activeSettingModel === pillId ||
-                            (activeSettingModel === card.id && qid === card.installed_quant);
-                          return (
-                            <button
-                              key={qid}
-                              type="button"
-                              disabled={!!busyKey}
-                              onClick={async () => {
-                                if (!baseUrl || isPillActive) return;
-                                setBusyKey(`${card.id}-${qid}`);
-                                setError(null);
-                                try {
-                                  if (card.kind === "stt") {
-                                    await onSaveSettings({ ...settings, active_stt_model: pillId });
-                                    if (card.engine !== "onnx-asr") {
-                                      const snap = await loadSttWorker(baseUrl, pillId, settings.stt_device);
-                                      onWorkersChange(snap);
-                                    }
-                                  } else {
-                                    await onSaveSettings({ ...settings, active_tts_model: pillId });
-                                    if (card.engine === "qwen" && card.active_runtime === "python") {
-                                      const snap = await loadQwenWorker(baseUrl, settings.tts_device, false, pillId);
-                                      onWorkersChange(snap);
-                                    }
-                                  }
-                                  onAfterGpuAction();
-                                } catch (err) {
-                                  setError(err instanceof Error ? err.message : String(err));
-                                } finally {
-                                  setBusyKey(null);
-                                }
-                              }}
-                              className={clsx(
-                                "rounded-full px-2 py-0.5 text-[10px] font-mono border transition-colors disabled:opacity-45",
-                                isPillActive
-                                  ? "border-purple-400/60 bg-purple-500/20 text-purple-200"
-                                  : "border-white/10 opacity-70 hover:opacity-100"
-                              )}
-                            >
-                              {qid}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
 
                     {runtimes.length > 1 && (
                       <div className="flex items-center gap-1 pt-0.5">
@@ -817,6 +767,56 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                       </div>
                     ) : (
                       <div className="flex flex-col gap-1.5 mt-auto pt-1">
+                        {card.installed && (
+                          <div aria-label={t("models.quantization")}>
+                            {variantPills.length > 1 && card.runtime_supported ? (
+                              <StudioSelect
+                                value={activeQuantDisplay}
+                                options={variantPills.map(qid => {
+                                  const q = card.quants.find(item => item.id === qid);
+                                  return { value: qid, label: qid, subtitle: q?.disk_mb ? formatDiskSize(q.disk_mb) : undefined };
+                                })}
+                                placeholder={t("models.quantization")}
+                                disabled={!!busyKey}
+                                className="w-full"
+                                leadingIcon={<Cpu className="h-3.5 w-3.5" />}
+                                onChange={async (qid) => {
+                                  const pillId = card.id + "-" + qid;
+                                  const isPillActive = activeSettingModel === pillId ||
+                                    (activeSettingModel === card.id && qid === card.installed_quant);
+                                  if (!baseUrl || isPillActive) return;
+                                  setBusyKey(`${card.id}-${qid}`);
+                                  setError(null);
+                                  try {
+                                    if (card.kind === "stt") {
+                                      await onSaveSettings({ ...settings, active_stt_model: pillId });
+                                      if (card.engine !== "onnx-asr") {
+                                        const snap = await loadSttWorker(baseUrl, pillId, settings.stt_device);
+                                        onWorkersChange(snap);
+                                      }
+                                    } else {
+                                      await onSaveSettings({ ...settings, active_tts_model: pillId });
+                                      if (card.engine === "qwen" && card.active_runtime === "python") {
+                                        const snap = await loadQwenWorker(baseUrl, settings.tts_device, false, pillId);
+                                        onWorkersChange(snap);
+                                      }
+                                    }
+                                    onAfterGpuAction();
+                                  } catch (err) {
+                                    setError(err instanceof Error ? err.message : String(err));
+                                  } finally {
+                                    setBusyKey(null);
+                                  }
+                                }}
+                              />
+                            ) : activeQuantDisplay ? (
+                              <div className="flex h-9 items-center gap-2 rounded-full border px-3 text-xs font-semibold" style={{ borderColor: "var(--border-glass)" }}>
+                                <Cpu className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">{activeQuantDisplay}</span>
+                              </div>
+                            ) : null}
+                          </div>
+                        )}
                         {card.id === "xyz-ioquendo" && (
                           <XyzIoquendoInstallControl baseUrl={baseUrl} onRefresh={refreshCatalog} />
                         )}
@@ -837,7 +837,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                                   type="button"
                                   disabled={!!busyKey || isLoaded || !card.installed}
                                   onClick={() => handleLoadModel(card)}
-                                  className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1 text-xs font-medium disabled:opacity-40 hover:border-cyan-400/50"
+                                  className="flex-1 h-8 inline-flex items-center justify-center gap-1.5 rounded-full border px-2 text-xs font-medium disabled:opacity-40 hover:border-cyan-400/50"
                                   style={{
                                     borderColor: "var(--border-glass)",
                                     backgroundColor: "var(--bg-elevated)",
@@ -886,7 +886,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                                     type="button"
                                     disabled={!isLoaded || !!busyKey}
                                     onClick={() => handleEjectSingle(singleFamily)}
-                                    className="inline-flex items-center justify-center rounded-xl border px-2 py-1 text-xs disabled:opacity-40 hover:border-rose-400/50 text-rose-300"
+                                    className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full border text-xs disabled:opacity-40 hover:border-rose-400/50 text-rose-300"
                                     style={{
                                       borderColor: "var(--border-glass)",
                                       backgroundColor: "var(--bg-elevated)",
@@ -902,9 +902,9 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                               <button
                                 type="button"
                                 disabled={!!busyKey}
-                                onClick={() => setRemoveTarget(card)}
+                                onClick={() => { setRemoveQuantId(null); setRemoveTarget(card); }}
                                 className={clsx(
-                                  "inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1 text-xs disabled:opacity-40 hover:border-rose-400/60 text-rose-300",
+                                  "h-8 min-w-8 inline-flex items-center justify-center gap-1 rounded-full border px-2 text-xs disabled:opacity-40 hover:border-rose-400/60 text-rose-300",
                                   !card.runtime_supported && "flex-1"
                                 )}
                                 style={{
@@ -921,17 +921,17 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                         )}
                       </div>
                     )}
-                  </div>
+                  </CatalogModelCard>
                 );
               })
             : opts.endpoints.map((ep) => {
                 const active = opts.activeEndpointId === ep.id;
                 const tr = testResults[ep.id];
                 return (
-                  <div
+                  <CatalogModelCard
                     key={ep.id}
                     className={clsx(
-                      "model-card min-w-0 rounded-2xl border p-3 flex flex-col gap-2",
+                      "transition-colors",
                       active ? "border-emerald-400/60" : "border-white/10"
                     )}
                     style={{ backgroundColor: "var(--bg-input)" }}
@@ -995,7 +995,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                         <Zap className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
+                  </CatalogModelCard>
                 );
               })}
 
@@ -1532,8 +1532,19 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
           <GlassCard className="w-full max-w-sm p-4 flex flex-col gap-3">
             <h3 className="text-sm font-semibold">{t("models.removeConfirmTitle")}</h3>
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              {t("models.removeConfirmBody")} ({removeTarget.name}{removeQuantId ? ` · ${removeQuantId}` : ""})
+              {removeTarget.name}
+              {removableQuants.length === 0 && <><br />{t("models.removeConfirmBody")}</>}
             </p>
+            {removableQuants.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <label htmlFor="model-remove-quant" className="text-xs font-medium">{t("models.removeQuantLabel")}</label>
+                <select id="model-remove-quant" className="h-9 rounded-xl border border-white/15 px-2 text-xs" style={{ background: "var(--bg-input)" }}
+                  value={removeQuantId ?? ""} disabled={busyKey === "rm-" + removeTarget.id} onChange={(e) => setRemoveQuantId(e.currentTarget.value || null)}>
+                  <option value="" disabled>{t("models.removeQuantPlaceholder")}</option>
+                  {removableQuants.map(q => <option key={q.id} value={q.id}>{q.id} · {formatDiskSize(q.disk_mb)}</option>)}
+                </select>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -1548,7 +1559,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
               </button>
               <button
                 type="button"
-                disabled={busyKey === `rm-${removeTarget.id}`}
+                disabled={busyKey === "rm-" + removeTarget.id || invalidRemoval}
                 onClick={confirmRemove}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/60 bg-rose-500/20 px-3.5 py-1.5 text-xs font-semibold text-rose-200"
               >

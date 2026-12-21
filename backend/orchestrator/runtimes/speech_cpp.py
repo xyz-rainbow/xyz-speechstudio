@@ -274,6 +274,7 @@ class SpeechCppServerManager:
                 "engine": "speech.cpp",
                 "binary_ready": bool(meta["installed"]),
                 "binary_source": meta["source"],
+                "can_uninstall": runtime_manager.can_uninstall_speech_cpp(),
                 "binary_tag": meta["tag"],
                 "venv_ready": bool(meta["installed"]),
                 "script_ready": True,
@@ -332,7 +333,7 @@ class SpeechCppServerManager:
             str(model_path),
             "--host=127.0.0.1",
             f"--port={port}",
-            "--cors-origin=*",
+            "--cors-origin=tauri://localhost",
             f"--device={device_flag}",
         ]
         for key, flag in _FLAG_NAMES.items():

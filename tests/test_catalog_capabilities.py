@@ -145,6 +145,17 @@ def test_tts_featured_downloadable_candidates_and_family_order():
     assert ordered_ids.index("chatterbox-multilingual-gguf") < ordered_ids.index("chatterbox-es-es-weights")
     for fish_variant in ("fish-s2-pro-gguf", "fish-s2-pro-weights", "fish-drama3-weights"):
         assert ordered_ids.index("fish-speech-1.5") < ordered_ids.index(fish_variant)
+    assert ordered_ids.index("omnivoice-gguf") < ordered_ids.index("omnivoice-weights")
+    assert ordered_ids.index("voxcpm2-gguf") < ordered_ids.index("voxcpm2-weights")
+
+    for crisp_id in ("omnivoice-gguf", "voxcpm2-gguf"):
+        entry = by_id[crisp_id]
+        assert entry.kind == "tts"
+        assert entry.runtime_supported is True
+        assert entry.download_only is False
+        assert entry.available_runtimes == ["crispasr"]
+        assert entry.capabilities.voice_mode == "clone_profile"
+        assert entry.quants and entry.quants[0].files
 
 
 

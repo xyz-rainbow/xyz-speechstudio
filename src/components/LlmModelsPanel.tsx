@@ -1,3 +1,4 @@
+import { CatalogModelCard } from "./CatalogModelCard";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Cpu,
@@ -303,10 +304,10 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
               const hasQuant = localQuants.some(q => q.id === defaultQuant) || (entry.installed && entry.custom);
 
               return (
-                <div
+                <CatalogModelCard
                   key={entry.id}
                   className={clsx(
-                    "model-card rounded-2xl border p-3.5 flex flex-col gap-2.5",
+                    "transition-colors",
                     (isLoaded || isActive) && "ring-1 ring-purple-400/50"
                   )}
                   style={{
@@ -448,7 +449,7 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
                       )}
                     </div>
                   )}
-                </div>
+                </CatalogModelCard>
               );
             })}
 
@@ -542,10 +543,10 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
             {filteredExternal.map((m) => {
               const isSelected = settings.llm_source === "ollama" && settings.active_llm_model === m.id;
               return (
-                <div
+                <CatalogModelCard
                   key={m.id}
                   className={clsx(
-                    "model-card rounded-2xl border p-3 flex flex-col gap-2",
+                    "transition-colors",
                     isSelected && "ring-1 ring-purple-400/50"
                   )}
                   style={{
@@ -611,7 +612,7 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
                       <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
-                </div>
+                </CatalogModelCard>
               );
             })}
           </div>
@@ -642,10 +643,10 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
             {filteredExternal.map((m) => {
               const isSelected = settings.llm_source === "lmstudio" && settings.active_llm_model === m.id;
               return (
-                <div
+                <CatalogModelCard
                   key={m.id}
                   className={clsx(
-                    "model-card rounded-2xl border p-3 flex flex-col gap-2",
+                    "transition-colors",
                     isSelected && "ring-1 ring-purple-400/50"
                   )}
                   style={{
@@ -685,7 +686,7 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
                   >
                     {isSelected ? t("models.active") : t("models.select")}
                   </button>
-                </div>
+                </CatalogModelCard>
               );
             })}
           </div>
@@ -698,10 +699,10 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
           {endpoints.map((ep) => {
             const isSelected = settings.active_llm_endpoint_id === ep.id;
             return (
-              <div
+              <CatalogModelCard
                 key={ep.id}
                 className={clsx(
-                  "model-card rounded-2xl border p-3.5 flex flex-col gap-2",
+                  "transition-colors",
                   isSelected && "ring-1 ring-emerald-400/50"
                 )}
                 style={{
@@ -742,7 +743,7 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
                     <Zap className="w-3 h-3" />
                   </button>
                 </div>
-              </div>
+              </CatalogModelCard>
             );
           })}
           <button
