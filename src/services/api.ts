@@ -900,13 +900,33 @@ export async function uninstallSpeechCpp(baseUrl: string): Promise<void> {
 
 export async function installManagedRuntime(
   baseUrl: string,
-  engine: "speech.cpp" | "llama.cpp"
+  engine: "speech.cpp" | "llama.cpp" | "ptts"
 ): Promise<RuntimeInstallJob> {
   const res = await fetch(`${baseUrl}/api/runtimes/${encodeURIComponent(engine)}/install`, {
     method: "POST",
   });
   const data = await parseErrorOrJson<{ job: RuntimeInstallJob }>(res);
   return data.job;
+}
+
+export type LMStudioDownloadJob = {
+  job_id?: string;
+  status: "downloading" | "paused" | "completed" | "failed" | "already_downloaded";
+  downloaded_bytes?: number;
+  total_size_bytes?: number;
+};
+
+export async function startLMStudioDownload(baseUrl: string, model: string, quantization?: string) {
+  const res = await fetch(baseUrl + "/api/llm/lmstudio/download", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, quantization }),
+  });
+  return parseErrorOrJson<LMStudioDownloadJob>(res);
+}
+
+export async function fetchLMStudioDownload(baseUrl: string, jobId: string) {
+  const res = await fetch(baseUrl + "/api/llm/lmstudio/download/" + encodeURIComponent(jobId));
+  return parseErrorOrJson<LMStudioDownloadJob>(res);
 }
 
 export async function fetchLlmModels(

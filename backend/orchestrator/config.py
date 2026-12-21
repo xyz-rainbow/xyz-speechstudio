@@ -61,6 +61,7 @@ class AppSettings(BaseModel):
     stt_device: Literal["gpu", "cpu"] = "cpu"
     tts_source: Literal["local", "endpoint"] = "local"
     stt_source: Literal["local", "endpoint"] = "local"
+    windows_sapi5_enabled: bool = True
     active_tts_model: str = "qwen3-1.7b-base-Q8_0"
     active_stt_model: str = "faster-whisper-base"
     active_tts_endpoint_id: str = ""

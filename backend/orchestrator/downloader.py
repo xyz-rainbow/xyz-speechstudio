@@ -40,6 +40,7 @@ class QuantOption(BaseModel):
 
 
 class CatalogModelEntry(BaseModel):
+    app_disabled: bool = False
     id: str
     name: str
     kind: ModelKind
@@ -2352,10 +2353,14 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
         rt_supported = _runtime_supported_for_builtin(m)
         is_download_only = bool(m.get("download_only")) and not rt_supported
         avail_rt, active_rt = ([], "") if is_download_only else _runtimes_for_model(m, settings)
+        app_disabled = m["id"] == "windows-sapi5" and not settings.windows_sapi5_enabled
+        if app_disabled:
+            installed, q_id, installed_quants = False, None, []
         param_schema = default_parameter_schema_for_engine(m["engine"]) if m["kind"] in ("live", "llm") else []
         entries.append(
             CatalogModelEntry(
                 id=m["id"],
+                app_disabled=app_disabled,
                 name=m["name"],
                 kind=m["kind"],
                 engine=m["engine"],

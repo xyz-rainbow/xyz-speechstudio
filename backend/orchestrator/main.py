@@ -809,7 +809,13 @@ def get_settings():
 
 @app.put("/api/settings")
 def update_settings(payload: AppSettings):
-    saved = save_settings(payload)
+    enabled = load_settings().windows_sapi5_enabled
+    if not enabled and (
+        payload.active_tts_model.strip() == "windows-sapi5"
+        or payload.active_tts_model.strip().startswith("windows-sapi5-")
+    ):
+        raise HTTPException(status_code=409, detail="Windows SAPI 5 is disabled in Speech Studio.")
+    saved = save_settings(payload.model_copy(update={"windows_sapi5_enabled": enabled}))
     return {
         "settings": saved.model_dump(),
         "resolved_models_dir": str(resolved_models_dir(saved)),
@@ -831,6 +837,23 @@ def load_qwen_worker(req: LoadQwenRequest):
         force_stop_captions=req.force_stop_captions,
     )
     return supervisor.status_snapshot()
+
+
+class WindowsSapiAvailability(BaseModel):
+    enabled: bool
+
+
+@app.put("/api/models/windows-sapi5/availability")
+def set_windows_sapi5_availability(payload: WindowsSapiAvailability):
+    settings = load_settings()
+    updates: dict[str, object] = {"windows_sapi5_enabled": payload.enabled}
+    if not payload.enabled and (
+        settings.active_tts_model.strip() == "windows-sapi5"
+        or settings.active_tts_model.strip().startswith("windows-sapi5-")
+    ):
+        updates["active_tts_model"] = ""
+    saved = save_settings(settings.model_copy(update=updates))
+    return {"enabled": saved.windows_sapi5_enabled, "active_tts_model": saved.active_tts_model}
 
 
 @app.get("/api/models/catalog")
@@ -1406,11 +1429,15 @@ def _active_tts_catalog_entry(settings) -> Optional[downloader.CatalogModelEntry
     tts_entries = [entry for entry in downloader.build_catalog(settings) if entry.kind == "tts"]
     for entry in tts_entries:
         if entry.id == mid:
+            if entry.app_disabled:
+                raise HTTPException(status_code=409, detail="Windows SAPI 5 is disabled in Speech Studio.")
             return entry
     # Quantified ids such as "qwen3-1.7b-base-q4" still need a family match.
     # Exact id wins above so "fish-speech-1.5" cannot bind to a shorter sibling.
     for entry in tts_entries:
         if entry.id.startswith(mid) or mid.startswith(entry.id + "-"):
+            if entry.app_disabled:
+                raise HTTPException(status_code=409, detail="Windows SAPI 5 is disabled in Speech Studio.")
             return entry
     return None
 

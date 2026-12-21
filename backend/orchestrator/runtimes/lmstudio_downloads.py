@@ -1,4 +1,4 @@
-"""Optional local LM Studio native download client; not wired into any route."""
+"""Local LM Studio native download client used by live_routes."""
 import re
 from urllib.parse import urlsplit
 

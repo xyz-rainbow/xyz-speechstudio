@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 import uuid
@@ -29,6 +30,7 @@ from .runtimes import (
     vram_arbiter,
 )
 from .runtimes.llm import LlmProviderId
+from .runtimes.lmstudio_downloads import LMStudioDownloads, LMStudioDownloadError
 from .runtimes.manager import ManagedEngine
 from .runtimes.vram_arbiter import query_gpu_info
 from .supervisor import InsufficientVramError, LiveCaptionsProtectedError, query_nvidia_vram
@@ -361,6 +363,35 @@ def unload_llm(req: LlmUnloadRequest):
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc))
     return {"unloaded": llm_registry.unload_all(settings)}
+
+
+class LMStudioDownloadRequest(BaseModel):
+    model: str = Field(min_length=1, max_length=220)
+    quantization: str | None = Field(default=None, max_length=32)
+
+
+def _lmstudio_download_client() -> LMStudioDownloads:
+    return LMStudioDownloads(load_settings().lmstudio_base_url, os.environ.get("LMSTUDIO_API_TOKEN", ""))
+
+
+@router.post("/api/llm/lmstudio/download")
+def begin_lmstudio_download(req: LMStudioDownloadRequest):
+    try:
+        return _lmstudio_download_client().start(req.model.strip(), req.quantization)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LMStudioDownloadError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/api/llm/lmstudio/download/{job_id}")
+def lmstudio_download_status(job_id: str):
+    try:
+        return _lmstudio_download_client().status(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LMStudioDownloadError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.post("/api/llm/ollama/pull")

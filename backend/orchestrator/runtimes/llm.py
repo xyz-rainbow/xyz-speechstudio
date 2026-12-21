@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import platform
+import shutil
 import threading
 import time
 import uuid
@@ -59,6 +62,31 @@ class OllamaAdapter:
     def _base(self, settings: AppSettings) -> str:
         return _clean_base_url(settings.ollama_base_url, "http://127.0.0.1:11434")
 
+    @staticmethod
+    def installer_url() -> str:
+        latest = "https://github.com/ollama/ollama/releases/latest"
+        os_name, arch = platform.system(), platform.machine().lower()
+        x64, arm64 = {"x86_64", "amd64"}, {"arm64", "aarch64"}
+        asset = None
+        if os_name == "Windows":
+            asset = "OllamaSetup.exe" if arch in x64 else "ollama-windows-arm64.zip" if arch in arm64 else None
+        elif os_name == "Darwin" and arch in x64 | arm64:
+            asset = "Ollama-darwin.zip"
+        elif os_name == "Linux":
+            asset = "ollama-linux-amd64.tar.zst" if arch in x64 else "ollama-linux-arm64.tar.zst" if arch in arm64 else None
+        return latest + "/download/" + asset if asset else latest
+
+    @staticmethod
+    def installed_locally() -> bool:
+        try:
+            if shutil.which("ollama"):
+                return True
+            if os.name == "nt":
+                return (Path.home() / "AppData" / "Local" / "Programs" / "Ollama" / "ollama.exe").is_file()
+            return Path("/Applications/Ollama.app/Contents/Resources/ollama").is_file()
+        except OSError:
+            return False
+
     def status(self, settings: AppSettings) -> dict[str, Any]:
         base = self._base(settings)
         try:
@@ -70,7 +98,7 @@ class OllamaAdapter:
             vram_mib = sum(int(m.get("size_vram_mib", 0)) for m in loaded)
             return {
                 "provider": "ollama",
-                "reachable": True,
+                "reachable": True, "installed": (self.installed_locally() or _is_loopback_url(base)), "installer_url": self.installer_url(),
                 "base_url": base,
                 "model_count": len(models),
                 "loaded_models": loaded,
@@ -80,7 +108,7 @@ class OllamaAdapter:
         except Exception as exc:
             return {
                 "provider": "ollama",
-                "reachable": False,
+                "reachable": False, "installed": self.installed_locally(), "installer_url": self.installer_url(),
                 "base_url": base,
                 "model_count": 0,
                 "loaded_models": [],

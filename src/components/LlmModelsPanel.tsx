@@ -39,6 +39,7 @@ import type {
 } from "../types";
 import { GlassCard } from "./GlassCard";
 import { StudioSelect } from "./StudioSelect";
+import { LMStudioDownloadPanel, normalizeOllamaReference, OllamaInstallLink } from "./ProviderModelDownloads";
 
 interface LlmModelsPanelProps {
   baseUrl: string;
@@ -94,6 +95,25 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [probeVersion, setProbeVersion] = useState(0);
+  const [ollamaProbe, setOllamaProbe] = useState<{ phase: "checking" | "failed" | "ready"; status?: LlmProviderStatus }>({ phase: "checking" });
+  useEffect(() => {
+    if (activeSource !== "ollama" || !baseUrl) return;
+    const controller = new AbortController();
+    let disposed = false;
+    setOllamaProbe({ phase: "checking" });
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+    fetch(baseUrl + "/api/llm/providers", { signal: controller.signal })
+      .then(r => { if (!r.ok) throw new Error("Provider status unavailable"); return r.json(); })
+      .then((result: { providers?: { ollama?: LlmProviderStatus } }) => {
+        const status = result.providers?.ollama;
+        if (!status || typeof status.reachable !== "boolean") throw new Error("Ollama status unavailable");
+        if (!disposed) setOllamaProbe({ phase: "ready", status });
+      })
+      .catch(() => { if (!disposed) setOllamaProbe({ phase: "failed" }); })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { disposed = true; window.clearTimeout(timeout); controller.abort(); };
+  }, [activeSource, baseUrl, settings.ollama_base_url, probeVersion]);
 
   const loadProviderModels = useCallback(async () => {
     if (!baseUrl || (activeSource !== "ollama" && activeSource !== "lmstudio")) return;
@@ -112,6 +132,17 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
   useEffect(() => {
     void loadProviderModels();
   }, [loadProviderModels]);
+
+  async function requestOllamaPull() {
+    setError(null);
+    try {
+      const model = normalizeOllamaReference(pullName);
+      if (!model) { setError(t("models.ollamaVariantPlaceholder")); return; }
+      await startOllamaPull(baseUrl, model);
+      setPullName("");
+      await loadProviderModels();
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+  }
 
   const hasActivePull = ollamaPulls.some(
     (j) => j.status === "queued" || j.status === "downloading"
@@ -151,7 +182,9 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
     busyKey === "runtime" ||
     (installJob && ["queued", "downloading", "verifying", "extracting"].includes(installJob.status));
 
-  const ollamaStatus = providers?.ollama;
+  const ollamaStatus = activeSource === "ollama" ? ollamaProbe.status : providers?.ollama;
+  const detectingOllama = !baseUrl || ollamaProbe.phase === "checking";
+  const showOllamaInstaller = !detectingOllama && ollamaProbe.phase === "ready" && ollamaStatus?.reachable === false && ollamaStatus.installed === false;
   const lmStudioStatus = providers?.lmstudio;
 
   const sourceLabel = (s: LlmSourceMode) => {
@@ -472,30 +505,31 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
       {activeSource === "ollama" && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span
+            <span role="status"
               className={clsx(
-                "rounded-full px-2.5 py-1 text-[11px] font-mono border",
+                "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-mono border",
                 ollamaStatus?.reachable
                   ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
-                  : "border-rose-500/35 bg-rose-500/10 text-rose-300"
+                  : detectingOllama ? "border-white/15 opacity-80" : "border-rose-500/35 bg-rose-500/10 text-rose-300"
               )}
             >
-              {ollamaStatus?.reachable ? t("models.ollamaConnected") : t("models.ollamaOffline")} ·{" "}
+              {detectingOllama && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
+              {t(detectingOllama ? "models.ollamaDetecting" : ollamaProbe.phase === "failed" || (ollamaStatus?.installed === undefined && !ollamaStatus?.reachable) ? "models.ollamaDetectionUnavailable" : ollamaStatus?.reachable ? "models.ollamaConnected" : ollamaStatus?.installed ? "models.ollamaStartApp" : "models.ollamaNotDetected")} ·{" "}
               {settings.ollama_base_url || "http://127.0.0.1:11434"}
             </span>
+            {showOllamaInstaller && <OllamaInstallLink href={ollamaStatus?.installer_url} />}
+            <button type="button" disabled={detectingOllama} onClick={() => { setProbeVersion(v => v + 1); void loadProviderModels(); }} className="rounded-full border border-white/15 px-3 py-1.5 text-xs">{t("models.llmCheckConnection")}</button>
+            <button type="button" onClick={onOpenHub} className="rounded-full border border-white/15 px-3 py-1.5 text-xs">{t("models.tabHub")}</button>
             <div className="flex-1 min-w-[200px] flex gap-2">
               <input
                 value={pullName}
                 onChange={(e) => setPullName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && pullName.trim() && ollamaStatus?.reachable) {
-                    void startOllamaPull(baseUrl, pullName.trim()).then(() => {
-                      setPullName("");
-                      void loadProviderModels();
-                    });
+                    void requestOllamaPull();
                   }
                 }}
-                placeholder={t("models.ollamaPullPlaceholder")}
+                placeholder={t("models.ollamaVariantPlaceholder")}
                 className="flex-1 h-8 rounded-full border px-3 text-xs font-mono outline-none"
                 style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
               />
@@ -505,9 +539,7 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
                 onClick={async () => {
                   setError(null);
                   try {
-                    await startOllamaPull(baseUrl, pullName.trim());
-                    setPullName("");
-                    await loadProviderModels();
+                    await requestOllamaPull();
                   } catch (err) {
                     setError(err instanceof Error ? err.message : String(err));
                   }
@@ -539,7 +571,7 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
               </div>
             ))}
 
-          <div className="models-card-grid grid gap-2.5">
+          <div className="models-card-grid grid gap-3">
             {filteredExternal.map((m) => {
               const isSelected = settings.llm_source === "ollama" && settings.active_llm_model === m.id;
               return (
@@ -615,6 +647,12 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
                 </CatalogModelCard>
               );
             })}
+            <button type="button" onClick={onOpenHub}
+              className="model-add-card min-w-0 rounded-2xl border border-dashed p-3 flex flex-col items-center justify-center gap-2 transition-colors text-cyan-300/85 hover:text-cyan-200 hover:border-cyan-400/60"
+              style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
+              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-cyan-400/40 bg-cyan-500/10"><Plus className="h-4 w-4" /></span>
+              <span className="text-xs font-medium">{t("models.tabHub")}</span>
+            </button>
           </div>
         </div>
       )}
@@ -635,9 +673,12 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
               {settings.lmstudio_base_url || "http://127.0.0.1:1234"}
             </span>
             <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-              {t("models.lmStudioHint")}
+              <button type="button" onClick={() => { void onRefresh(); void loadProviderModels(); }} className="rounded-full border border-white/15 px-3 py-1.5 text-xs">{t("models.llmCheckConnection")}</button>
             </span>
           </div>
+
+          <LMStudioDownloadPanel baseUrl={baseUrl} connected={!!lmStudioStatus?.reachable} onDone={loadProviderModels} />
+          {lmStudioStatus?.reachable && externalModels.length === 0 && <p className="text-xs opacity-70">{t("models.llmOnlineEmpty")}</p>}
 
           <div className="models-card-grid grid gap-2.5">
             {filteredExternal.map((m) => {

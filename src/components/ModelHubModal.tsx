@@ -1,3 +1,5 @@
+import { OllamaMarketplacePanel } from "./ProviderModelDownloads";
+import { WindowsSapiAvailabilityControl } from "./WindowsSapiAvailabilityControl";
 import { createPortal } from "react-dom";
 import { refreshSapi5Voices, type HubSearchFilters } from "../services/api";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -43,6 +45,7 @@ interface ModelHubModalProps {
   translate: (key: string) => string;
   open: boolean;
   kind: ModelKind;
+  opensOllama?: boolean;
   baseUrl: string;
   catalog: CatalogModelEntry[];
   downloads: DownloadJob[];
@@ -100,6 +103,7 @@ function variantForLanguage(
 export const ModelHubModal: React.FC<ModelHubModalProps> = ({
   open,
   kind,
+  opensOllama = false,
   baseUrl,
   catalog,
   downloads,
@@ -115,6 +119,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
 }) => {
   const t = translate;
   const [tab, setTab] = useState<"featured" | "hub" | "import">("featured");
+  const [hubProvider, setHubProvider] = useState<"huggingface" | "ollama">("huggingface");
   const [error, setError] = useState<string | null>(null);
   const [langChoice, setLangChoice] = useState<Record<string, string>>({});
   const [pendingLangRemove, setPendingLangRemove] = useState<{
@@ -208,14 +213,15 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setTab("featured");
+    setHubProvider(opensOllama ? "ollama" : "huggingface");
+    setTab(opensOllama ? "hub" : "featured");
     setHubFiltersOpen(false);
     setFeaturedPage(1);
     setHubPage(1);
     setInspectPreview(null);
     setConvertToGguf(false);
     setError(null);
-  }, [open, kind]);
+  }, [open, kind, opensOllama]);
 
   useEffect(() => {
     if (!open) return;
@@ -245,10 +251,10 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
   };
 
   useEffect(() => {
-    if (!open || tab !== "hub") return;
+    if (!open || tab !== "hub" || (kind === "llm" && hubProvider === "ollama")) return;
     void loadHub(hubSubmittedQuery, hubPage, hubReadyOnly);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, tab, kind, hubPage, hubSubmittedQuery, hubReadyOnly, hubFilters]);
+  }, [open, tab, kind, hubPage, hubSubmittedQuery, hubReadyOnly, hubFilters, hubProvider]);
 
   const integrations = kind === "tts" ? catalog.filter(m =>
     ["loquendo-tts7", "xyz-ioquendo", "windows-sapi5"].includes(m.id)) : [];
@@ -1052,7 +1058,18 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
             </>
           )}
 
-          {tab === "hub" &&
+          {tab === "hub" && kind === "llm" && (
+            <div className="flex flex-wrap gap-2">
+              {(["huggingface", "ollama"] as const).map(source => (
+                <button key={source} type="button" aria-pressed={source === hubProvider} onClick={() => setHubProvider(source)}
+                  className={clsx("rounded-full border px-3 py-1 text-xs", source === hubProvider ? "border-cyan-400/60 bg-cyan-500/15 text-cyan-200" : "border-white/15")}>
+                  {source === "ollama" ? "Ollama" : "Hugging Face"}
+                </button>
+              ))}
+            </div>
+          )}
+          {tab === "hub" && kind === "llm" && hubProvider === "ollama" && <OllamaMarketplacePanel baseUrl={baseUrl} />}
+          {tab === "hub" && (kind !== "llm" || hubProvider !== "ollama") &&
             (inspectPreview ? (
               renderInspectPanel(() => setInspectPreview(null))
             ) : (
@@ -1278,8 +1295,18 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                       <div className="mt-auto pt-2">
                         {entry.id === "xyz-ioquendo" ? <XyzIoquendoInstallControl baseUrl={baseUrl} onRefresh={onRefreshCatalog} />
                           : entry.id === "loquendo-tts7" ? <LoquendoInstallControl baseUrl={baseUrl} supported={entry.runtime_supported} onRefresh={onRefreshCatalog} />
-                          : <button type="button" disabled={!entry.runtime_supported || rescanningSystemVoices} onClick={() => void rescanSystemVoices()}
-                              className="rounded-lg border border-cyan-400/35 px-3 py-2 text-xs text-cyan-300 disabled:opacity-40">{t("loquendo.rescan")}</button>}
+                          : (
+                            <>
+                              <button type="button" disabled={entry.app_disabled || !entry.runtime_supported || rescanningSystemVoices} onClick={() => void rescanSystemVoices()}
+                                  className="rounded-lg border border-cyan-500/35 px-3 py-2 text-xs text-[var(--accent-secondary)] disabled:opacity-40">{t("loquendo.rescan")}</button>
+                              <WindowsSapiAvailabilityControl
+                                baseUrl={baseUrl}
+                                appDisabled={entry.app_disabled}
+                                supported={entry.runtime_supported}
+                                onRefresh={onRefreshCatalog}
+                              />
+                            </>
+                          )}
                       </div>
                     </article>)}
                   </div>

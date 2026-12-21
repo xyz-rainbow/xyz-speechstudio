@@ -27,6 +27,7 @@ import {
   ejectWorkerGroup,
   fetchModelsCatalog,
   fetchRuntimesStatus,
+  installManagedRuntime,
   loadQwenWorker,
   loadSttWorker,
   loadXttsWorker,
@@ -200,6 +201,13 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   const hasActiveRuntimeInstall = !!runtimesStatus?.installs?.some((j) =>
     ["queued", "downloading", "verifying", "extracting"].includes(j.status)
   );
+  const pttsJob = (() => {
+    const jobs = (runtimesStatus?.installs ?? []).filter((j) => j.engine === "ptts");
+    const active = jobs.find((j) =>
+      ["queued", "downloading", "verifying", "extracting"].includes(j.status)
+    );
+    return active ?? jobs[jobs.length - 1] ?? null;
+  })();
   const hasActiveDownloads =
     hasActiveRuntimeInstall ||
     downloads.some((d) => d.status === "queued" || d.status === "downloading");
@@ -417,6 +425,20 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       void notify(settings.notifications_enabled, t("toast.title"), t("toast.failed"));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleInstallPtts = async () => {
+    if (!baseUrl) return;
+    setBusyKey("install-ptts");
+    setError(null);
+    try {
+      await installManagedRuntime(baseUrl, "ptts");
+      await refreshCatalog();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyKey(null);
     }
@@ -824,9 +846,43 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                           <LoquendoInstallControl baseUrl={baseUrl} supported={card.runtime_supported} onRefresh={refreshCatalog} />
                         )}
                         {!card.runtime_supported && card.id !== "xyz-ioquendo" && (
-                          <span className="text-[10px] font-mono text-amber-300/80">
-                            {t("models.runtimeLater")}
-                          </span>
+                          card.engine === "phonon-40m-es" ? (
+                            <div className="flex flex-col gap-1">
+                              {pttsJob && ["queued", "downloading", "verifying", "extracting"].includes(pttsJob.status) ? (
+                                <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-cyan-300">
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  {t("models.installingPttsRuntime").replace("{{pct}}", String(pttsJob.progress))}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={!!busyKey}
+                                  onClick={() => void handleInstallPtts()}
+                                  className="h-8 inline-flex items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-medium disabled:opacity-40 hover:border-cyan-400/50 text-cyan-300"
+                                  style={{
+                                    borderColor: "var(--border-glass)",
+                                    backgroundColor: "var(--bg-elevated)",
+                                  }}
+                                >
+                                  {busyKey === "install-ptts" && <Loader2 className="w-3 h-3 animate-spin" />}
+                                  {t("models.installPttsRuntime")}
+                                </button>
+                              )}
+                              {pttsJob?.status === "failed" && pttsJob.error && (
+                                <span className="text-[10px] font-mono text-rose-300/90 break-words">
+                                  {t("models.pttsInstallFailed").replace("{{error}}", pttsJob.error)}
+                                </span>
+                              )}
+                            </div>
+                          ) : card.engine === "fish-s2-pro-gguf" ? (
+                            <span className="text-[10px] font-mono text-amber-300/80">
+                              {t("models.s2cppManualHint")}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-mono text-amber-300/80">
+                              {t("models.runtimeLater")}
+                            </span>
+                          )
                         )}
                         {((card.runtime_supported && card.id !== "xyz-ioquendo") ||
                           (card.removable && card.id !== "xyz-ioquendo")) && (
@@ -1477,6 +1533,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
         translate={t}
         open={hubModalKind !== null}
         kind={hubModalKind ?? "tts"}
+        opensOllama={hubModalKind === "llm" && settings.llm_source === "ollama"}
         baseUrl={baseUrl}
         catalog={catalog}
         downloads={downloads}

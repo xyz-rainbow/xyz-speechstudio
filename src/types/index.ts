@@ -234,6 +234,7 @@ export interface ParameterSpec {
 }
 
 export interface CatalogModelEntry {
+  app_disabled?: boolean;
   id: string;
   name: string;
   kind: ModelKind;
@@ -334,7 +335,7 @@ export interface HubSearchResponse {
 
 export interface RuntimeInstallJob {
   job_id: string;
-  engine: "speech.cpp" | "llama.cpp";
+  engine: "speech.cpp" | "llama.cpp" | "ptts";
   status: "queued" | "downloading" | "verifying" | "extracting" | "completed" | "failed" | "cancelled";
   progress: number;
   downloaded_bytes: number;
@@ -388,6 +389,8 @@ export interface OllamaPullJob {
 }
 
 export interface LlmProviderStatus {
+  installer_url?: string;
+  installed?: boolean;
   provider: LlmSourceMode;
   reachable: boolean;
   base_url?: string;
@@ -407,6 +410,15 @@ export interface LlmProviderStatus {
 export interface RuntimesStatusResponse {
   speech_cpp: ManagedRuntimeStatus;
   llama_cpp: ManagedRuntimeStatus;
+  ptts?: {
+    engine: string;
+    installed: boolean;
+    source: string | null;
+    binary_path: string | null;
+    tag: string;
+    asset: string;
+    sha256: string;
+  };
   llm_providers: Record<LlmSourceMode, LlmProviderStatus>;
   installs: RuntimeInstallJob[];
   vram: VramStatus & {
