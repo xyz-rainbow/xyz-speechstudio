@@ -19,6 +19,8 @@ import { UpdatesView } from "./components/UpdateBadge";
 import { I18nProvider, useI18n } from "./i18n";
 import {
   ejectWorkerGroup,
+  ejectWorker,
+  unloadLlm,
   fetchHistory,
   fetchModelsCatalog,
   fetchPendingToasts,
@@ -266,7 +268,28 @@ function MainStudio() {
   const [incomingSpeak, setIncomingSpeak] = useState<{ text: string; nonce: number } | null>(
     null
   );
-  const baseUrlRef = useRef("");
+  const freeingVramLock = useRef(false);
+  const [freeingVram, setFreeingVram] = useState(false);
+  const freeVramDisabled = !backend.running || !backend.base_url || callIslandState.active || islandState.isGenerating;
+  const handleFreeAllVram = async () => {
+    if (freeVramDisabled || freeingVramLock.current) return;
+    freeingVramLock.current = true;
+    setFreeingVram(true);
+    const base = backend.base_url;
+    try {
+      await Promise.allSettled([
+        ejectWorkerGroup(base, "tts"),
+        ejectWorkerGroup(base, "stt"),
+        ejectWorker(base, "speech_cpp"),
+        unloadLlm(base, {}),
+      ]);
+      await refreshSystem({ forceCatalog: true, ignoreHidden: true });
+    } finally {
+      freeingVramLock.current = false;
+      setFreeingVram(false);
+    }
+  };
+   const baseUrlRef = useRef("");
   baseUrlRef.current = backend.base_url;
   const notificationsRef = useRef(true);
   notificationsRef.current = settings.notifications_enabled;
@@ -433,6 +456,7 @@ function MainStudio() {
 
       <div className="relative z-10 flex-1 min-w-0 flex flex-col gap-2.5">
         <TopBar
+              freeingVram={freeingVram} freeVramDisabled={freeVramDisabled} onFreeVram={handleFreeAllVram}
           vram={vram}
           ttsDevice={settings.tts_device}
           sttDevice={settings.stt_device}
@@ -590,6 +614,7 @@ function MainStudio() {
             aria-hidden={activeTab !== "models"}
           >
             <ModelsView
+              freeingVram={freeingVram} freeVramDisabled={freeVramDisabled} onFreeVram={handleFreeAllVram}
               baseUrl={backend.base_url}
               settings={settings}
               workers={workers}

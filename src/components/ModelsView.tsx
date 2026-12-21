@@ -36,7 +36,7 @@ import {
   removeInstalledModel,
   setModelRuntime,
   testExternalEndpoint,
-  unloadLlm,
+
 } from "../services/api";
 import type {
   AppSettings,
@@ -72,6 +72,9 @@ interface ModelsViewProps {
   onWorkersChange: (next: WorkersSnapshot) => void;
   onCatalogChange?: (models: CatalogModelEntry[]) => void;
   onAfterGpuAction: () => void;
+  freeingVram: boolean;
+  freeVramDisabled: boolean;
+  onFreeVram: () => void;
   requestedTab?: { kind: ModelKind; seq: number } | null;
 }
 
@@ -144,6 +147,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   onWorkersChange,
   onCatalogChange,
   onAfterGpuAction,
+  freeingVram, freeVramDisabled, onFreeVram,
   requestedTab,
 }) => {
   const { t } = useI18n();
@@ -169,7 +173,6 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "installed">("all");
   const [runtimesStatus, setRuntimesStatus] = useState<RuntimesStatusResponse | null>(null);
-  const [freeingVram, setFreeingVram] = useState(false);
 
   // Endpoint create / edit modal
   const [epModalMode, setEpModalMode] = useState<"create" | "edit">("create");
@@ -535,24 +538,6 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   const ttsEndpoints = settings.external_endpoints.filter((e) => e.kind === "tts");
   const sttEndpoints = settings.external_endpoints.filter((e) => e.kind === "stt");
   const llmEndpoints = settings.external_endpoints.filter((e) => e.kind === "llm");
-
-  const handleFreeAllVram = async () => {
-    if (!baseUrl) return;
-    setFreeingVram(true);
-    setError(null);
-    try {
-      await Promise.allSettled([
-        ejectWorkerGroup(baseUrl, "tts"),
-        ejectWorkerGroup(baseUrl, "stt"),
-        ejectWorker(baseUrl, "speech_cpp"),
-        unloadLlm(baseUrl, {}),
-      ]);
-      await refreshCatalog();
-      onAfterGpuAction();
-    } finally {
-      setFreeingVram(false);
-    }
-  };
 
   const renderSection = (opts: {
     kind: "tts" | "stt";
@@ -1185,8 +1170,8 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
           )}
           <button
             type="button"
-            disabled={freeingVram}
-            onClick={handleFreeAllVram}
+            disabled={freeingVram || freeVramDisabled}
+            onClick={onFreeVram}
             className="h-8 inline-flex items-center gap-1.5 rounded-full border border-rose-500/35 bg-rose-500/10 px-3 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-40 shrink-0"
           >
             {freeingVram ? <Loader2 className="w-3 h-3 animate-spin" /> : <Power className="w-3 h-3" />}
