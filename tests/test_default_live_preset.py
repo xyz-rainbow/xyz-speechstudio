@@ -10,6 +10,7 @@ def test_public_default_preset_without_touching_user_index(tmp_path, monkeypatch
     monkeypatch.setattr(live_routes, "_presets_index_path", lambda: index)
     preset = live_routes.list_live_presets()["presets"][0]
     assert preset["id"] == "clara"
+    assert preset["quant_id"] == ""
     assert preset["profile_id"] == "" and preset["avatar_ext"] == ""
     assert set(preset["params"]) == {
         "name", "language", "persona", "relationship", "situation", "max_seconds",

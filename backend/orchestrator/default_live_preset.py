@@ -9,7 +9,7 @@ def default_live_preset() -> dict[str, Any]:
         "name": "Clara",
         "mode": "session",
         "model_id": "haru-4b",
-        "quant_id": "Q8_0",
+        "quant_id": "",
         "profile_id": "",
         "avatar_ext": "",
         "params": {
