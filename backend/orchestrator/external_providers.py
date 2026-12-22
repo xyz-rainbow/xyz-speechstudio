@@ -5,6 +5,7 @@ import time
 import wave
 from pathlib import Path
 from typing import Literal, Optional
+from urllib.parse import quote, urlparse
 
 import httpx
 from pydantic import BaseModel
@@ -13,8 +14,8 @@ from pydantic import BaseModel
 class ExternalEndpointConfig(BaseModel):
     id: str
     name: str
-    kind: Literal["tts", "stt"]
-    protocol: Literal["openai", "elevenlabs", "deepgram"]
+    kind: Literal["tts", "stt", "live", "llm"]
+    protocol: Literal["openai", "elevenlabs", "deepgram", "realtime_ws"]
     base_url: str
     api_key: str = ""
     model: str
@@ -114,23 +115,32 @@ def _transcode_to_wav(raw_bytes: bytes, out_path: Path) -> None:
         tmp_src.unlink(missing_ok=True)
 
 
+def _validate_base_url(base_url: str) -> str:
+    cleaned = (base_url or "").strip().rstrip("/")
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("External endpoint base_url must use http:// or https://.")
+    return cleaned
+
+
 def synthesize_external(
     ep: ExternalEndpointConfig,
     text: str,
     language: Optional[str],
     out_path: Path,
 ) -> dict:
-    base = ep.base_url.rstrip("/")
+    base = _validate_base_url(ep.base_url)
     t0 = time.perf_counter()
 
     with httpx.Client(timeout=120.0) as client:
         if ep.protocol == "elevenlabs":
             voice_id = (ep.voice or "21m00Tcm4TlvDq8ikWAM").strip()
+            encoded_voice = quote(voice_id, safe="")
             headers = {"Accept": "audio/mpeg", "Content-Type": "application/json"}
             if ep.api_key.strip():
                 headers["xi-api-key"] = ep.api_key.strip()
             resp = client.post(
-                f"{base}/text-to-speech/{voice_id}",
+                f"{base}/text-to-speech/{encoded_voice}",
                 headers=headers,
                 json={"text": text, "model_id": ep.model},
             )
@@ -169,7 +179,7 @@ def transcribe_external(
     audio_path: Path,
     language: Optional[str] = None,
 ) -> dict:
-    base = ep.base_url.rstrip("/")
+    base = _validate_base_url(ep.base_url)
     lang = language.strip() if language and language.strip() and language.lower() != "auto" else None
     t0 = time.perf_counter()
 
@@ -248,7 +258,7 @@ def transcribe_external(
 
 
 def test_external_endpoint(ep: ExternalEndpointConfig) -> dict:
-    base = ep.base_url.rstrip("/")
+    base = _validate_base_url(ep.base_url)
     t0 = time.perf_counter()
     try:
         with httpx.Client(timeout=12.0) as client:

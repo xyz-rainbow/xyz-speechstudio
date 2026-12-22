@@ -7,6 +7,7 @@ The version check itself is the same on every desktop.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import hashlib
 import platform as host_platform
@@ -301,11 +302,7 @@ def _open_url(url: str) -> None:
     if not release_page_allowed(url):
         raise UpdateError("bad-url")
     if sys.platform == "win32":
-        subprocess.Popen(  # noqa: S603
-            ["cmd", "/c", "start", "", url],
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            close_fds=True,
-        )
+        os.startfile(url)  # noqa: S606
         return
     if sys.platform == "darwin":
         subprocess.Popen(["open", url], start_new_session=True)  # noqa: S603
@@ -380,6 +377,8 @@ def _download(
     if asset.size > MAX_ASSET_BYTES:
         raise UpdateError("too-large")
     expected_digest = _fetch_expected_digest(asset, release_assets)
+    if expected_digest is None:
+        raise UpdateError("bad-digest")
     cache_dir = Path(tempfile_dir())
     cache_dir.mkdir(parents=True, exist_ok=True)
     dest_dir = Path(tempfile.mkdtemp(prefix="download-", dir=cache_dir))
@@ -416,7 +415,7 @@ def _download(
                 _set_progress("verifying", written, asset.size)
                 if written == 0 or (asset.size > 0 and written != asset.size):
                     raise UpdateError("size-mismatch")
-                if expected_digest and digest.hexdigest() != expected_digest:
+                if digest.hexdigest() != expected_digest:
                     raise UpdateError("digest-mismatch")
                 partial.replace(dest)
                 return dest

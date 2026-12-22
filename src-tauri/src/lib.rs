@@ -68,7 +68,7 @@ const OVERLAY_MARGIN: f64 = 24.0;
 /// the overlay on the primary display when the target window lived elsewhere.
 fn resolve_overlay_placement_physical(
     app: &tauri::AppHandle,
-    hwnd: Option<i64>,
+    #[cfg_attr(not(windows), allow(unused_variables))] hwnd: Option<i64>,
 ) -> (i32, i32) {
     #[cfg(windows)]
     {
@@ -181,7 +181,12 @@ fn windows_overlay_physical(hwnd_raw: i64) -> Option<(i32, i32)> {
 ///
 /// Important: never activate the overlay. Activating it steals focus from Edge/Discord
 /// and many players pause → Live Captions stay on "Waiting for speech".
-fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32, reveal: bool) {
+fn apply_overlay_screen_pos(
+    win: &tauri::WebviewWindow,
+    x: i32,
+    y: i32,
+    #[cfg_attr(not(windows), allow(unused_variables))] reveal: bool,
+) {
     #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -358,14 +363,41 @@ fn update_tray(app: tauri::AppHandle, labels: tray::TrayLabels) -> Result<(), St
 
 #[tauri::command]
 fn reveal_in_explorer(path: String) -> Result<(), String> {
-    let p = std::path::Path::new(&path);
+    let trimmed = path.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("://")
+        || trimmed.starts_with("\\\\")
+        || trimmed.starts_with("//")
+    {
+        return Err("Invalid local path.".to_string());
+    }
+    let raw_path = std::path::Path::new(trimmed);
+    if !raw_path.exists() {
+        return Err("Path does not exist.".to_string());
+    }
+    let canonical = std::fs::canonicalize(raw_path).unwrap_or_else(|_| raw_path.to_path_buf());
+    let clean_str = {
+        let s = canonical.to_string_lossy();
+        #[cfg(windows)]
+        {
+            s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+        }
+        #[cfg(not(windows))]
+        {
+            s.to_string()
+        }
+    };
+    if clean_str.starts_with("\\\\") || clean_str.starts_with("//") {
+        return Err("Network paths are not allowed.".to_string());
+    }
+    let p = std::path::Path::new(&clean_str);
     #[cfg(windows)]
     {
         let mut cmd = Command::new("explorer");
         if p.is_file() {
-            cmd.arg(format!("/select,{}", path));
+            cmd.arg(format!("/select,{}", clean_str));
         } else {
-            cmd.arg(path);
+            cmd.arg(&clean_str);
         }
         cmd.spawn().map_err(|e| e.to_string())?;
         Ok(())
@@ -374,9 +406,9 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
     {
         let mut cmd = Command::new("open");
         if p.is_file() {
-            cmd.args(["-R", &path]);
+            cmd.args(["-R", &clean_str]);
         } else {
-            cmd.arg(&path);
+            cmd.arg(&clean_str);
         }
         cmd.spawn().map_err(|e| e.to_string())?;
         Ok(())

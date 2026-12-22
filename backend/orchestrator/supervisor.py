@@ -96,6 +96,13 @@ class WorkerSupervisor:
             families["crispasr"] = server_manager.status()
         except Exception:
             pass
+        try:
+            from .runtimes import llama_cpp_manager, speech_cpp_manager
+
+            families["speech_cpp"] = speech_cpp_manager.status()
+            families["llama_cpp"] = llama_cpp_manager.status()
+        except Exception:
+            pass
         return {
             "workers": families,
             "live_captions_active": self.live_captions_active,
@@ -129,6 +136,24 @@ class WorkerSupervisor:
                 server_manager.eject()
                 evicted.append("crispasr")
                 _, free_vram_mib = query_nvidia_vram()
+        except Exception:
+            pass
+
+        try:
+            from .runtimes import llama_cpp_manager, speech_cpp_manager
+
+            if target_family != "speech_cpp":
+                sc_st = speech_cpp_manager.status()
+                if sc_st.get("running") and sc_st.get("device") == "gpu":
+                    speech_cpp_manager.eject()
+                    evicted.append("speech_cpp")
+                    _, free_vram_mib = query_nvidia_vram()
+            if target_family == "speech_cpp":
+                lc_st = llama_cpp_manager.status()
+                if lc_st.get("running") and lc_st.get("device") == "gpu":
+                    llama_cpp_manager.eject()
+                    evicted.append("llama_cpp")
+                    _, free_vram_mib = query_nvidia_vram()
         except Exception:
             pass
 
@@ -252,6 +277,14 @@ class WorkerSupervisor:
             from .crispasr import server_manager
 
             return server_manager.eject()
+        if family == "speech_cpp":
+            from .runtimes import speech_cpp_manager
+
+            return speech_cpp_manager.eject()
+        if family == "llama_cpp":
+            from .runtimes import llama_cpp_manager
+
+            return llama_cpp_manager.eject()
         handle = self.active_workers.pop(family, None)
         if not handle:
             return False
@@ -281,6 +314,13 @@ class WorkerSupervisor:
             from .crispasr import server_manager
 
             server_manager.eject()
+        except Exception:
+            pass
+        try:
+            from .runtimes import llama_cpp_manager, speech_cpp_manager
+
+            speech_cpp_manager.eject()
+            llama_cpp_manager.eject()
         except Exception:
             pass
         for fam in list(self.active_workers.keys()):

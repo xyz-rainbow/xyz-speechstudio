@@ -11,18 +11,19 @@
    RELEASE INFORMATION:
    --------------------------------------------------
    Application ....: Speech Studio
-   Version ........: 0.2.3
+   Version ........: 0.3.0
    Platform .......: Windows 10 / 11 (x64)
    Architecture ...: Tauri + Rust + CrispASR & Python workers
    Install path ...: Program Files\Rainbow Technology\Speech Studio
    Engines ........: Qwen3-TTS, Kokoro, Piper, Chatterbox, CosyVoice3,
                      Parakeet, Whisper, eSpeak NG, XTTS v2, F5-TTS,
-                     Fish Speech 1.5, KittenTTS 2 Mini
+                     Fish Speech 1.5, KittenTTS 2 Mini, Live (optional)
 
    IMPORTANT NOTICE:
    --------------------------------------------------
    The wizard uses the Rainbow Technology cyberpunk art.
    Program files go under Program Files. Profiles, models
    and generated audio stay in the data folder and are
-   kept if you uninstall. WebView2 and uv are required.
+   kept if you uninstall. WebView2 is required; standalone
+   Python and CrispASR CPU are bundled (no uv needed).
    Linux and macOS builds are not in this package.

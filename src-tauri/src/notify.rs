@@ -80,6 +80,9 @@ fn dispatch_windows(app_root: &Path, title: &str, message: &str, progress: Optio
 fn ensure_app_shortcut(app_root: &Path) {
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    if app_root.join("portable.txt").is_file() {
+        return;
+    }
     static READY: AtomicBool = AtomicBool::new(false);
     if READY.load(Ordering::Acquire) {
         return;

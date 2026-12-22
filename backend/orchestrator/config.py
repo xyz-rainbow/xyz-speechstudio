@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import ipaddress
 import json
+import shutil
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -22,9 +25,16 @@ RUNTIME_JSON_PATH = DATA_DIR / "runtime.json"
 
 
 def reject_public_bind_without_token(bind_host: str, token: str) -> None:
-    """Listening on every interface without a bearer token is rejected."""
-    if bind_host == "0.0.0.0" and not (token or "").strip():
-        raise ValueError("api_bearer_token is required when api_bind_host is 0.0.0.0")
+    """Listening on any non-loopback interface without a bearer token is rejected."""
+    host = (bind_host or "").strip()
+    is_loopback = host.lower() == "localhost"
+    if not is_loopback:
+        try:
+            is_loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_loopback = False
+    if not is_loopback and not (token or "").strip():
+        raise ValueError(f"api_bearer_token is required when api_bind_host is {host}")
 
 
 def repair_open_lan_bind(raw: dict) -> dict | None:
@@ -51,6 +61,7 @@ class AppSettings(BaseModel):
     stt_device: Literal["gpu", "cpu"] = "cpu"
     tts_source: Literal["local", "endpoint"] = "local"
     stt_source: Literal["local", "endpoint"] = "local"
+    windows_sapi5_enabled: bool = True
     active_tts_model: str = "qwen3-1.7b-base-Q8_0"
     active_stt_model: str = "faster-whisper-base"
     active_tts_endpoint_id: str = ""
@@ -70,6 +81,18 @@ class AppSettings(BaseModel):
     # TTS capabilities UX (Fase 1): feature flag + per-family language stock.
     capabilities_v1: bool = True
     installed_languages: dict[str, list[str]] = Field(default_factory=dict)
+    # Live / S2S & LLM modular runtime settings
+    live_device: Literal["gpu", "cpu"] = "gpu"
+    llm_device: Literal["gpu", "cpu"] = "gpu"
+    live_source: Literal["local", "endpoint"] = "local"
+    llm_source: Literal["local", "ollama", "lmstudio", "endpoint"] = "local"
+    active_live_model: str = "haru-4b"
+    active_live_quant: str = "Q4_K"
+    active_llm_model: str = ""
+    active_live_endpoint_id: str = ""
+    active_llm_endpoint_id: str = ""
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    lmstudio_base_url: str = "http://127.0.0.1:1234"
 
     @model_validator(mode="after")
     def lan_bind_requires_bearer_token(self) -> "AppSettings":
@@ -101,6 +124,12 @@ def load_settings() -> AppSettings:
                         settings = None
                     else:
                         return save_settings(settings)
+        # Preserve unreadable or invalid user settings before resetting to defaults.
+        try:
+            backup_path = SETTINGS_PATH.with_name(f"settings.json.bak.{int(time.time())}")
+            shutil.copy2(SETTINGS_PATH, backup_path)
+        except OSError:
+            pass
     settings = AppSettings()
     return save_settings(settings)
 

@@ -52,7 +52,7 @@ export class PersonaClientError extends Error {
 }
 
 /**
- * Local preview fixtures used while no k3s/Rancher Persona service is deployed.
+ * Local preview fixtures used while no remote Persona library is configured.
  * Audio paths are explicitly synthetic/unset so the UI never fakes a download or live upload.
  */
 export const LOCAL_PREVIEW_PERSONAS: PersonaRecord[] = [
@@ -291,14 +291,79 @@ export function validatePersonaLibraryUrl(raw: string): {
   }
 }
 
+export type PersonaCatalogSource =
+  | { kind: "api"; base: string }
+  | { kind: "static"; indexUrl: string; baseUrl: string };
+
+/**
+ * A library URL is either a Persona API server (`<url>/v1/personas`) or a static catalog:
+ * a Hugging Face dataset (`https://huggingface.co/datasets/<owner>/<repo>`) or a direct
+ * link to an `index.json` file. Static catalogs need no server at all.
+ */
+export function resolvePersonaCatalogSource(normalizedUrl: string): PersonaCatalogSource {
+  const url = new URL(normalizedUrl);
+  const path = url.pathname;
+  if (path.toLowerCase().endsWith(".json")) {
+    const dir = path.slice(0, path.lastIndexOf("/"));
+    return { kind: "static", indexUrl: normalizedUrl, baseUrl: `${url.origin}${dir}` };
+  }
+  const hf = /^\/datasets\/([^/]+)\/([^/]+)(?:\/(?:tree|resolve|blob)\/([^/]+))?/.exec(path);
+  if (hf && url.hostname.toLowerCase() === "huggingface.co") {
+    const baseUrl = `https://huggingface.co/datasets/${hf[1]}/${hf[2]}/resolve/${hf[3] || "main"}`;
+    return { kind: "static", indexUrl: `${baseUrl}/index.json`, baseUrl };
+  }
+  return { kind: "api", base: normalizedUrl };
+}
+
+function isStaticPersonaRecord(item: unknown): item is PersonaRecord {
+  if (!item || typeof item !== "object") return false;
+  const row = item as Record<string, unknown>;
+  if (!["id", "slug", "version", "name", "language", "locale", "description", "author", "ref_text"]
+    .every((key) => typeof row[key] === "string")) return false;
+  if (row.origin !== "prebuilt" && row.origin !== "shared") return false;
+  if (![row.tags, row.recommended_engines].every((value) =>
+    Array.isArray(value) && value.every((entry) => typeof entry === "string"))) return false;
+  if (!row.audio || typeof row.audio !== "object" || !row.consent || typeof row.consent !== "object") return false;
+  const audio = row.audio as Record<string, unknown>;
+  const consent = row.consent as Record<string, unknown>;
+  return typeof audio.format === "string" && ["wav", "mp3", "flac", "ogg", "m4a"].includes(audio.format)
+    && [audio.sample_rate_hz, audio.channels, audio.duration_s].every(
+      (n) => typeof n === "number" && Number.isFinite(n) && n >= 0,
+    )
+    && ["sha256", "preview_url", "download_url", "local_path"].every(
+      (key) => audio[key] == null || typeof audio[key] === "string",
+    )
+    && typeof consent.speaker_consent_confirmed === "boolean"
+    && ["provenance_type", "provenance_note", "license", "attribution"].every(
+      (key) => typeof consent[key] === "string",
+    );
+}
+
+function absolutizeDownloadUrls(items: PersonaRecord[], baseUrl: string): PersonaRecord[] {
+  return items.map((item) => {
+    const raw = item.audio?.download_url?.trim();
+    if (!raw || /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("//")) return item;
+    const rel = raw.replace(/^\/+/, "");
+    const safe = !rel.split("/").includes("..");
+    return {
+      ...item,
+      audio: { ...item.audio, download_url: safe ? `${baseUrl}/${rel}` : undefined },
+    };
+  });
+}
+
 export function loadPersonaConfig(): PersonaConfig {
   if (!hasLocalStorage()) return { ...DEFAULT_PERSONA_CONFIG };
   try {
     const raw = window.localStorage.getItem(PERSONA_CONFIG_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_PERSONA_CONFIG };
-    const parsed = JSON.parse(raw) as Partial<PersonaConfig>;
+    const parsed = JSON.parse(raw) as Omit<Partial<PersonaConfig>, "source_mode"> & { source_mode?: string };
     return {
-      source_mode: parsed.source_mode === "remote_k3s" ? "remote_k3s" : "local_preview",
+      // "remote_k3s" is the legacy value stored by older versions.
+      source_mode:
+        parsed.source_mode === "remote" || parsed.source_mode === "remote_k3s"
+          ? "remote"
+          : "local_preview",
       library_url: typeof parsed.library_url === "string" ? parsed.library_url : "",
       auth_token_header:
         typeof parsed.auth_token_header === "string" ? parsed.auth_token_header : undefined,
@@ -310,7 +375,7 @@ export function loadPersonaConfig(): PersonaConfig {
 
 export function savePersonaConfig(config: PersonaConfig): PersonaConfig {
   const normalized: PersonaConfig = {
-    source_mode: config.source_mode === "remote_k3s" ? "remote_k3s" : "local_preview",
+    source_mode: config.source_mode === "remote" ? "remote" : "local_preview",
     library_url: config.library_url.trim().replace(/\/+$/, ""),
     auth_token_header: config.auth_token_header?.trim() || undefined,
   };
@@ -401,7 +466,7 @@ export async function checkPersonaLibraryHealth(
       ok: true,
       status: null,
       api_version: PERSONA_API_VERSION,
-      detail: "Using local preview fixtures (no remote k3s/Rancher server configured).",
+      detail: "Using local preview fixtures (no remote Persona library configured).",
       checked_url: "local://preview",
     };
   }
@@ -410,11 +475,12 @@ export async function checkPersonaLibraryHealth(
   if (!check.valid) {
     throw new PersonaClientError(
       config.library_url.trim() ? "INVALID_URL" : "UNCONFIGURED_URL",
-      check.error || "Configure a valid k3s/Rancher Persona Library URL first."
+      check.error || "Configure a valid Persona Library URL first."
     );
   }
 
-  const checkedUrl = `${check.normalized}/v1/health`;
+  const source = resolvePersonaCatalogSource(check.normalized);
+  const checkedUrl = source.kind === "static" ? source.indexUrl : `${source.base}/v1/health`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
@@ -440,15 +506,19 @@ export async function checkPersonaLibraryHealth(
       api_version:
         body && typeof body.api_version === "string" ? body.api_version : PERSONA_API_VERSION,
       detail:
-        (body && typeof body.status === "string" && `Server responded: ${body.status}`) ||
-        "Persona library server reachable.",
+        source.kind === "static"
+          ? Array.isArray(body?.items)
+            ? `Static catalog reachable (${body.items.length} voices).`
+            : "Static catalog responded, but index.json has no items list."
+          : (body && typeof body.status === "string" && `Server responded: ${body.status}`) ||
+            "Persona library server reachable.",
       checked_url: checkedUrl,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new PersonaClientError(
       "UNREACHABLE_SERVER",
-      `Could not reach k3s Persona service at ${checkedUrl}: ${msg}`
+      `Could not reach Persona library at ${checkedUrl}: ${msg}`
     );
   } finally {
     clearTimeout(timer);
@@ -476,16 +546,20 @@ export async function fetchPersonaCatalog(
   if (!check.valid) {
     throw new PersonaClientError(
       config.library_url.trim() ? "INVALID_URL" : "UNCONFIGURED_URL",
-      check.error || "Configure a valid k3s/Rancher Persona Library URL first."
+      check.error || "Configure a valid Persona Library URL first."
     );
   }
 
+  const source = resolvePersonaCatalogSource(check.normalized);
   const params = new URLSearchParams();
   if (query.search && query.search.trim()) params.set("q", query.search.trim());
   if (query.language && query.language !== "all") params.set("language", query.language);
   if (query.origin && query.origin !== "all") params.set("origin", query.origin);
   const qs = params.toString();
-  const endpoint = `${check.normalized}/v1/personas${qs ? `?${qs}` : ""}`;
+  const endpoint =
+    source.kind === "static"
+      ? source.indexUrl
+      : `${source.base}/v1/personas${qs ? `?${qs}` : ""}`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
@@ -501,7 +575,7 @@ export async function fetchPersonaCatalog(
     const msg = err instanceof Error ? err.message : String(err);
     throw new PersonaClientError(
       "UNREACHABLE_SERVER",
-      `Could not reach k3s Persona server (${endpoint}): ${msg}`
+      `Could not reach Persona library (${endpoint}): ${msg}`
     );
   }
   clearTimeout(timer);
@@ -522,20 +596,29 @@ export async function fetchPersonaCatalog(
     throw new PersonaClientError("HTTP_ERROR", detail, res.status);
   }
 
-  if (!rawBody || !Array.isArray(rawBody.items)) {
+  const rawItems = rawBody && Array.isArray(rawBody) ? rawBody : rawBody?.items;
+  if (!Array.isArray(rawItems)) {
     throw new PersonaClientError(
       "INVALID_RESPONSE",
-      "Persona server response did not match the v1 catalog contract ({ items: PersonaRecord[] })."
+      "Persona library response did not match the v1 catalog contract ({ items: PersonaRecord[] })."
     );
   }
+  if (source.kind === "static" && !rawItems.every(isStaticPersonaRecord)) {
+    throw new PersonaClientError("INVALID_RESPONSE", "Static Persona catalog contains invalid voice metadata.");
+  }
+  const records = (rawItems as PersonaRecord[]).filter(
+    (item) => item && typeof item === "object" && typeof item.id === "string"
+  );
+  const catalogItems =
+    source.kind === "static" ? absolutizeDownloadUrls(records, source.baseUrl) : records;
 
   return {
-    source_mode: "remote_k3s",
+    source_mode: "remote",
     server_url: check.normalized,
     api_version:
-      typeof rawBody.api_version === "string" ? rawBody.api_version : PERSONA_API_VERSION,
-    items: filterPersonas(rawBody.items as PersonaRecord[], query),
-    total: typeof rawBody.total === "number" ? rawBody.total : rawBody.items.length,
+      rawBody && typeof rawBody.api_version === "string" ? rawBody.api_version : PERSONA_API_VERSION,
+    items: filterPersonas(catalogItems, query),
+    total: rawBody && typeof rawBody.total === "number" ? rawBody.total : catalogItems.length,
   };
 }
 

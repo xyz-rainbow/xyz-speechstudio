@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 import type {
   AppSettings,
   BackendInfo,
@@ -10,7 +11,14 @@ import type {
   GenerationRecord,
   HfInspectResponse,
   HubSearchResponse,
+  LlmModelItem,
+  LlmSourceMode,
+  ModelKind,
   ModelsCatalogResponse,
+  OllamaPullJob,
+  ParameterSpec,
+  RuntimesStatusResponse,
+  RuntimeInstallJob,
   SettingsResponse,
   SynthesizeResponse,
   TranscribeResponse,
@@ -44,27 +52,36 @@ export class LiveCaptionsConflictError extends Error {
 }
 
 async function parseErrorOrJson<T>(res: Response): Promise<T> {
-  if (res.status === 409) {
-    const body = await res.json().catch(() => ({}));
-    if (body?.requires_confirmation) {
-      throw new LiveCaptionsConflictError(body.detail || "Live Captions is active.");
-    }
-  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body?.detail || `HTTP ${res.status}`);
+    if (res.status === 409 && body?.requires_confirmation) {
+      throw new LiveCaptionsConflictError(body.detail || "Live Captions is active.");
+    }
+    const detail = body?.detail;
+    const message = Array.isArray(detail)
+      ? detail.map(item => item?.msg ?? JSON.stringify(item)).join(" · ")
+      : typeof detail === "string" ? detail : detail?.message ?? JSON.stringify(detail);
+    throw new Error(message || `HTTP ${res.status}`);
   }
   return res.json();
 }
 
 export async function getVramStatus(): Promise<VramStatus> {
   if (!isTauri()) {
+    try {
+      const res = await fetch("http://127.0.0.1:8765/api/vram");
+      if (res.ok) {
+        return (await res.json()) as VramStatus;
+      }
+    } catch {
+      // fall back to offline placeholder when dev backend is not reachable
+    }
     return {
-      available: true,
-      gpu: "NVIDIA GeForce RTX 2060 (Preview)",
-      total_mib: 6144,
-      used_mib: 1200,
-      free_mib: 4944,
+      available: false,
+      gpu: "Backend offline",
+      total_mib: 0,
+      used_mib: 0,
+      free_mib: 0,
     };
   }
   return invoke<VramStatus>("get_vram_status");
@@ -775,7 +792,7 @@ export async function installHfModel(
   payload: {
     repo_id: string;
     name: string;
-    kind: "tts" | "stt";
+    kind: ModelKind;
     files: string[];
   }
 ): Promise<DownloadJob> {
@@ -788,13 +805,16 @@ export async function installHfModel(
   return data.job;
 }
 
+export type HubSearchFilters = Partial<Record<"format" | "library" | "language" | "license" | "sort" | "gpu_order", string>>;
+
 export async function searchModelHub(
   baseUrl: string,
-  kind: "tts" | "stt",
+  kind: ModelKind,
   query = "",
   page = 1,
   pageSize = 6,
-  readyOnly = true
+  readyOnly = true,
+  filters: HubSearchFilters = {}
 ): Promise<HubSearchResponse> {
   const params = new URLSearchParams({
     kind,
@@ -803,7 +823,10 @@ export async function searchModelHub(
     page_size: String(pageSize),
     ready_only: readyOnly ? "true" : "false",
   });
-  const res = await fetch(`${baseUrl}/api/models/hub/search?${params.toString()}`);
+  for (const [key, value] of Object.entries(filters)) {
+    if (value?.trim()) params.set(key, value.trim());
+  }
+    const res = await fetch(`${baseUrl}/api/models/hub/search?${params.toString()}`);
   return parseErrorOrJson<HubSearchResponse>(res);
 }
 
@@ -822,7 +845,7 @@ export async function installModelFromUrl(
     source: "huggingface" | "modelscope" | "direct";
     repo_id: string;
     name: string;
-    kind: "tts" | "stt";
+    kind: ModelKind;
     files: string[];
     direct_urls: Record<string, string>;
     crispasr_ready?: boolean;
@@ -845,7 +868,7 @@ export async function importLocalModel(
   payload: {
     source_path: string;
     name: string;
-    kind: "tts" | "stt";
+    kind: ModelKind;
   }
 ): Promise<CatalogModelEntry> {
   const res = await fetch(`${baseUrl}/api/models/local/import`, {
@@ -855,4 +878,351 @@ export async function importLocalModel(
   });
   const data = await parseErrorOrJson<{ model: CatalogModelEntry }>(res);
   return data.model;
+}
+
+export async function fetchSessionSetup(baseUrl: string) {
+  const [session, jobs] = await Promise.all([
+    fetch(`${baseUrl}/api/live/session/status`).then(res => parseErrorOrJson<RuntimesStatusResponse["speech_cpp"]>(res)),
+    fetch(`${baseUrl}/api/runtimes/installs`).then(res => parseErrorOrJson<{ jobs: RuntimeInstallJob[] }>(res)),
+  ]);
+  return { speech_cpp: session, installs: jobs.jobs };
+}
+
+export async function fetchRuntimesStatus(baseUrl: string): Promise<RuntimesStatusResponse> {
+  const res = await fetch(`${baseUrl}/api/runtimes/status`);
+  return parseErrorOrJson<RuntimesStatusResponse>(res);
+}
+
+export async function uninstallSpeechCpp(baseUrl: string): Promise<void> {
+  const res = await fetch(baseUrl + "/api/runtimes/speech.cpp", { method: "DELETE" });
+  await parseErrorOrJson<{ removed: boolean }>(res);
+}
+
+export async function installManagedRuntime(
+  baseUrl: string,
+  engine: "speech.cpp" | "llama.cpp" | "ptts"
+): Promise<RuntimeInstallJob> {
+  const res = await fetch(`${baseUrl}/api/runtimes/${encodeURIComponent(engine)}/install`, {
+    method: "POST",
+  });
+  const data = await parseErrorOrJson<{ job: RuntimeInstallJob }>(res);
+  return data.job;
+}
+
+export type LMStudioDownloadJob = {
+  job_id?: string;
+  status: "downloading" | "paused" | "completed" | "failed" | "already_downloaded";
+  downloaded_bytes?: number;
+  total_size_bytes?: number;
+};
+
+export async function startLMStudioDownload(baseUrl: string, model: string, quantization?: string) {
+  const res = await fetch(baseUrl + "/api/llm/lmstudio/download", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, quantization }),
+  });
+  return parseErrorOrJson<LMStudioDownloadJob>(res);
+}
+
+export async function fetchLMStudioDownload(baseUrl: string, jobId: string) {
+  const res = await fetch(baseUrl + "/api/llm/lmstudio/download/" + encodeURIComponent(jobId));
+  return parseErrorOrJson<LMStudioDownloadJob>(res);
+}
+
+export type OllamaCloudModel = { id: string; can_chat: boolean; capabilities: string[] };
+
+export async function fetchOllamaCloudCatalog(baseUrl: string, signal?: AbortSignal): Promise<OllamaCloudModel[]> {
+  const response = await fetch(baseUrl + "/api/llm/ollama/cloud/catalog", { signal });
+  return (await parseErrorOrJson<{ models: OllamaCloudModel[] }>(response)).models;
+}
+
+export async function checkOllamaCloudModel(baseUrl: string, model: string): Promise<{ status: string; model?: string }> {
+  const response = await fetch(baseUrl + "/api/llm/ollama/cloud/check?model=" + encodeURIComponent(model));
+  return parseErrorOrJson(response);
+}
+
+export async function fetchLlmModels(
+  baseUrl: string,
+  provider?: LlmSourceMode
+): Promise<LlmModelItem[]> {
+  const qs = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+  const res = await fetch(`${baseUrl}/api/llm/models${qs}`);
+  const data = await parseErrorOrJson<{ models: LlmModelItem[] }>(res);
+  return data.models;
+}
+
+export async function loadBuiltinLlm(
+  baseUrl: string,
+  payload: { model_id: string; quant_id?: string; device?: "gpu" | "cpu"; force_stop_captions?: boolean }
+): Promise<void> {
+  const res = await fetch(`${baseUrl}/api/llm/load`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  await parseErrorOrJson(res);
+}
+
+export async function unloadLlm(
+  baseUrl: string,
+  payload: { provider?: LlmSourceMode; model?: string } = {}
+): Promise<string[]> {
+  const res = await fetch(`${baseUrl}/api/llm/unload`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseErrorOrJson<{ unloaded: string[] }>(res);
+  return data.unloaded;
+}
+
+export async function startOllamaPull(baseUrl: string, model: string): Promise<OllamaPullJob> {
+  const res = await fetch(`${baseUrl}/api/llm/ollama/pull`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+  });
+  const data = await parseErrorOrJson<{ job: OllamaPullJob }>(res);
+  return data.job;
+}
+
+export async function fetchOllamaPulls(baseUrl: string): Promise<OllamaPullJob[]> {
+  const res = await fetch(`${baseUrl}/api/llm/ollama/pulls`);
+  const data = await parseErrorOrJson<{ jobs: OllamaPullJob[] }>(res);
+  return data.jobs;
+}
+
+export async function deleteOllamaModel(baseUrl: string, name: string): Promise<void> {
+  const res = await fetch(`${baseUrl}/api/llm/ollama/models/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
+  await parseErrorOrJson(res);
+}
+
+export async function registerGgufInOllama(
+  baseUrl: string,
+  payload: { name: string; model_id: string; quant_id?: string }
+): Promise<{ ok: boolean; name: string }> {
+  const res = await fetch(`${baseUrl}/api/llm/ollama/register-gguf`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseErrorOrJson<{ ok: boolean; name: string }>(res);
+}
+
+export interface LiveSchemaResponse {
+  model_id: string;
+  kind: ModelKind;
+  engine: string;
+  capabilities: CatalogModelEntry["capabilities"];
+  parameter_schema: ParameterSpec[];
+  metadata: Record<string, unknown>;
+}
+
+export interface LivePresetRecord {
+  id: string;
+  name: string;
+  mode: "session" | "live_call";
+  model_id: string;
+  quant_id: string;
+  profile_id: string;
+  params: Record<string, unknown>;
+  avatar_ext?: string;
+  created_at?: number;
+  updated_at?: number;
+}
+
+export interface VramPlanResponse {
+  fit: "optimal" | "tight" | "cpu_only";
+  estimated_gpu_mib: number;
+  budget_mib: number;
+  placements: Record<string, "gpu" | "cpu">;
+  note: string;
+}
+
+export async function fetchLiveSchema(baseUrl: string, modelId: string): Promise<LiveSchemaResponse> {
+  const res = await fetch(`${baseUrl}/api/live/schema/${encodeURIComponent(modelId)}`);
+  return parseErrorOrJson<LiveSchemaResponse>(res);
+}
+
+export async function fetchLivePresets(baseUrl: string): Promise<LivePresetRecord[]> {
+  const res = await fetch(`${baseUrl}/api/live/presets`);
+  const data = await parseErrorOrJson<{ presets: LivePresetRecord[] }>(res);
+  return data.presets;
+}
+
+export async function createLivePreset(
+  baseUrl: string,
+  payload: Omit<LivePresetRecord, "id" | "avatar_ext" | "created_at" | "updated_at"> & { id?: string }
+): Promise<LivePresetRecord> {
+  const res = await fetch(`${baseUrl}/api/live/presets`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseErrorOrJson<{ preset: LivePresetRecord }>(res);
+  return data.preset;
+}
+
+export async function updateLivePreset(
+  baseUrl: string,
+  presetId: string,
+  payload: Omit<LivePresetRecord, "id" | "avatar_ext" | "created_at" | "updated_at">
+): Promise<LivePresetRecord> {
+  const res = await fetch(`${baseUrl}/api/live/presets/${encodeURIComponent(presetId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseErrorOrJson<{ preset: LivePresetRecord }>(res);
+  return data.preset;
+}
+
+export async function deleteLivePreset(baseUrl: string, presetId: string): Promise<void> {
+  const res = await fetch(`${baseUrl}/api/live/presets/${encodeURIComponent(presetId)}`, {
+    method: "DELETE",
+  });
+  await parseErrorOrJson(res);
+}
+
+export async function uploadLivePresetAvatar(
+  baseUrl: string,
+  presetId: string,
+  file: File
+): Promise<LivePresetRecord> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${baseUrl}/api/live/presets/${encodeURIComponent(presetId)}/avatar`, {
+    method: "POST",
+    body: form,
+  });
+  const data = await parseErrorOrJson<{ preset: LivePresetRecord }>(res);
+  return data.preset;
+}
+
+export function getLivePresetAvatarUrl(baseUrl: string, presetId: string, cacheBust?: number): string {
+  const suffix = cacheBust ? `?v=${cacheBust}` : "";
+  return `${baseUrl}/api/live/presets/${encodeURIComponent(presetId)}/avatar${suffix}`;
+}
+
+export async function planLiveVram(
+  baseUrl: string,
+  payload: {
+    mode: "session" | "live_call";
+    live_vram_mib?: number;
+    stt_vram_mib?: number;
+    llm_vram_mib?: number;
+    tts_vram_mib?: number;
+  }
+): Promise<VramPlanResponse> {
+  const res = await fetch(`${baseUrl}/api/live/vram-plan`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseErrorOrJson<VramPlanResponse>(res);
+}
+
+export async function startLiveSession(
+  baseUrl: string,
+  payload: {
+    model_id: string;
+    quant_id?: string;
+    device: "gpu" | "cpu";
+    profile_id?: string;
+    params: Record<string, unknown>;
+    force_stop_captions?: boolean;
+  }
+): Promise<{ status: Record<string, unknown>; evicted: string[] }> {
+  const res = await fetch(`${baseUrl}/api/live/session/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseErrorOrJson<{ status: Record<string, unknown>; evicted: string[] }>(res);
+}
+
+export async function stopLiveSession(baseUrl: string): Promise<void> {
+  const res = await fetch(`${baseUrl}/api/live/session/stop`, { method: "POST" });
+  await parseErrorOrJson(res);
+}
+
+export async function transcribeLiveCallAudio(
+  baseUrl: string,
+  wavBlob: Blob,
+  language = "auto",
+  modelId = ""
+): Promise<{ text: string; language: string }> {
+  const form = new FormData();
+  form.append("file", wavBlob, "utterance.wav");
+  form.append("language", language);
+  form.append("model_id", modelId);
+  const res = await fetch(`${baseUrl}/api/live/call/transcribe`, {
+    method: "POST",
+    body: form,
+  });
+  return parseErrorOrJson<{ text: string; language: string }>(res);
+}
+
+export type LiveChatStreamEvent =
+  | { type: "token"; text: string }
+  | { type: "sentence"; index: number; text: string }
+  | { type: "silent" }
+  | { type: "done"; full_text: string }
+  | { type: "error"; detail: string };
+
+export async function streamLiveCallChat(
+  baseUrl: string,
+  payload: {
+    messages: Array<{ role: string; content: string }>;
+    system_prompt?: string;
+    language?: string;
+    reaction?: string;
+    speak_first?: boolean;
+    provider?: LlmSourceMode;
+    model?: string;
+    temperature?: number;
+    top_p?: number;
+    max_tokens?: number;
+  },
+  signal: AbortSignal,
+  onEvent: (ev: LiveChatStreamEvent) => void
+): Promise<void> {
+  const res = await fetch(`${baseUrl}/api/live/call/chat-stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    throw new Error(`Chat stream failed (HTTP ${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buf = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const parts = buf.split("\n\n");
+    buf = parts.pop() || "";
+    for (const part of parts) {
+      const line = part.trim();
+      if (!line.startsWith("data:")) continue;
+      try {
+        onEvent(JSON.parse(line.slice(5).trim()) as LiveChatStreamEvent);
+      } catch {
+        // ignore malformed chunk
+      }
+    }
+  }
+}
+
+export async function emitCaptionOverlayText(
+  type: "partial" | "final" | "error",
+  text: string
+): Promise<void> {
+  if (!isTauri()) return;
+  await emit("caption", JSON.stringify({ type, text })).catch(() => {});
 }

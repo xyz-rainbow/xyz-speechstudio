@@ -46,7 +46,12 @@ def resolve_voice(voice: Optional[str], language: Optional[str]) -> str:
 def launch_installer(source_path: str) -> dict:
     if sys.platform != "win32":
         raise ValueError("The Loquendo SAPI installer requires Windows.")
-    path = Path(source_path).expanduser().resolve(strict=True)
+    raw = (source_path or "").strip()
+    if not raw or raw.startswith(("\\\\", "//")):
+        raise ValueError("Network/UNC paths are not allowed for Loquendo installers.")
+    path = Path(raw).expanduser().resolve(strict=True)
+    if str(path).startswith(("\\\\", "//")):
+        raise ValueError("Network/UNC paths are not allowed for Loquendo installers.")
     if not path.is_file() or path.suffix.lower() not in {".exe", ".msi"}:
         raise ValueError("Select a Loquendo engine or voice installer (.exe or .msi).")
     os.startfile(str(path))

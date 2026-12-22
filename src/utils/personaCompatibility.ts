@@ -62,6 +62,28 @@ export const ENGINE_AUDIO_REQUIREMENTS: Record<string, EngineAudioRequirement> =
     ref_text_requirement: "optional",
     notes: "Normalized to 24 kHz mono PCM16 WAV before CrispASR synthesis.",
   },
+  omnivoice: {
+    engine: "omnivoice",
+    label: "OmniVoice",
+    supports_cloning: true,
+    target_sample_rate_hz: 24000,
+    target_channels: 1,
+    max_duration_s: null,
+    recommended_duration_s: [5, 15],
+    ref_text_requirement: "optional",
+    notes: "Normalized to 24 kHz mono PCM16 WAV before CrispASR OmniVoice synthesis.",
+  },
+  "voxcpm2-tts": {
+    engine: "voxcpm2-tts",
+    label: "VoxCPM2",
+    supports_cloning: true,
+    target_sample_rate_hz: 24000,
+    target_channels: 1,
+    max_duration_s: null,
+    recommended_duration_s: [5, 15],
+    ref_text_requirement: "recommended",
+    notes: "Normalized to 24 kHz mono PCM16 WAV before CrispASR VoxCPM2 synthesis (48 kHz output).",
+  },
   f5: {
     engine: "f5",
     label: "F5-TTS",
@@ -169,6 +191,7 @@ export function normalizeEngineKey(engine: string): string {
   if (low === "fish-audio") return "fish";
   if (low === "qwen3-tts") return "qwen";
   if (low === "cosyvoice3") return "cosyvoice3-tts";
+  if (low === "voxcpm2") return "voxcpm2-tts";
   return low;
 }
 

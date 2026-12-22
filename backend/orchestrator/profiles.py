@@ -33,6 +33,8 @@ INLINE_CLONE_ENGINES = frozenset({
     "cosyvoice3-tts",
     "indextts",
     "orpheus",
+    "omnivoice",
+    "voxcpm2-tts",
 })
 
 

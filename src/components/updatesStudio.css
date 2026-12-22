@@ -1,0 +1,19 @@
+.updates-studio.glass-card-translucent{
+  container-type:inline-size;
+  border-color:color-mix(in srgb,var(--accent-primary) 35%,var(--border-neon)) !important;
+  background-color:color-mix(in srgb,var(--bg-surface) 62%,transparent);
+}
+.updates-studio .updates-heading{border-bottom:1px solid var(--border-glass);padding-bottom:.6rem}
+.updates-status{border-color:var(--border-glass);background-color:var(--bg-input);color:var(--text-secondary)}
+.updates-status-dot{background-color:var(--text-muted)}
+.updates-status[data-available="true"]{border-color:color-mix(in srgb,#85ce6c 55%,var(--border-glass));color:var(--text-primary)}
+.updates-status[data-available="true"] .updates-status-dot{background-color:#84cc16}
+.updates-versions>div,.updates-progress{min-width:0;border:1px solid var(--border-glass);border-radius:12px;background-color:var(--bg-input)}
+.updates-versions>div{padding:.5rem .65rem}
+.updates-versions dt{color:var(--text-muted);font-size:.7rem;margin-bottom:.18rem}
+.updates-versions dd{margin:0;color:var(--text-primary);font-weight:600;overflow-wrap:anywhere}
+.updates-progress-meter{height:.45rem;accent-color:var(--accent-secondary)}
+.updates-notes-copy{overflow-wrap:anywhere}
+.updates-studio button:focus-visible{outline:2px solid var(--accent-secondary);outline-offset:1px}
+@container(min-width:470px){.updates-studio .updates-versions{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container(max-width:350px){.updates-studio .updates-actions>button{flex:1 1 100%}}

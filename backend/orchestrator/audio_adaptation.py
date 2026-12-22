@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -81,6 +82,28 @@ ENGINE_AUDIO_SPECS: dict[str, EngineAudioSpec] = {
         recommended_duration_s=(5.0, 15.0),
         ref_text_requirement="optional",
         notes="Normalized to 24 kHz mono 16-bit PCM WAV for CrispASR.",
+    ),
+    "omnivoice": EngineAudioSpec(
+        engine="omnivoice",
+        label="OmniVoice",
+        supports_cloning=True,
+        target_sample_rate_hz=24000,
+        target_channels=1,
+        max_duration_s=None,
+        recommended_duration_s=(5.0, 15.0),
+        ref_text_requirement="optional",
+        notes="Normalized to 24 kHz mono 16-bit PCM WAV for CrispASR OmniVoice.",
+    ),
+    "voxcpm2-tts": EngineAudioSpec(
+        engine="voxcpm2-tts",
+        label="VoxCPM2",
+        supports_cloning=True,
+        target_sample_rate_hz=24000,
+        target_channels=1,
+        max_duration_s=None,
+        recommended_duration_s=(5.0, 15.0),
+        ref_text_requirement="recommended",
+        notes="Normalized to 24 kHz mono 16-bit PCM WAV for CrispASR VoxCPM2 (48 kHz output).",
     ),
     "f5": EngineAudioSpec(
         engine="f5",
@@ -191,6 +214,7 @@ def canonical_engine_name(engine: str) -> str:
         "fish-audio": "fish",
         "qwen3-tts": "qwen",
         "cosyvoice3": "cosyvoice3-tts",
+        "voxcpm2": "voxcpm2-tts",
     }
     return aliases.get(low, low)
 
@@ -316,10 +340,18 @@ def adapt_audio_for_engine(
     }
 
 
+_SAFE_PROFILE_DIR_RE = re.compile(r'[<>:"/\\|?*]+')
+
+
+def safe_profile_cache_id(profile_id: str) -> str:
+    """Sanitize profile IDs (such as 'pack:xyz-ioquendo/es-ES/alvaro') for NTFS/POSIX directory names."""
+    return _SAFE_PROFILE_DIR_RE.sub("_", str(profile_id).strip()).strip(" ._") or "profile"
+
+
 def adapted_cache_path(profiles_dir: Path, profile_id: str, engine: str) -> Path:
     """Return the on-disk path for a cached engine-adapted WAV (may not exist yet)."""
     canon = canonical_engine_name(engine)
-    return Path(profiles_dir) / str(profile_id) / "adapted" / f"adapted_{canon}.wav"
+    return Path(profiles_dir) / safe_profile_cache_id(profile_id) / "adapted" / f"adapted_{canon}.wav"
 
 
 def resolve_ref_audio_for_engine(
@@ -353,8 +385,8 @@ def resolve_ref_audio_for_engine(
         raise ValueError("Profile id is required to resolve adapted reference audio.")
 
     root = Path(profiles_dir) if profiles_dir is not None else DEFAULT_PROFILES_DIR
-    out_dir = root / pid / "adapted"
     cached = adapted_cache_path(root, pid, target_engine)
+    out_dir = cached.parent
 
     if cached.is_file():
         try:

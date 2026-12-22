@@ -20,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { InterfaceSoundToggle } from "./InterfaceSoundToggle";
 import { AVAILABLE_LANGUAGES, useI18n, type LanguageCode } from "../i18n";
 import {
   getAutostartEnabled,
@@ -46,6 +47,7 @@ import {
 } from "../utils/endpointPresets";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
+import "./settingsStudio.css";
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -297,7 +299,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   ];
 
   return (
-    <div className="flex flex-col gap-3.5 pb-6">
+    <div className="settings-lane flex min-w-0 flex-col gap-3 pb-5">
       {savedFlag && (
         <div className="flex justify-end">
           <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
@@ -307,15 +309,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
-      <div className="flex flex-col gap-3.5">
+      <div className="flex min-w-0 flex-col gap-3">
         {/* 1. GENERAL Y SISTEMA */}
-        <GlassCard className="p-4 flex flex-col gap-3.5">
+        <GlassCard translucent className="settings-island flex min-w-0 flex-col gap-2.5 p-3">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Globe className="w-4 h-4 text-cyan-400" />
             <span>{t("settings.generalSection")}</span>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <label className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {t("settings.language")}
             </label>
@@ -337,7 +339,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </select>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <span className="text-xs truncate" title={t("settings.autostartHint")} style={{ color: "var(--text-secondary)" }}>
               {t("settings.autostartLabel")}
             </span>
@@ -380,7 +382,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           {autostartError && <span className="text-[11px] text-rose-300">{autostartError}</span>}
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <label className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {t("settings.closeBehaviorLabel")}
             </label>
@@ -400,7 +402,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </select>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {t("settings.notifications")}
             </span>
@@ -425,6 +427,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div className="h-px bg-white/10" />
+
+          <div className="settings-control-row flex items-center justify-between gap-3">
+            <InterfaceSoundToggle label={t("settings.interfaceSounds")} />
+          </div>
 
           <div className="flex items-center gap-2 text-xs font-semibold">
             <Keyboard className="w-3.5 h-3.5 text-cyan-400" />
@@ -483,7 +489,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </GlassCard>
 
         {/* 2. RUTAS PRINCIPALES (outputs_dir primero) */}
-        <GlassCard className="p-4 flex flex-col gap-3.5">
+        <GlassCard translucent className="settings-island flex min-w-0 flex-col gap-2.5 p-3">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <FolderOpen className="w-4 h-4 text-cyan-400" />
             <span>{t("settings.paths")}</span>
@@ -495,7 +501,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           ] as const).map((row) => (
             <div key={row.key} className="flex flex-col gap-1">
               <span className="text-xs font-medium">{row.label}</span>
-              <div className="flex items-center gap-1.5">
+              <div className="settings-path-row flex items-center gap-1.5">
                 <input
                   readOnly
                   value={draft[row.key] || t("settings.defaultPath")}
@@ -532,8 +538,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </GlassCard>
 
         {/* 3. SÍNTESIS Y REPRODUCCIÓN */}
-        <GlassCard className="p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3">
+        <GlassCard translucent className="settings-island flex min-w-0 flex-col gap-2.5 p-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <SlidersHorizontal className="w-4 h-4 text-purple-400" />
               <span>{t("settings.synthesisSection")}</span>
@@ -648,13 +654,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </GlassCard>
 
         {/* 4. SUBTÍTULOS EN VIVO */}
-        <GlassCard className="p-4 flex flex-col gap-3">
+        <GlassCard translucent className="settings-island flex min-w-0 flex-col gap-2.5 p-3">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Bell className="w-4 h-4 text-purple-400" />
             <span>{t("settings.subtitlesSection")}</span>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {t("settings.maxHistory")}
             </span>
@@ -677,13 +683,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </GlassCard>
 
         {/* 5. APARIENCIA Y EFECTOS */}
-        <GlassCard className="p-4 flex flex-col gap-3.5">
+        <GlassCard translucent className="settings-island flex min-w-0 flex-col gap-2.5 p-3">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Palette className="w-4 h-4 text-purple-400" />
             <span>{t("settings.appearance")}</span>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {t("settings.theme")}
             </span>
@@ -704,7 +710,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {t("settings.accent")}
             </span>
@@ -725,7 +731,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {t("settings.asciiFx")}
             </span>
@@ -737,7 +743,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="settings-control-row flex items-center justify-between gap-3">
             <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {t("settings.asciiOpacity")} ({Math.round(draft.ascii_fx_opacity * 100)}%)
             </span>
@@ -756,7 +762,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </GlassCard>
 
         {/* 6. AVANZADO: SERVE LOCAL API ENDPOINT */}
-        <GlassCard className="p-4 flex flex-col gap-3.5">
+        <GlassCard translucent className="settings-island flex min-w-0 flex-col gap-2.5 p-3">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-2.5 text-sm font-semibold">
               <Server className={clsx("w-4 h-4", serveOn ? "text-emerald-400" : "text-rose-400")} />
@@ -1010,7 +1016,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </GlassCard>
 
         {/* EXTERNAL API CONNECTIONS (Single card, 2 big tabs TTS | STT + collapsible accordion) */}
-        <GlassCard className="p-4 flex flex-col gap-3.5">
+        <GlassCard translucent className="settings-island flex min-w-0 flex-col gap-2.5 p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <Globe className="w-4 h-4 text-cyan-400" />

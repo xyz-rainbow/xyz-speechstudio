@@ -17,6 +17,7 @@ import atexit
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -56,6 +57,9 @@ ENGINE_BACKEND: dict[str, str] = {
     "melotts": "melotts",
     "outetts": "outetts",
     "vibevoice": "vibevoice",
+    "omnivoice": "omnivoice",
+    "voxcpm2": "voxcpm2-tts",
+    "voxcpm2-tts": "voxcpm2-tts",
 }
 
 # Engines that can use `-m auto` without a pre-downloaded local GGUF.
@@ -70,6 +74,8 @@ CRISPASR_AUTO_ENGINES = frozenset({
     "cosyvoice3-tts",
     "orpheus",
     "indextts",
+    "voxcpm2",
+    "voxcpm2-tts",
 })
 # Catalog promotion set (see downloader._runtime_supported_for_builtin).
 CRISPASR_READY_ENGINES = frozenset({
@@ -85,6 +91,9 @@ CRISPASR_READY_ENGINES = frozenset({
     "cosyvoice3-tts",
     "orpheus",
     "indextts",
+    "omnivoice",
+    "voxcpm2",
+    "voxcpm2-tts",
 })
 
 # Backends verified to support `--server` + POST /v1/audio/speech cleanly.
@@ -326,6 +335,9 @@ def find_gguf_model(model_dir: Optional[Path], engine: Optional[str] = None) -> 
     if eng in {"indextts"}:
         gpt = [p for p in ggufs if "gpt" in p.name.lower() and "bigvgan" not in p.name.lower()]
         return gpt[0] if gpt else ggufs[0]
+    if eng == "omnivoice":
+        main_ggufs = [p for p in ggufs if "tokenizer" not in p.name.lower()]
+        return main_ggufs[0] if main_ggufs else ggufs[0]
     return ggufs[0]
 
 
@@ -540,6 +552,13 @@ def list_builtin_voices(
     return voices
 
 
+_SAFE_VOICE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _is_safe_voice_id(voice: str) -> bool:
+    return bool(voice and _SAFE_VOICE_RE.fullmatch(voice) and ".." not in voice)
+
+
 def resolve_voice_arg(
     engine: str,
     voice: Optional[str],
@@ -566,6 +585,8 @@ def resolve_voice_arg(
             return v.lower()
         return ORPHEUS_VOICES[0]
     if eng == "kokoro":
+        if not _is_safe_voice_id(v):
+            return None
         fname = f"kokoro-voice-{v}.gguf"
         cached = _crispasr_cache_dir() / fname
         if cached.is_file() and cached.stat().st_size > 1024:
@@ -609,6 +630,8 @@ def _resolve_piper_model_arg(
             v = PIPER_VOICES_BY_LANG[lang_iso][0][0]
         else:
             return find_gguf_model(model_dir)
+    if not _is_safe_voice_id(v):
+        return find_gguf_model(model_dir)
     if model_dir and model_dir.is_dir():
         local_match = model_dir / f"piper-{v}.gguf"
         if local_match.is_file():
@@ -745,8 +768,9 @@ class CrispAsrServerManager:
         self._known_voices.clear()
         self._started_at = None
 
-    def eject(self) -> bool:
-        self.cancel_active()
+    def eject(self, *, user_cancel: bool = True) -> bool:
+        if user_cancel:
+            self.cancel_active()
         with self._lock:
             had = self._proc is not None and self._proc.poll() is None
             self._stop_server_locked()
@@ -941,38 +965,99 @@ class CrispAsrServerManager:
         cwd: Path,
         timeout_s: float,
     ) -> tuple[int, str, str]:
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(cwd),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            creationflags=creationflags,
+        def _set_proc(proc: Optional[subprocess.Popen]) -> None:
+            self._active_cli_proc = proc
+
+        return _run_cancelable_subprocess(
+            cmd=cmd,
+            cwd=cwd,
+            timeout_s=timeout_s,
+            cancel_event=self._cancel_event,
+            set_proc=_set_proc,
+            cancel_msg="Synthesis stopped by user.",
+            timeout_msg=f"CrispASR timed out after {timeout_s} seconds",
         )
-        self._active_cli_proc = proc
-        deadline = time.time() + timeout_s
+
+
+def _run_cancelable_subprocess(
+    *,
+    cmd: list[str],
+    cwd: Path,
+    timeout_s: float,
+    cancel_event: threading.Event,
+    set_proc,
+    cancel_msg: str,
+    timeout_msg: str,
+) -> tuple[int, str, str]:
+    """Run a subprocess while draining stdout/stderr on threads to prevent Windows 4 KB pipe deadlocks."""
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(cwd),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=creationflags,
+    )
+    out_chunks: list[str] = []
+    err_chunks: list[str] = []
+
+    def _drain(pipe, sink: list[str]) -> None:
+        if pipe is None:
+            return
         try:
-            while proc.poll() is None:
-                if self._cancel_event.is_set():
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=2)
-                    except Exception:
-                        proc.kill()
-                    raise InterruptedError("Synthesis stopped by user.")
-                if time.time() > deadline:
-                    proc.kill()
-                    raise TimeoutError(f"CrispASR timed out after {timeout_s} seconds")
-                time.sleep(0.1)
-            out, err = proc.communicate(timeout=5)
-            return proc.returncode or 0, out or "", err or ""
+            while True:
+                chunk = pipe.read(4096)
+                if not chunk:
+                    break
+                sink.append(chunk)
+        except Exception:
+            pass
         finally:
-            if self._active_cli_proc is proc:
-                self._active_cli_proc = None
+            try:
+                pipe.close()
+            except Exception:
+                pass
+
+    t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)
+    t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
+    t_out.start()
+    t_err.start()
+    set_proc(proc)
+    deadline = time.time() + timeout_s
+    try:
+        while proc.poll() is None:
+            if cancel_event.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except Exception:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=3)
+                    except Exception:
+                        pass
+                raise InterruptedError(cancel_msg)
+            if time.time() > deadline:
+                proc.kill()
+                try:
+                    proc.wait(timeout=3)
+                except Exception:
+                    pass
+                raise TimeoutError(timeout_msg)
+            time.sleep(0.05)
+        try:
+            proc.wait(timeout=3)
+        except Exception:
+            pass
+        t_out.join(timeout=5)
+        t_err.join(timeout=5)
+        return proc.returncode or 0, "".join(out_chunks), "".join(err_chunks)
+    finally:
+        set_proc(None)
 
 
 server_manager = CrispAsrServerManager()
@@ -1053,6 +1138,11 @@ def synthesize_tts(
         resolved_voice = None
     else:
         gguf = model_path if model_path is not None else find_gguf_model(model_dir, engine=engine)
+        if eng_low == "omnivoice" and codec_path is None and model_dir is not None and model_dir.is_dir():
+            codec_path = next(
+                (p for p in sorted(model_dir.rglob("*.gguf")) if "tokenizer" in p.name.lower()),
+                None,
+            )
         resolved_voice = None if ref_audio else resolve_voice_arg(engine, voice, model_dir=model_dir, language=language)
 
     model_arg = str(gguf) if gguf and gguf.is_file() else "auto"
@@ -1135,7 +1225,8 @@ def synthesize_tts(
             raise
         except Exception:
             # Eject any wedged server and fall back cleanly to cancelable one-shot CLI.
-            server_manager.eject()
+            server_manager.eject(user_cancel=False)
+            server_manager.reset_cancel()
 
     resolved_ref: Optional[Path] = Path(ref_audio).absolute() if ref_audio else None
     need_tmp_out = not str(out_path).isascii()
@@ -1204,11 +1295,41 @@ def synthesize_tts(
     }
 
 
+from functools import lru_cache
+
+PINNED_STT_ENGINES = frozenset({"parakeet-redux", "phonon2"})
+
+
+def is_pinned_stt_model(model_id: str | None) -> bool:
+    key = (model_id or "").strip().lower()
+    return any(key == engine or key.startswith(engine + "-") for engine in PINNED_STT_ENGINES)
+
+
+@lru_cache(maxsize=8)
+def _pinned_stt_runtime_version(binary: str, mtime_ns: int) -> tuple[int, ...]:
+    try:
+        result = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=4, check=True)
+        match = re.search(r"\bversion\s*:\s*v?(\d+)\.(\d+)\.(\d+)", result.stdout + result.stderr, re.I)
+        return tuple(map(int, match.groups())) if match else ()
+    except (OSError, subprocess.SubprocessError):
+        return ()
+
+
+def pinned_stt_available() -> bool:
+    try:
+        binary, _ = resolve_crispasr_bin(device="cpu")
+        return bool(binary and _pinned_stt_runtime_version(str(binary), Path(binary).stat().st_mtime_ns) >= (0, 8, 40))
+    except OSError:
+        return False
+
+
 def stt_backend_for_model(model_id: str) -> Optional[str]:
     low = (model_id or "").strip().lower()
     # CTranslate2 checkpoints are executed by faster-whisper, not the GGUF backend.
     if low.startswith("faster-whisper"):
         return None
+    if low in PINNED_STT_ENGINES:
+        return low if low == "phonon2" else "parakeet"
     for key, backend in STT_MODEL_BACKEND.items():
         if key in low:
             return backend
@@ -1223,6 +1344,8 @@ def transcribe_stt(
     model_dir: Optional[Path] = None,
     device: DeviceKind = "gpu",
     timeout_s: float = 300.0,
+    auto_download: bool = True,
+    model_file: Optional[Path] = None,
     app_root: Optional[Path] = None,
 ) -> dict:
     backend = stt_backend_for_model(model_id)
@@ -1238,7 +1361,10 @@ def transcribe_stt(
     if not audio_path.is_file():
         raise FileNotFoundError(f"Audio file not found: {audio_path}")
 
-    gguf = find_gguf_model(model_dir)
+    if not auto_download:
+        if device != "cpu" or model_file is None or not model_file.is_file() or not str(model_file).isascii():
+            raise ValueError("Offline transcription requires an explicit local GGUF on CPU")
+    gguf = model_file if model_file is not None else find_gguf_model(model_dir)
     # CrispASR cannot open many Hub "transcribe.cpp" GGUFs, and paths with non-ASCII
     # (e.g. emoji folder names) fail existence checks. Prefer registry `-m auto`.
     if gguf is not None and str(gguf).isascii() and gguf.is_file():
@@ -1261,7 +1387,7 @@ def transcribe_stt(
             backend,
             "-m",
             model_arg,
-            "--auto-download",
+            *(["--auto-download"] if auto_download else []),
             "-nt",
             "-np",
         ]
@@ -1270,49 +1396,34 @@ def transcribe_stt(
         else:
             # Live Captions uses language=auto: enable Whisper LID instead of forcing
             # the backend default (often English) via --lid-backend off.
-            cmd.extend(["--lid-backend", "whisper"])
+            cmd.extend(["--lid-backend", "whisper" if auto_download else "off"])
         if force_no_gpu:
             cmd.append("--no-gpu")
         cmd.append(str(cli_audio))
 
         global _active_stt_proc
-        _stt_cancel_event.clear()
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        cancel_event = _stt_cancel_event if auto_download else threading.Event()
+        cancel_event.clear()
+
+        def _set_stt_proc(proc: Optional[subprocess.Popen]) -> None:
+            global _active_stt_proc
+            if auto_download:
+                _active_stt_proc = proc
+
         t0 = time.perf_counter()
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(binary.parent),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            creationflags=creationflags,
+        rc, out, err_s = _run_cancelable_subprocess(
+            cmd=cmd,
+            cwd=binary.parent,
+            timeout_s=timeout_s,
+            cancel_event=cancel_event,
+            set_proc=_set_stt_proc,
+            cancel_msg="Transcription cancelled by user.",
+            timeout_msg=f"CrispASR STT timed out after {timeout_s} seconds",
         )
-        _active_stt_proc = proc
-        deadline = time.time() + timeout_s
-        try:
-            while proc.poll() is None:
-                if _stt_cancel_event.is_set():
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=2)
-                    except Exception:
-                        proc.kill()
-                    raise InterruptedError("Transcription cancelled by user.")
-                if time.time() > deadline:
-                    proc.kill()
-                    raise TimeoutError(f"CrispASR STT timed out after {timeout_s} seconds")
-                time.sleep(0.1)
-            out, err_s = proc.communicate(timeout=5)
-        finally:
-            if _active_stt_proc is proc:
-                _active_stt_proc = None
         elapsed = time.perf_counter() - t0
-        if proc.returncode != 0:
+        if rc != 0:
             err = (err_s or out or "").strip()[-1500:]
-            raise RuntimeError(f"CrispASR STT failed ({proc.returncode}): {err or 'no output'}")
+            raise RuntimeError(f"CrispASR STT failed ({rc}): {err or 'no output'}")
 
         text = (out or "").strip()
         dur = 0.0

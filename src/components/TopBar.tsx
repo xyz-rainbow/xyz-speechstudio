@@ -1,5 +1,5 @@
 import React from "react";
-import { Cpu, Moon, Sun } from "lucide-react";
+import { Cpu, Loader2, Moon, Power, Sun } from "lucide-react";
 import { clsx } from "clsx";
 import { useI18n } from "../i18n";
 import type { DeviceMode, SourceMode, ThemeMode, VramStatus } from "../types";
@@ -7,6 +7,9 @@ import type { DeviceMode, SourceMode, ThemeMode, VramStatus } from "../types";
 interface TopBarProps {
   vram: VramStatus;
   ttsDevice: DeviceMode;
+  freeingVram: boolean;
+  freeVramDisabled: boolean;
+  onFreeVram: () => void;
   sttDevice: DeviceMode;
   ttsSource: SourceMode;
   sttSource: SourceMode;
@@ -77,6 +80,7 @@ function DeviceSlideToggle({
 export const TopBar: React.FC<TopBarProps> = ({
   vram,
   ttsDevice,
+  freeingVram, freeVramDisabled, onFreeVram,
   sttDevice,
   ttsSource,
   sttSource,
@@ -99,9 +103,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         boxShadow: "var(--glow-card)",
       }}
     >
-      <div className="flex items-center gap-2.5 min-w-[200px] flex-1">
+      <div className="flex items-center gap-2.5 min-w-0 flex-1 basis-[180px]">
         <Cpu className="w-4 h-4 text-cyan-400 shrink-0" />
-        <div className="flex flex-col gap-1 min-w-[160px] max-w-[280px] flex-1">
+        <div className="flex flex-col gap-1 min-w-0 max-w-[280px] flex-1">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-medium truncate">
               {vram.available ? vram.gpu : t("topbar.noGpu")}
@@ -118,8 +122,14 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
-        <DeviceSlideToggle label={t("topbar.ttsLabel")} value={ttsDevice} source={ttsSource} onChange={onChangeTtsDevice} />
+      <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+        <button type="button" disabled={freeingVram || freeVramDisabled} aria-busy={freeingVram}
+          onClick={onFreeVram} title={t("models.freeVram")}
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-rose-500/35 px-2 text-[11px] disabled:opacity-40">
+          {freeingVram ? <Loader2 className="h-3 w-3 animate-spin" /> : <Power className="h-3 w-3" />}
+          {t("models.freeVram")}
+        </button>
+         <DeviceSlideToggle label={t("topbar.ttsLabel")} value={ttsDevice} source={ttsSource} onChange={onChangeTtsDevice} />
         <DeviceSlideToggle label={t("topbar.sttLabel")} value={sttDevice} source={sttSource} onChange={onChangeSttDevice} />
 
         <button
