@@ -4,6 +4,7 @@ import { Download, ExternalLink, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
 import { useI18n } from "../i18n";
 import { GlassCard } from "./GlassCard";
+import "./updatesStudio.css";
 import {
   checkForUpdate,
   fetchUpdateProgress,
@@ -204,37 +205,30 @@ export const UpdatesView: React.FC<UpdatesViewProps> = ({ baseUrl }) => {
         : t("update.installing");
 
   return (
-    <GlassCard className="flex-1 min-h-0 p-5 flex flex-col gap-4 overflow-y-auto">
-      <div className="flex flex-col gap-1">
-        <p className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+    <GlassCard translucent className="updates-studio flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+      <div className="updates-heading flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-base font-semibold">{t("update.title")}</h1>
+        <p className="updates-status inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"
+          data-available={available} role="status">
+          <span className="updates-status-dot h-1.5 w-1.5 rounded-full" aria-hidden="true" />
           {available ? t("update.available") : info ? t("update.upToDate") : t("update.checking")}
         </p>
       </div>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-xs max-w-md">
-        <dt style={{ color: "var(--text-muted)" }}>{t("update.installed")}</dt>
-        <dd className="font-mono">v{version}</dd>
-        <dt style={{ color: "var(--text-muted)" }}>{t("update.latest")}</dt>
-        <dd className="font-mono">{info?.latest ? `v${info.latest}` : "—"}</dd>
-        <dt style={{ color: "var(--text-muted)" }}>{t("update.released")}</dt>
-        <dd>{dateLabel}</dd>
-      </dl>
-
-      <div className="flex flex-col gap-1.5 flex-1 min-h-0">
-        <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-          {t("update.notes")}
-        </span>
-        <div
-          className="flex-1 min-h-[120px] max-h-72 overflow-auto rounded-xl border px-3.5 py-2.5 text-xs whitespace-pre-wrap"
-          style={{
-            borderColor: "var(--border-glass)",
-            backgroundColor: "var(--bg-input)",
-            color: "var(--text-secondary)",
-          }}
-        >
-          {info?.notes || t("update.noNotes")}
+      <dl className="updates-versions grid gap-2 text-xs">
+        <div>
+          <dt>{t("update.installed")}</dt>
+          <dd className="font-mono">v{version}</dd>
         </div>
-      </div>
+        <div>
+          <dt>{t("update.latest")}</dt>
+          <dd className="font-mono">{info?.latest ? `v${info.latest}` : "-"}</dd>
+        </div>
+        <div>
+          <dt>{t("update.released")}</dt>
+          <dd>{dateLabel}</dd>
+        </div>
+      </dl>
 
       {available && info?.platform === "win32" && info.asset && (
         <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
@@ -251,30 +245,14 @@ export const UpdatesView: React.FC<UpdatesViewProps> = ({ baseUrl }) => {
       )}
       {error && <p className="text-xs text-rose-300">{error}</p>}
 
-      {installing && (
-        <div className="flex flex-col gap-1.5 text-xs">
-          <div className="flex items-center gap-3">
-            <progress className="flex-1" aria-label={progressLabel}
-              value={progress?.total ? progress.downloaded : undefined}
-              max={progress?.total || 1} />
-            {progress && progress.total > 0 && <span>{Math.min(100, Math.round(progress.downloaded / progress.total * 100))}%</span>}
-            {progress?.phase !== "launched" && (
-              <button type="button" onClick={() => void cancelUpdate(baseUrl).catch(() => setError(t("update.installError")))}>
-                {t("update.cancel")}
-              </button>
-            )}
-          </div>
-          <span style={{ color: "var(--text-secondary)" }}>{progressLabel}</span>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2 pt-1">
+      <div className="updates-actions flex flex-wrap items-center gap-2">
         <button
           type="button"
           disabled={!canInstall}
           onClick={() => void onInstall()}
           className="inline-flex items-center justify-center gap-2 rounded-xl border border-lime-500/70 bg-lime-500/15 hover:bg-lime-500/25 disabled:opacity-40 px-4 py-2 text-xs font-semibold text-[var(--text-primary)] transition-colors"
         >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
           {installing ? progressLabel : error && canInstall ? t("update.retry") : t("update.install")}
         </button>
         <button
@@ -298,6 +276,40 @@ export const UpdatesView: React.FC<UpdatesViewProps> = ({ baseUrl }) => {
           {t("update.github")}
         </button>
       </div>
+
+      {installing && (
+        <div className="updates-progress flex flex-col gap-1.5 rounded-xl border p-2.5 text-xs">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <progress className="updates-progress-meter min-w-0 grow basis-28" aria-label={progressLabel}
+              value={progress?.total ? progress.downloaded : undefined}
+              max={progress?.total || 1} />
+            {progress && progress.total > 0 && <span>{Math.min(100, Math.round(progress.downloaded / progress.total * 100))}%</span>}
+            {progress?.phase !== "launched" && (
+              <button type="button" className="rounded-full border border-rose-400/45 bg-rose-500/10 px-2.5 py-1 hover:bg-rose-500/20" onClick={() => void cancelUpdate(baseUrl).catch(() => setError(t("update.installError")))}>
+                {t("update.cancel")}
+              </button>
+            )}
+          </div>
+          <span style={{ color: "var(--text-secondary)" }}>{progressLabel}</span>
+        </div>
+      )}
+
+      <div className="updates-notes flex min-w-0 flex-col gap-1.5">
+        <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+          {t("update.notes")}
+        </span>
+        <div
+          className="updates-notes-copy min-h-[110px] max-h-72 overflow-auto rounded-xl border px-3 py-2.5 text-xs leading-relaxed whitespace-pre-wrap"
+          style={{
+            borderColor: "var(--border-glass)",
+            backgroundColor: "var(--bg-input)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          {info?.notes || t("update.noNotes")}
+        </div>
+      </div>
+
     </GlassCard>
   );
 };
