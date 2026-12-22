@@ -9,6 +9,8 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Search,
+  Users,
   Share2,
   Sparkles,
   Trash2,
@@ -41,6 +43,7 @@ import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
 import { SttModelSelector } from "./SttModelSelector";
 import { VoiceDesignModal } from "./VoiceDesignModal";
+import "./profilesStudio.css";
 
 const PROFILE_LANGUAGES = [
   "Auto",
@@ -149,6 +152,14 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
   notificationsEnabled,
 }) => {
   const { t } = useI18n();
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<"all" | "ready" | "attention">("all");
+  const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const q = normalize(query.trim());
+  const matching = profiles.filter(p => {
+    const ready = p.ready && (p.ref_duration_s ?? 0) <= RECOMMENDED_REF_MAX_S;
+    return (status === "all" || (status === "ready" ? ready : !ready)) && [p.name,p.language,p.engine,p.ref_text].some(value => normalize(value).includes(q));
+  });
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
   const [voiceDesignOpen, setVoiceDesignOpen] = useState(false);
   const [name, setName] = useState("");
@@ -821,8 +832,36 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
   };
 
   return (
-    <div className="relative flex h-full min-h-0 flex-1 flex-col">
+    <div className="profiles-frame relative flex h-full min-h-0 flex-1 flex-col">
       <div className="ss-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+      <GlassCard translucent className="profiles-surface shrink-0 flex flex-col gap-2.5 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Users aria-hidden="true" className="h-4 w-4 text-cyan-400" />
+            <h1 className="text-base font-semibold">{t("profiles.title")}</h1>
+            <span className="rounded-full border border-[var(--border-glass)] px-2 py-0.5 text-xs tabular-nums" style={{ color: "var(--text-secondary)" }}>{profiles.length}</span>
+          </div>
+          {!editingId && <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setVoiceDesignOpen(true)} className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/45 bg-purple-500/15 px-3.5 py-2 text-xs font-medium text-purple-200 hover:bg-purple-500/25">
+              <Sparkles className="w-3.5 h-3.5"/>{t("profiles.voiceDesignBtn")}
+            </button>
+          </div>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex min-w-0 grow basis-40 items-center gap-2 rounded-full border border-[var(--border-glass)] bg-[var(--bg-input)] px-3 py-1.5 focus-within:border-cyan-400/60">
+            <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-400"/>
+            <input aria-label={t("profiles.searchProfiles")} placeholder={t("profiles.searchProfiles")} value={query} onChange={e=>setQuery(e.target.value)} className="w-full min-w-0 bg-transparent text-sm outline-none"/>
+          </label>
+          <div role="group" aria-label={t("profiles.filterStatus")} className="flex flex-wrap gap-1">
+            {([["all",t("models.filterAll")],["ready",t("profiles.ready")],["attention",t("profiles.needsReview")]] as const).map(([id,label])=>
+              <button key={id} type="button" aria-pressed={status===id} onClick={()=>setStatus(id)}
+                className={clsx("rounded-full border px-2.5 py-1.5 text-xs font-medium transition-colors",status===id?"border-violet-400/55 bg-violet-500/20":"border-[var(--border-glass)] bg-[var(--bg-input)] hover:border-violet-400/55")}>
+                {label}
+              </button>)}
+          </div>
+        </div>
+      </GlassCard>
+
       {error && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
           {error}
@@ -831,7 +870,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
 
       {editingId && (
         <div ref={editorRef}>
-          <GlassCard className="p-4 flex flex-col gap-3">
+          <GlassCard translucent className="profiles-surface p-3 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">
                 {editingId === "new" ? t("profiles.newProfile") : t("profiles.editProfile")}
@@ -1139,27 +1178,23 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
         </div>
       )}
 
-      {/* Same card matrix as PersonaView: 1 col narrow / 2 cols wide, equal stretch (no shrink-to-fixed). */}
-      <div
-        className={clsx(
-          "grid grid-cols-1 md:grid-cols-2 gap-3",
-          editingId ? "pb-4" : "pb-20",
-        )}
-      >
-        {profiles.map((p) => {
+      <div className={clsx("profiles-grid grid grid-cols-1 gap-2.5", editingId ? "pb-4" : "pb-20")}>
+        {matching.length === 0 && <GlassCard translucent className="profiles-surface col-span-full p-4 text-sm"><p role="status">{t("profiles.noProfilesMatch")}</p></GlassCard>}
+        {matching.map((p) => {
           const active = p.id === selectedProfileId;
           const dur = p.ref_duration_s || 0;
           const needsAdjust = dur > RECOMMENDED_REF_MAX_S;
           const cardPreviewKey = `card-${p.id}`;
           const statusReady = p.ready && !needsAdjust;
           return (
-            <GlassCard key={p.id} className="p-4 flex flex-col gap-2.5 w-full">
-              <div className="flex items-start justify-between gap-2">
+            <GlassCard translucent key={p.id} className={clsx("profiles-surface profiles-card min-w-0 w-full p-3 flex flex-col gap-2", active && "profiles-card-active")}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                  <span className="font-semibold text-sm shrink-0">{p.name}</span>
+                  <span className="font-semibold text-sm min-w-0 break-words">{p.name}</span>
                   <span className="rounded-full px-2 py-0.5 text-[10px] font-mono border border-white/10 whitespace-nowrap">
                     {p.language}
                   </span>
+                  <span className="rounded-full border border-[var(--border-glass)] px-2 py-0.5 text-[10px] font-mono">{p.engine}</span>
                 </div>
                 {needsAdjust ? (
                   <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200 flex flex-wrap items-center gap-1.5 shrink-0 max-w-[min(100%,22rem)]">
@@ -1205,7 +1240,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onUseProfile(p.id)}
-                  className="rounded-xl border px-2.5 py-1 text-xs font-medium transition-colors"
+                  className="rounded-full border px-2.5 py-1 text-xs font-medium transition-colors hover:border-cyan-400/50"
                   style={{
                     borderColor: active ? "var(--accent-secondary)" : "var(--border-glass)",
                     backgroundColor: "var(--bg-elevated)",
@@ -1225,7 +1260,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                         : t("profiles.previewAudio")
                     }
                     className={clsx(
-                      "inline-flex items-center justify-center rounded-xl border px-2 py-1 text-xs",
+                      "inline-flex items-center justify-center rounded-full border px-2 py-1 text-xs disabled:opacity-45",
                       previewKey === cardPreviewKey ? "border-cyan-400/60 text-cyan-300" : "",
                     )}
                     style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }}
@@ -1287,15 +1322,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
       </div>
 
       {!editingId && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-2 px-1 pb-2 pt-3">
-          <button
-            type="button"
-            onClick={() => setVoiceDesignOpen(true)}
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-purple-400/45 bg-purple-500/15 px-3.5 py-2 text-xs font-medium text-purple-200 hover:bg-purple-500/25"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            {t("profiles.voiceDesignBtn")}
-          </button>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-center justify-end gap-2 px-1 pb-2 pt-3">
           <BorderBeamButton onClick={openNew} className="pointer-events-auto">
             <Plus className="w-4 h-4" />
             {t("profiles.newProfile")}

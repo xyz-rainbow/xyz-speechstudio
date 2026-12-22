@@ -69,6 +69,10 @@
   "profiles": {
     "title": "Voice Profiles",
     "subtitle": "Manage cloned voices (.spk / .rvq) and reference transcripts",
+    "searchProfiles": "Search profiles…",
+    "filterStatus": "Filter profiles by status",
+    "needsReview": "Needs review",
+    "noProfilesMatch": "No matching profiles.",
     "newProfile": "New Profile",
     "editProfile": "Edit Profile",
     "name": "Profile Name",

@@ -69,6 +69,10 @@
   "profiles": {
     "title": "Perfiles de Voz",
     "subtitle": "Gestiona voces clonadas (.spk / .rvq) y textos de referencia",
+    "searchProfiles": "Buscar perfil…",
+    "filterStatus": "Estado de perfiles",
+    "needsReview": "Por revisar",
+    "noProfilesMatch": "No hay perfiles que coincidan.",
     "newProfile": "Nuevo Perfil",
     "editProfile": "Editar Perfil",
     "name": "Nombre del Perfil",
