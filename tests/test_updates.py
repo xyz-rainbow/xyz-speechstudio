@@ -406,7 +406,20 @@ def test_release_and_installer_workflows_stay_synchronized() -> None:
 
     # Separate Intel and Apple Silicon macOS jobs + Linux amd64 + Windows
     assert "macos-15" in build_wf and "macos-15-intel" in build_wf and "ubuntu-24.04" in build_wf
-    assert "arch_label: aarch64" in build_wf and "arch_label: x64" in build_wf and "arch_label: amd64" in build_wf
+    import json
+    matrices = [
+        json.loads(m) for m in re.findall(r"'(\[\{.*?\}\])'", build_wf)
+    ]
+    assert matrices == [
+        [{"os": "ubuntu-24.04", "bundle": "deb", "arch_label": "amd64"}],
+        [
+            {"os": "ubuntu-24.04", "bundle": "deb", "arch_label": "amd64"},
+            {"os": "macos-15", "bundle": "dmg", "arch_label": "aarch64"},
+            {"os": "macos-15-intel", "bundle": "dmg", "arch_label": "x64"},
+        ],
+    ]
+    assert build_wf.count("if: ${{ inputs.linux_windows_validation }}") == 2
+    assert build_wf.count("cargo test --locked --release") == 2
     # Version sync runs on both unix and windows jobs
     assert build_wf.count("scripts/sync_version.py --check") >= 2
     assert "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}" in build_wf
