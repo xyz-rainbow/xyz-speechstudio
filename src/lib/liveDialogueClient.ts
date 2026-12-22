@@ -456,12 +456,14 @@ export class LiveDialogueClient {
       this.gainNode.gain.value = this.outputVolume;
       this.gainNode.connect(this.audioCtx.destination);
     }
-    await this.audioCtx.resume();
+    const context = this.audioCtx;
+    await context.resume();
+    if (this.closed || context !== this.audioCtx) return;
 
     const audioConstraints = microphoneConstraints(deviceId);
 
     const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
-    if (this.closed || !this.audioCtx) {
+    if (this.closed || context !== this.audioCtx) {
       stream.getTracks().forEach(track => track.stop());
       return;
     }
