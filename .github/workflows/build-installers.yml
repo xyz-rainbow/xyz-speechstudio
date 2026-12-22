@@ -16,6 +16,10 @@ on:
         description: "Validate Linux and Windows only, including locked native tests"
         type: boolean
         default: false
+      windows_upgrade_smoke:
+        description: "Only test Windows 0.2.4 -> exact 0.3.0 candidate (existing artifacts)"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       include_windows:
@@ -31,6 +35,7 @@ permissions:
 
 jobs:
   unix:
+    if: ${{ !inputs.windows_upgrade_smoke }}
     name: Installer (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -96,7 +101,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    if: ${{ inputs.include_windows }}
+    if: ${{ inputs.include_windows && !inputs.windows_upgrade_smoke }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -154,3 +159,30 @@ jobs:
           name: SpeechStudio-Windows-x64
           path: installer/Output/SpeechStudio_${{ steps.ver.outputs.version }}_Setup.exe
           if-no-files-found: error
+
+  windows-upgrade-v030:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_upgrade_smoke }}
+    name: Upgrade 0.2.4 to exact Windows 0.3.0 candidate
+    runs-on: windows-latest
+    timeout-minutes: 18
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: SpeechStudio-Windows-x64
+          path: ${{ runner.temp }}/speechstudio-v030-incoming
+          repository: xyz-rainbow/xyz-speechstudio
+          run-id: 50934237559
+          github-token: ${{ github.token }}
+      - name: Verify hashes and test in-place Windows upgrade
+        shell: pwsh
+        run: .\scripts\verify_windows_upgrade_v030.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SpeechStudio-Windows-Upgrade-logs
+          path: ${{ runner.temp }}/speechstudio-v030-upgrade/*.log
+          if-no-files-found: ignore
