@@ -28,4 +28,3 @@ test('retention distinguishes no limit, valid range, and invalid input; reductio
   assert.equal(confirmRetentionReduction(3, null, 3), false)
   assert.equal(confirmRetentionReduction(null, 3, 4), false)
 })
-

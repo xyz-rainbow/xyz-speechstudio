@@ -634,5 +634,3 @@ def inspect_model_url(url_or_id: str) -> HfInspectResponse:
             return _inspect_modelscope(raw)
         return _inspect_direct_url(raw)
     return inspect_hf_repo(raw)
-
-

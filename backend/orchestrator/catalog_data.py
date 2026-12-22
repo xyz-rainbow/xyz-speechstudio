@@ -1764,4 +1764,3 @@ BUILTIN_MODELS: list[dict[str, Any]] = [
 ]
 
 BUILTIN_BY_ID: dict[str, dict[str, Any]] = {m["id"]: m for m in BUILTIN_MODELS}
-

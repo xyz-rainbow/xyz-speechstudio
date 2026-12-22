@@ -31,4 +31,3 @@ export function parseRetentionLimit(text: string): number | null | undefined {
 export function confirmRetentionReduction(next: number | null, current: number | null | undefined, unpinned: number) {
   return next !== null && (next < unpinned || (current != null && next < current))
 }
-

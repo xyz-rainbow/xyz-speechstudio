@@ -42,4 +42,3 @@ export async function downloadLiveTake(take: StoredLiveTake) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url),30_000);
 }
-

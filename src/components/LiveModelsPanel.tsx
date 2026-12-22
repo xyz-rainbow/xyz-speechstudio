@@ -457,5 +457,3 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
     </GlassCard>
   );
 };
-
-
