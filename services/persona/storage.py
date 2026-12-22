@@ -1,4 +1,4 @@
-"""SQLite + atomic local filesystem storage for the k3s Persona service."""
+"""SQLite + atomic local filesystem storage for the optional Persona API service."""
 
 from __future__ import annotations
 

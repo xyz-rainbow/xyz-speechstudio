@@ -1,4 +1,4 @@
-"""Self-contained Persona Library API service for k3s / Rancher deployment."""
+"""Self-contained Persona Library API service (optional self-hosted / local dev server)."""
 
 from __future__ import annotations
 

@@ -3,7 +3,7 @@ import type { TabId, VoiceProfile } from "./index.ts";
 export type AppTabId = TabId | "persona";
 
 export type PersonaOrigin = "prebuilt" | "shared";
-export type PersonaSourceMode = "local_preview" | "remote_k3s";
+export type PersonaSourceMode = "local_preview" | "remote";
 export type PersonaLicenseKind =
   | "cc0"
   | "cc-by-4.0"

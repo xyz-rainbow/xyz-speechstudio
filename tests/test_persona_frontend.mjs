@@ -10,8 +10,10 @@ import {
   filterPersonas,
   installRemotePersona,
   isPersonaDemoOnly,
+  loadPersonaConfig,
   LOCAL_PREVIEW_PERSONAS,
   PersonaClientError,
+  resolvePersonaCatalogSource,
   resolvePersonaInstallStatus,
   restoreProfileOriginalAudio,
   switchProfileEngine,
@@ -24,14 +26,14 @@ import {
 } from "../src/utils/personaCompatibility.ts";
 
 test("validatePersonaLibraryUrl accepts http/https and rejects invalid schemes", () => {
-  const ok = validatePersonaLibraryUrl("  https://persona.k3s.local/api/  ");
+  const ok = validatePersonaLibraryUrl("  https://persona.example.test/api/  ");
   assert.equal(ok.valid, true);
-  assert.equal(ok.normalized, "https://persona.k3s.local/api");
+  assert.equal(ok.normalized, "https://persona.example.test/api");
 
   const empty = validatePersonaLibraryUrl("   ");
   assert.equal(empty.valid, false);
 
-  const badScheme = validatePersonaLibraryUrl("ftp://persona.k3s.local");
+  const badScheme = validatePersonaLibraryUrl("ftp://persona.example.test");
   assert.equal(badScheme.valid, false);
 
   const scriptScheme = validatePersonaLibraryUrl("javascript:alert(1)");
@@ -59,21 +61,21 @@ test("fetchPersonaCatalog returns clearly labeled local preview data", async () 
   assert.ok(res.items.length >= 4);
 });
 
-test("fetchPersonaCatalog handles remote_k3s success and typed errors cleanly", async () => {
+test("fetchPersonaCatalog handles remote success and typed errors cleanly", async () => {
   const remoteConfig = {
-    source_mode: "remote_k3s",
-    library_url: "https://persona.k3s.internal/",
+    source_mode: "remote",
+    library_url: "https://persona.example.internal/",
   };
 
   // Unconfigured or invalid URL fails before network call
   await assert.rejects(
-    () => fetchPersonaCatalog({ source_mode: "remote_k3s", library_url: "" }),
+    () => fetchPersonaCatalog({ source_mode: "remote", library_url: "" }),
     (err) => err instanceof PersonaClientError && err.code === "UNCONFIGURED_URL"
   );
 
   // Successful remote response
   const okRes = await fetchPersonaCatalog(remoteConfig, {}, async (url) => {
-    assert.equal(url, "https://persona.k3s.internal/v1/personas");
+    assert.equal(url, "https://persona.example.internal/v1/personas");
     return new Response(
       JSON.stringify({
         api_version: "v1",
@@ -83,8 +85,8 @@ test("fetchPersonaCatalog handles remote_k3s success and typed errors cleanly", 
       { status: 200, headers: { "Content-Type": "application/json" } }
     );
   });
-  assert.equal(okRes.source_mode, "remote_k3s");
-  assert.equal(okRes.server_url, "https://persona.k3s.internal");
+  assert.equal(okRes.source_mode, "remote");
+  assert.equal(okRes.server_url, "https://persona.example.internal");
   assert.equal(okRes.items.length, 1);
 
   // Auth error (401)
@@ -250,17 +252,17 @@ test("compatibility matrix shows exact conversions and rejects non-cloning engin
 test("demo-only preview cards are never marked installed without a real VoiceProfile", () => {
   const demoCard = LOCAL_PREVIEW_PERSONAS[0];
   assert.equal(isPersonaDemoOnly(demoCard, "local_preview"), true);
-  assert.equal(isPersonaDemoOnly(demoCard, "remote_k3s"), true);
+  assert.equal(isPersonaDemoOnly(demoCard, "remote"), true);
 
   const remoteCard = {
     ...demoCard,
     audio: {
       ...demoCard.audio,
-      download_url: "https://persona.k3s.local/v1/personas/p1/audio",
+      download_url: "https://persona.example.test/v1/personas/p1/audio",
       sha256: "a".repeat(64),
     },
   };
-  assert.equal(isPersonaDemoOnly(remoteCard, "remote_k3s"), false);
+  assert.equal(isPersonaDemoOnly(remoteCard, "remote"), false);
 
   // Without matching real VoiceProfile, resolvePersonaInstallStatus must stay false
   const notInstalled = resolvePersonaInstallStatus(demoCard, []);
@@ -295,7 +297,7 @@ test("installRemotePersona and fetchPersonaInstallProgress handle local bridge r
     language: "Spanish",
     engine: "qwen",
     ref_text: "Hola",
-    library_url: "https://persona.k3s.local",
+    library_url: "https://persona.example.test",
     download_url: "/v1/personas/es-alvaro/audio",
     sha256: "b".repeat(64),
     audio_format: "wav",
@@ -385,8 +387,8 @@ test("end-to-end localhost HTTP server covers Persona catalog, install, switch-e
             items: [
               {
                 ...LOCAL_PREVIEW_PERSONAS[0],
-                id: "k3s-live-demo",
-                slug: "k3s-live-demo",
+                id: "remote-live-demo",
+                slug: "remote-live-demo",
                 name: "Álvaro Live",
                 audio: {
                   format: "wav",
@@ -395,7 +397,7 @@ test("end-to-end localhost HTTP server covers Persona catalog, install, switch-e
                   duration_s: 8.6,
                   sha256: expectedSha,
                   size_bytes: wavPayload.length,
-                  download_url: "/v1/personas/k3s-live-demo/audio",
+                  download_url: "/v1/personas/remote-live-demo/audio",
                 },
               },
             ],
@@ -478,9 +480,9 @@ test("end-to-end localhost HTTP server covers Persona catalog, install, switch-e
     const port = server.address().port;
     const baseUrl = `http://127.0.0.1:${port}`;
 
-    const cat = await fetchPersonaCatalog({ source_mode: "remote_k3s", library_url: baseUrl });
+    const cat = await fetchPersonaCatalog({ source_mode: "remote", library_url: baseUrl });
     assert.equal(cat.items.length, 1);
-    assert.equal(isPersonaDemoOnly(cat.items[0], "remote_k3s"), false);
+    assert.equal(isPersonaDemoOnly(cat.items[0], "remote"), false);
     assert.equal(resolvePersonaInstallStatus(cat.items[0], installedProfiles).installed, false);
 
     const installed = await installRemotePersona(baseUrl, {
@@ -512,5 +514,81 @@ test("end-to-end localhost HTTP server covers Persona catalog, install, switch-e
     assert.equal(restored.ref_trimmed, false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("resolvePersonaCatalogSource detects Hugging Face datasets, direct index.json, and API servers", () => {
+  assert.deepEqual(resolvePersonaCatalogSource("https://huggingface.co/datasets/acme/voices"), {
+    kind: "static",
+    indexUrl: "https://huggingface.co/datasets/acme/voices/resolve/main/index.json",
+    baseUrl: "https://huggingface.co/datasets/acme/voices/resolve/main",
+  });
+  assert.deepEqual(
+    resolvePersonaCatalogSource("https://huggingface.co/datasets/acme/voices/tree/v2"),
+    {
+      kind: "static",
+      indexUrl: "https://huggingface.co/datasets/acme/voices/resolve/v2/index.json",
+      baseUrl: "https://huggingface.co/datasets/acme/voices/resolve/v2",
+    }
+  );
+  assert.deepEqual(resolvePersonaCatalogSource("https://example.org/voices/index.json"), {
+    kind: "static",
+    indexUrl: "https://example.org/voices/index.json",
+    baseUrl: "https://example.org/voices",
+  });
+  assert.deepEqual(resolvePersonaCatalogSource("https://persona.example.org"), {
+    kind: "api",
+    base: "https://persona.example.org",
+  });
+});
+
+test("fetchPersonaCatalog loads static Hugging Face index.json and absolutizes safe relative URLs", async () => {
+  const safeItem = {
+    ...LOCAL_PREVIEW_PERSONAS[0],
+    id: "hf-clara",
+    slug: "hf-clara",
+    audio: { ...LOCAL_PREVIEW_PERSONAS[0].audio, download_url: "audio/hf-clara.wav", sha256: "a".repeat(64) },
+  };
+  const unsafeItem = {
+    ...LOCAL_PREVIEW_PERSONAS[1],
+    id: "hf-traversal",
+    slug: "hf-traversal",
+    audio: { ...LOCAL_PREVIEW_PERSONAS[1].audio, download_url: "../secret.wav", sha256: "b".repeat(64) },
+  };
+
+  const cat = await fetchPersonaCatalog(
+    { source_mode: "remote", library_url: "https://huggingface.co/datasets/acme/voices" },
+    {},
+    async (url) => {
+      assert.equal(url, "https://huggingface.co/datasets/acme/voices/resolve/main/index.json");
+      return new Response(JSON.stringify({ api_version: "v1", total: 2, items: [safeItem, unsafeItem] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  );
+  assert.equal(cat.source_mode, "remote");
+  assert.equal(
+    cat.items[0].audio.download_url,
+    "https://huggingface.co/datasets/acme/voices/resolve/main/audio/hf-clara.wav"
+  );
+  assert.equal(cat.items[1].audio.download_url, undefined);
+});
+
+test("loadPersonaConfig migrates legacy remote_k3s mode to remote", () => {
+  const prev = globalThis.window;
+  globalThis.window = {
+    localStorage: {
+      getItem: () => JSON.stringify({ source_mode: "remote_k3s", library_url: "https://persona.example.org" }),
+      setItem: () => {},
+    },
+  };
+  try {
+    const cfg = loadPersonaConfig();
+    assert.equal(cfg.source_mode, "remote");
+    assert.equal(cfg.library_url, "https://persona.example.org");
+  } finally {
+    if (prev === undefined) delete globalThis.window;
+    else globalThis.window = prev;
   }
 });
