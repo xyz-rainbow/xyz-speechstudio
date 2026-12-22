@@ -26,11 +26,11 @@ interface SidebarProps {
 const NARROW_SIDEBAR_QUERY = "(max-width: 899px)";
 
 const NAV_ITEMS: { id: AppTabId; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: "synthesize", icon: AudioLines },
   { id: "live", icon: Phone },
+  { id: "synthesize", icon: AudioLines },
+  { id: "transcriber", icon: FileAudio },
   { id: "profiles", icon: Users },
   { id: "persona", icon: Compass },
-  { id: "transcriber", icon: FileAudio },
   { id: "subtitles", icon: Captions },
   { id: "models", icon: Cpu },
   { id: "settings", icon: Settings },
