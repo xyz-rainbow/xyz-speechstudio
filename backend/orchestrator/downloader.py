@@ -458,6 +458,10 @@ def _runtime_supported_for_builtin(m: dict) -> bool:
         return fish_s2cpp_engine.is_available()
     if m.get("download_only"):
         return False
+    if engine in ("parakeet-redux", "phonon2"):
+        from .crispasr import pinned_stt_available
+
+        return pinned_stt_available()
     if engine == "sapi5":
         from . import sapi5_engine
 
@@ -973,12 +977,15 @@ class DownloadManager:
         if entry is None:
             raise ValueError(f"Unknown built-in model: {model_id}")
 
-        if not entry.get("download_only") and not _runtime_supported_for_builtin(entry):
+        if not entry.get("download_only") and entry.get("engine") not in ("parakeet-redux", "phonon2") and not _runtime_supported_for_builtin(entry):
             raise ValueError(
                 f"Model {model_id} has no compatible local runtime yet."
             )
 
         quants = entry.get("quants", [])
+        if entry.get("engine") in ("parakeet-redux", "phonon2") and quant_id is not None:
+            if not any(q["id"] == quant_id for q in quants):
+                raise ValueError("Unsupported pinned STT quantization.")
         if model_id == "haru-122b-preview" and not any(q["id"] == quant_id for q in quants):
             raise ValueError("Choose the exact Haru 122B weight variant before downloading.")
         chosen = next((q for q in quants if q["id"] == quant_id), None) or next(

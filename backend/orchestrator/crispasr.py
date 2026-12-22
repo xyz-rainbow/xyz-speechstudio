@@ -1295,11 +1295,41 @@ def synthesize_tts(
     }
 
 
+from functools import lru_cache
+
+PINNED_STT_ENGINES = frozenset({"parakeet-redux", "phonon2"})
+
+
+def is_pinned_stt_model(model_id: str | None) -> bool:
+    key = (model_id or "").strip().lower()
+    return any(key == engine or key.startswith(engine + "-") for engine in PINNED_STT_ENGINES)
+
+
+@lru_cache(maxsize=8)
+def _pinned_stt_runtime_version(binary: str, mtime_ns: int) -> tuple[int, ...]:
+    try:
+        result = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=4, check=True)
+        match = re.search(r"\bversion\s*:\s*v?(\d+)\.(\d+)\.(\d+)", result.stdout + result.stderr, re.I)
+        return tuple(map(int, match.groups())) if match else ()
+    except (OSError, subprocess.SubprocessError):
+        return ()
+
+
+def pinned_stt_available() -> bool:
+    try:
+        binary, _ = resolve_crispasr_bin(device="cpu")
+        return bool(binary and _pinned_stt_runtime_version(str(binary), Path(binary).stat().st_mtime_ns) >= (0, 8, 40))
+    except OSError:
+        return False
+
+
 def stt_backend_for_model(model_id: str) -> Optional[str]:
     low = (model_id or "").strip().lower()
     # CTranslate2 checkpoints are executed by faster-whisper, not the GGUF backend.
     if low.startswith("faster-whisper"):
         return None
+    if low in PINNED_STT_ENGINES:
+        return low if low == "phonon2" else "parakeet"
     for key, backend in STT_MODEL_BACKEND.items():
         if key in low:
             return backend

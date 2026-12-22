@@ -313,6 +313,10 @@ def ensure_stt_loaded(
     settings = load_settings()
     dev = device or settings.stt_device
     target_id = model_id or settings.active_stt_model
+    from .crispasr import is_pinned_stt_model
+
+    if is_pinned_stt_model(target_id):
+        raise HTTPException(status_code=409, detail="This model uses only the local CPU file transcription route.")
     model_arg, compute_type, vram_est = downloader.resolve_stt_load_target(settings, target_id)
 
     existing = supervisor.active_workers.get("stt")
@@ -917,6 +921,15 @@ def load_stt_worker(req: LoadSttRequest):
             ),
             None,
         )
+    if crispasr.is_pinned_stt_model(target_id):
+        if entry is None:
+            raise HTTPException(status_code=400, detail="Unsupported pinned STT quantization.")
+        if not entry.runtime_supported:
+            raise HTTPException(status_code=501, detail="This model requires CrispASR CPU 0.8.40 or newer.")
+        variant = target_id.removeprefix(entry.id + "-") if target_id != entry.id else entry.installed_quant
+        if not entry.installed or variant not in entry.installed_quants:
+            raise HTTPException(status_code=404, detail="Install the exact requested STT variant first.")
+        return supervisor.status_snapshot()
     backend_key = entry.id if entry is not None else target_id
     if crispasr.is_available() and (
         crispasr.stt_backend_for_model(backend_key) or crispasr.stt_backend_for_model(target_id)
@@ -2199,7 +2212,10 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
         raise HTTPException(status_code=404, detail=f"Audio file not found: {audio_path}")
     settings = load_settings()
     stt_lang = normalize_stt_language(language)
-    if continuity and settings.stt_source == "endpoint":
+    from . import crispasr
+
+    target_id = (model_id or settings.active_stt_model or "").strip()
+    if (continuity or crispasr.is_pinned_stt_model(target_id)) and settings.stt_source == "endpoint":
         raise HTTPException(status_code=409, detail="Local transcription disabled")
     if settings.stt_source == "endpoint":
         ep = _find_endpoint(settings, settings.active_stt_endpoint_id)
@@ -2208,9 +2224,6 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
             return {**res, "source": "endpoint", "model": ep.name}
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"External STT error ({ep.name}): {exc}")
-
-    target_id = (model_id or settings.active_stt_model or "").strip()
-    from . import crispasr
 
     stt_dev = "cpu" if continuity or settings.stt_device == "cpu" else "gpu"
     stt_catalog = [m for m in downloader.build_catalog(settings) if m.kind == "stt"]
@@ -2223,6 +2236,8 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
             ),
             None,
         )
+    if stt_entry is None and any(target_id.lower().startswith(engine + "-") for engine in crispasr.PINNED_STT_ENGINES):
+        raise HTTPException(status_code=400, detail="This pinned STT variant is not supported by the bundled runtime.")
     if stt_entry is not None and not stt_entry.runtime_supported:
         raise HTTPException(
             status_code=501,
@@ -2234,7 +2249,14 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
     if stt_dir is not None and not str(stt_dir).isascii():
         stt_dir = None
     offline_file = None
-    if continuity:
+    pinned_stt = bool(stt_entry and stt_entry.engine in crispasr.PINNED_STT_ENGINES)
+    if pinned_stt:
+        stt_dev = "cpu"
+        if stt_entry.engine == "phonon2":
+            if stt_lang not in (None, "", "auto", "en"):
+                raise HTTPException(status_code=400, detail="Phonon-2 supports English only.")
+            stt_lang = "en"
+    if continuity or pinned_stt:
         if not stt_entry or not stt_entry.installed or not stt_dir:
             raise HTTPException(status_code=409, detail="Install a local CrispASR model before using continuity transcription.")
         selected = (target_id[len(stt_entry.id) + 1:]
@@ -2257,7 +2279,8 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
                 language=stt_lang,
                 model_dir=stt_dir,
                 device=stt_dev,
-                **({"auto_download": False, "timeout_s": 12, "model_file": offline_file} if continuity else {}),
+                **({"auto_download": False, "timeout_s": 12 if continuity else 300, "model_file": offline_file}
+                   if continuity or pinned_stt else {}),
             )
             return {**res, "source": "local", "model": target_id}
         except InterruptedError as exc:
@@ -2265,7 +2288,7 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"CrispASR STT failed: {exc}")
 
-    if continuity:
+    if continuity or pinned_stt:
         raise HTTPException(status_code=409, detail="Local CPU transcription unavailable")
     handle = ensure_stt_loaded(model_id=model_id)
     with httpx.Client(timeout=300.0) as client:
