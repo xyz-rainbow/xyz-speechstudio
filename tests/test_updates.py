@@ -160,6 +160,30 @@ def test_download_checks_integrity_before_publishing(tmp_path, monkeypatch, fail
         assert result.read_bytes() == data
 
 
+@pytest.mark.parametrize("manifest_contains_other_asset", [False, True])
+def test_download_rejects_missing_sha256_before_receiving_installer(
+    tmp_path: Path, monkeypatch, manifest_contains_other_asset: bool,
+) -> None:
+    base = "https://github.com/xyz-rainbow/xyz-speechstudio/releases/download/v0.2.5/"
+    installer = updates.ReleaseAsset("SpeechStudio_Setup.exe", base + "SpeechStudio_Setup.exe", 6)
+    assets = [installer]
+    if manifest_contains_other_asset:
+        sums = updates.ReleaseAsset("SHA256SUMS.txt", base + "SHA256SUMS.txt", 80)
+        assets.append(sums)
+        monkeypatch.setattr(
+            updates.httpx, "get",
+            lambda url, **kw: httpx.Response(
+                200, text=f"{'0' * 64}  another-file.exe\n", request=httpx.Request("GET", url),
+            ),
+        )
+    monkeypatch.setattr(updates, "tempfile_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(updates.httpx, "stream", lambda *a, **k: pytest.fail("Unverified installer streamed"))
+    with pytest.raises(updates.UpdateError) as failure:
+        updates._download(installer, assets)
+    assert failure.value.code == "bad-digest"
+    assert not list(tmp_path.iterdir())
+
+
 def test_windows_msi_is_launched_with_windows_installer(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(updates.subprocess, "Popen", lambda args, **kwargs: calls.append((args, kwargs)))
@@ -183,6 +207,7 @@ def test_cancelled_download_removes_partial_file(tmp_path, monkeypatch):
     asset = updates.ReleaseAsset(
         "SpeechStudio_Setup.exe",
         "https://github.com/xyz-rainbow/xyz-speechstudio/releases/download/v1/SpeechStudio_Setup.exe", 6,
+        "sha256:" + hashlib.sha256(b"abcdef").hexdigest(),
     )
     monkeypatch.setattr(updates, "tempfile_dir", lambda: str(tmp_path))
 
