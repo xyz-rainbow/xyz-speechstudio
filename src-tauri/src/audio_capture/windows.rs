@@ -296,7 +296,7 @@ unsafe fn create_top_down_dib(hdc: HDC, width: i32, height: i32) -> Option<(wind
 
 fn bgra_to_rgba(bgra: &[u8], force_opaque: bool) -> Vec<u8> {
     let mut rgba = Vec::with_capacity(bgra.len());
-    for chunk in bgra.chunks_exact(4) {
+    for chunk in bgra.as_chunks::<4>().0 {
         rgba.push(chunk[2]);
         rgba.push(chunk[1]);
         rgba.push(chunk[0]);
@@ -535,7 +535,8 @@ fn list_audio_apps_inner() -> Result<Vec<AudioApp>, String> {
 
         // Key by app root so one Edge card maps to the audio-session capture PID.
         // (label, exe_stem, hwnd, visible, minimized, has_audio, capture_pid)
-        let mut found: HashMap<u32, (String, String, isize, bool, bool, bool, u32)> = HashMap::new();
+        type AppAudioRow = (String, String, isize, bool, bool, bool, u32);
+        let mut found: HashMap<u32, AppAudioRow> = HashMap::new();
         for row in scan.rows {
             let root = app_root(row.pid, &scan.tree);
             let exe = scan

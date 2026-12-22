@@ -68,7 +68,7 @@ const OVERLAY_MARGIN: f64 = 24.0;
 /// the overlay on the primary display when the target window lived elsewhere.
 fn resolve_overlay_placement_physical(
     app: &tauri::AppHandle,
-    hwnd: Option<i64>,
+    #[cfg_attr(not(windows), allow(unused_variables))] hwnd: Option<i64>,
 ) -> (i32, i32) {
     #[cfg(windows)]
     {
@@ -181,7 +181,12 @@ fn windows_overlay_physical(hwnd_raw: i64) -> Option<(i32, i32)> {
 ///
 /// Important: never activate the overlay. Activating it steals focus from Edge/Discord
 /// and many players pause → Live Captions stay on "Waiting for speech".
-fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32, reveal: bool) {
+fn apply_overlay_screen_pos(
+    win: &tauri::WebviewWindow,
+    x: i32,
+    y: i32,
+    #[cfg_attr(not(windows), allow(unused_variables))] reveal: bool,
+) {
     #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
