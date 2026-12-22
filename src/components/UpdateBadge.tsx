@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { Download, ExternalLink, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
 import { useI18n } from "../i18n";
 import { GlassCard } from "./GlassCard";
@@ -64,7 +64,6 @@ export const UpdateBadge: React.FC<UpdateBadgeProps> = ({
   }, [baseUrl, refresh]);
 
   const available = Boolean(info?.update_available);
-  if (collapsed && !available) return null;
 
   const label = available ? t("update.badge") : `v${version}`;
 
@@ -72,10 +71,11 @@ export const UpdateBadge: React.FC<UpdateBadgeProps> = ({
     <button
       type="button"
       onClick={onOpen}
-      title={available ? t("update.available") : label}
+      title={available ? t("update.available") : collapsed ? t("update.title") + " · " + label : label}
+      aria-label={collapsed ? t("update.title") + " · " + (available ? t("update.available") : label) : undefined}
       className={clsx(
         "ss-update-badge text-center",
-        collapsed ? "mx-auto w-10" : "w-full",
+        collapsed ? "mx-auto block h-9 w-9" : "w-full",
         available && "is-available",
         active && "ring-1 ring-purple-400/60",
       )}
@@ -83,11 +83,12 @@ export const UpdateBadge: React.FC<UpdateBadgeProps> = ({
       {available && <span className="ss-update-spin" aria-hidden />}
       <span
         className={clsx(
-          "ss-update-face block truncate px-2 py-2 text-[11px] font-mono",
+          "ss-update-face",
+          collapsed ? "flex h-full w-full items-center justify-center" : "block truncate px-2 py-2 text-[11px] font-mono",
           available && "font-sans font-bold text-white",
         )}
       >
-        {label}
+        {collapsed ? <Download aria-hidden="true" className="h-4 w-4 shrink-0" /> : label}
       </span>
     </button>
   );
