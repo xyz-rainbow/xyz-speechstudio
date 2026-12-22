@@ -2214,8 +2214,11 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
     stt_lang = normalize_stt_language(language)
     from . import crispasr
 
+    if continuity and settings.stt_source == "endpoint":
+        raise HTTPException(status_code=409, detail="Local transcription disabled")
+
     target_id = (model_id or settings.active_stt_model or "").strip()
-    if (continuity or crispasr.is_pinned_stt_model(target_id)) and settings.stt_source == "endpoint":
+    if crispasr.is_pinned_stt_model(target_id) and settings.stt_source == "endpoint":
         raise HTTPException(status_code=409, detail="Local transcription disabled")
     if settings.stt_source == "endpoint":
         ep = _find_endpoint(settings, settings.active_stt_endpoint_id)
