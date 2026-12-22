@@ -126,7 +126,7 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
   };
 
   return (
-    <GlassCard className="p-4 flex flex-col gap-3">
+    <GlassCard translucent className="models-section-shell p-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Radio className="h-4 w-4 text-cyan-400" />

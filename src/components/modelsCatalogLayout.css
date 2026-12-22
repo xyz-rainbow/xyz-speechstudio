@@ -12,13 +12,38 @@
 .model-card { display: flex; flex-direction: column; gap: .5rem; }
 .models-catalog .models-card-grid > :is(.model-card, .model-add-card) { min-block-size: 14.75rem; }
 
-.models-toolbar { display: flex; flex-direction: column; gap: .75rem; }
-.models-toolbar-tools { padding-top: .75rem; border-top: 1px solid var(--border-glass); }
-.models-toolbar-search { flex: 1 1 9rem; max-width: 13rem; }
-@container (min-width: 780px) {
-  .models-toolbar { flex-direction: row; align-items: center; justify-content: space-between; }
-  .models-toolbar-tabs { flex-shrink: 0; flex-wrap: nowrap; }
-  .models-toolbar-tools { flex: 1 1 0; justify-content: flex-end; flex-wrap: nowrap; gap: .375rem; padding-top: 0; border-top: 0; }
-  .models-toolbar-search { flex: 1 1 6rem; min-width: 5rem; max-width: 11rem; }
-  .models-toolbar-tabs button { padding-inline: .5rem; }
+.models-catalog .models-toolbar-island{
+  border-radius:999px;
+}
+.models-toolbar-tabs button{
+  border-radius:999px;
+  padding-inline:.7rem;
+}
+.models-catalog .models-toolbar{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"filter filter" "left tools";
+  align-items:center;
+  gap:.5rem .65rem;
+}
+.models-toolbar-left{grid-area:left}
+.models-toolbar-filter{grid-area:filter}
+.models-toolbar-tools{grid-area:tools}
+.models-catalog .models-toolbar-search{width:100%;max-width:17rem}
+@container (min-width:520px){
+  .models-catalog .models-toolbar{
+    grid-template-columns:minmax(0,1fr) minmax(8rem,17rem) minmax(0,1fr);
+    grid-template-areas:"left filter tools";
+  }
+  .models-catalog :is(.models-toolbar-left,.models-toolbar-tools){flex-wrap:nowrap;gap:.375rem}
+}
+
+/* Reuse the Persona toolbar's treatment on the outer Models catalogue surfaces. */
+.models-catalog { --models-outline-violet: #c6a3ff; }
+[data-theme="light"] .models-catalog { --models-outline-violet: #6041a3; }
+.models-catalog > :is(.models-toolbar, .models-section-shell),
+.models-catalog > nav > .models-toolbar-island {
+  border-color: color-mix(in srgb, var(--models-outline-violet) 37%, var(--border-neon)) !important;
+  background-color: color-mix(in srgb, var(--bg-surface) 62%, transparent);
+  background-image: radial-gradient(ellipse at 7% 0%, rgba(147, 97, 221, .16), transparent 55%), radial-gradient(ellipse at 100% 0%, rgba(50, 193, 214, .08), transparent 43%);
 }

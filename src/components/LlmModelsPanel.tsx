@@ -195,7 +195,7 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
   };
 
   return (
-    <GlassCard className="p-4 flex flex-col gap-3">
+    <GlassCard translucent className="models-section-shell p-4 flex flex-col gap-3">
       {/* Sub-source segmented pill */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div

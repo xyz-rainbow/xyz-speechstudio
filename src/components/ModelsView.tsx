@@ -573,10 +573,19 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
     const triggerAdd = () =>
       isEndpoint ? openCreateEndpointModal(opts.kind) : setHubModalKind(opts.kind);
 
+    const sourceToggle = (
+      <SourceSlideToggle
+        value={opts.source}
+        localLabel={t("models.local")}
+        endpointLabel={t("models.endpoint")}
+        onChange={opts.onSourceChange}
+        />
+    );
+
     return (
-      <GlassCard className="p-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+      <GlassCard translucent className="models-section-shell p-4 flex flex-col gap-3">
+        <div className={clsx("flex flex-wrap items-center justify-between gap-2", opts.kind === "tts" && "sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]")}>
+          <div className={clsx("flex items-center gap-2", opts.kind === "tts" && "min-w-0 flex-wrap")}>
             <Cpu className={clsx("w-4 h-4", opts.accentClass)} />
             <h2 className="text-sm font-semibold">{opts.title}</h2>
             {opts.badgeText && (
@@ -586,22 +595,21 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={triggerAdd}
-              title={isEndpoint ? t("models.addEndpoint") : t("models.tabHub")}
-              className="inline-flex items-center justify-center w-7 h-7 rounded-full border hover:border-cyan-400/60 text-cyan-300 transition-colors"
-              style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }}
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-            <SourceSlideToggle
-              value={opts.source}
-              localLabel={t("models.local")}
-              endpointLabel={t("models.endpoint")}
-              onChange={opts.onSourceChange}
-            />
+          {opts.kind === "tts" && <div className="justify-self-center">{sourceToggle}</div>}
+
+          <div className={clsx("flex items-center gap-2", opts.kind === "tts" && "justify-self-end")}>
+            {(opts.kind !== "tts" || isEndpoint) && (
+              <button
+                type="button"
+                onClick={triggerAdd}
+                title={isEndpoint ? t("models.addEndpoint") : t("models.tabHub")}
+                className="inline-flex items-center justify-center w-7 h-7 rounded-full border hover:border-cyan-400/60 text-cyan-300 transition-colors"
+                style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {opts.kind === "stt" && sourceToggle}
             <button
               type="button"
               disabled={!opts.running || busyKey === `eject-${opts.kind}`}
@@ -1087,23 +1095,23 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   };
 
   const tabs: Array<{ id: ModelKind; label: string }> = [
-    { id: "tts", label: t("models.tabTts") },
-    { id: "stt", label: t("models.tabStt") },
     { id: "live", label: t("models.tabLive") },
+    { id: "stt", label: t("models.tabStt") },
+    { id: "tts", label: t("models.tabTts") },
     { id: "llm", label: t("models.tabLlm") },
   ];
 
   const effectiveVram = runtimesStatus?.vram?.available ? runtimesStatus.vram : vram;
 
+  const floatingTtsHub = activeTab === "tts" && settings.tts_source === "local";
+
   return (
-    <div className="models-catalog flex min-w-0 flex-col gap-4 pb-4">
+    <div className={clsx("min-w-0", floatingTtsHub && "flex min-h-0 flex-1 flex-col")}>
+      <div className={clsx("models-catalog flex min-w-0 flex-col gap-4 pb-4", floatingTtsHub && "min-h-0 flex-1 overflow-y-auto")}>
       {/* Unified 4-Tab Header Bar (zero hover tooltips) */}
-      <GlassCard className="models-toolbar p-3">
-        <div className="models-toolbar-tabs flex min-w-0 flex-wrap items-center gap-2">
-          <div
-            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border"
-            style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
-          >
+      <nav aria-label={t("nav.models")} className="flex min-w-0 justify-center">
+        <GlassCard translucent className="models-toolbar-island inline-flex max-w-full items-center justify-center p-1">
+          <div className="models-toolbar-tabs flex max-w-full flex-wrap items-center justify-center gap-1">
             {tabs.map((tabItem) => {
               const isAct = activeTab === tabItem.id;
               return (
@@ -1126,7 +1134,11 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
               );
             })}
           </div>
+        </GlassCard>
+      </nav>
 
+      <GlassCard translucent className="models-toolbar p-3">
+        <div className="models-toolbar-left flex min-w-0 flex-wrap items-center gap-2">
           <div
             className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border"
             style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
@@ -1149,7 +1161,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
           </div>
         </div>
 
-        <div className="models-toolbar-tools flex min-w-0 flex-wrap items-center gap-2">
+        <div className="models-toolbar-filter flex min-w-0 justify-center">
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -1157,18 +1169,9 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
             className="models-toolbar-search h-8 min-w-0 rounded-full border px-3 text-xs outline-none"
             style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
           />
-          {effectiveVram?.available && (
-            <span
-              className="rounded-full px-2.5 py-1 text-[10px] font-mono border shrink-0"
-              style={{
-                borderColor: "var(--border-glass)",
-                backgroundColor: "var(--bg-input)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              {effectiveVram.used_mib}/{effectiveVram.total_mib} MiB
-            </span>
-          )}
+        </div>
+
+        <div className="models-toolbar-tools flex min-w-0 flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             disabled={freeingVram || freeVramDisabled}
@@ -1614,6 +1617,21 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
               </button>
             </div>
           </GlassCard>
+        </div>
+      )}
+      </div>
+      {floatingTtsHub && (
+        <div className="pointer-events-none flex shrink-0 justify-end px-1 pb-2 pt-1">
+        <button
+          type="button"
+          onClick={() => setHubModalKind("tts")}
+          title={t("models.tabHub")}
+          aria-label={t("models.tabHub")}
+          className="pointer-events-auto inline-flex items-center justify-center h-11 w-11 rounded-full border hover:border-cyan-400/60 text-cyan-300 transition-colors"
+          style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }}
+        >
+          <Plus className="h-5 w-5" />
+        </button>
         </div>
       )}
     </div>
