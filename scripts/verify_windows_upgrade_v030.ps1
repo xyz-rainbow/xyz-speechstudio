@@ -57,7 +57,12 @@ function Test-RegisteredInstall([string]$Setup, [string]$Version) {
         $python = Join-Path $install "runtime\python\python.exe"
         & $python -c "from backend.orchestrator import __version__; import sys; sys.exit(0 if __version__ == sys.argv[1] else 1)" $Version
         if ($LASTEXITCODE) { throw "Packaged backend version mismatch for $Version." }
-        & $python (Join-Path $install "scripts\smoke_boot_runtime.py") | Write-Host
+        if ($Version -eq "0.2.4") {
+            # The older release predates the bundled smoke script.
+            & $python -c "from backend.orchestrator.main import app; import sys; sys.exit(0 if '/health' in app.openapi().get('paths', {}) else 1)"
+        } else {
+            & $python (Join-Path $install "scripts\smoke_boot_runtime.py") | Write-Host
+        }
         if ($LASTEXITCODE) { throw "Packaged backend smoke failed for $Version." }
     } finally { Pop-Location }
     return (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash
