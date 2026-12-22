@@ -1,4 +1,5 @@
 import { Component, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AsciiAmbientPool } from "./components/AsciiAmbientPool";
 import type { ChunkedAudioPlayerHandle, PlaybackIslandState } from "./components/ChunkedAudioPlayer";
@@ -118,6 +119,51 @@ function MainStudio() {
   });
   const [workers, setWorkers] = useState<WorkersSnapshot | null>(null);
   const [catalog, setCatalog] = useState<CatalogModelEntry[]>([]);
+  const [startupError, setStartupError] = useState("");
+  const [starting, setStarting] = useState(false);
+  const retrying = useRef(false);
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const retryBackend = useCallback(async () => {
+    if (retrying.current) return;
+    retrying.current = true;
+    setStarting(true);
+    setStartupError("");
+    try {
+      const info = await invoke<BackendInfo>("retry_backend_start");
+      setBackend(info);
+    } catch (error) {
+      setStartupError(String(error));
+    } finally {
+      retrying.current = false;
+      setStarting(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setCatalogError(false);
+    if (!backend.running || !backend.base_url) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const loadCatalog = async (attempt: number) => {
+      try {
+        const response = await fetchModelsCatalog(backend.base_url);
+        if (!cancelled) setCatalog(response.models);
+      } catch {
+        if (cancelled) return;
+        if (attempt < 3) {
+          timer = setTimeout(() => void loadCatalog(attempt + 1), 1000 * 2 ** attempt);
+        } else {
+          setCatalogError(true);
+        }
+      }
+    };
+    void loadCatalog(0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [backend.running, backend.base_url, backend.pid, catalogAttempt]);
   const ttsPlayerRef = useRef<ChunkedAudioPlayerHandle | null>(null);
   const liveHangUpRef = useRef<(() => Promise<void>) | null>(null);
   const liveMuteToggleRef = useRef<(() => void) | null>(null);
@@ -154,11 +200,10 @@ function MainStudio() {
 
   const hydrateForBackend = useCallback(async (baseUrl: string) => {
     try {
-      const [s, profs, hist, cat] = await Promise.all([
+      const [s, profs, hist] = await Promise.all([
         fetchSettings(baseUrl),
         fetchProfiles(baseUrl),
         fetchHistory(baseUrl),
-        fetchModelsCatalog(baseUrl).catch(() => null),
       ]);
       hydratedBaseUrlRef.current = baseUrl;
       setSettings(s.settings);
@@ -169,13 +214,13 @@ function MainStudio() {
         setSelectedProfileId(profs[0].id);
       }
       setHistory(hist);
-      if (cat) setCatalog(cat.models);
     } catch {
       // retry on next poll tick if backend is still warming up
     }
   }, []);
 
   const refreshSystem = useCallback(async (options?: { forceCatalog?: boolean; ignoreHidden?: boolean }) => {
+    if (retrying.current) return;
     if (!options?.ignoreHidden && typeof document !== "undefined" && document.visibilityState === "hidden") {
       return;
     }
@@ -232,13 +277,17 @@ function MainStudio() {
       const b = await getBackendInfo();
       if (!alive) return;
       setBackend(b);
+      if (!b.running && isTauri()) {
+        await retryBackend();
+        return;
+      }
       if (b.running && b.base_url && hydratedBaseUrlRef.current !== b.base_url) {
         await hydrateForBackend(b.base_url);
         if (!alive) return;
       }
       await refreshSystem({ ignoreHidden: true });
     };
-    init();
+    void init().catch((error) => { if (alive) setStartupError(String(error)); });
     const timer = setInterval(() => {
       void refreshSystem();
     }, 2500);
@@ -253,7 +302,7 @@ function MainStudio() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [hydrateForBackend, refreshSystem]);
+  }, [hydrateForBackend, refreshSystem, retryBackend]);
 
   const handleSaveSettings = async (next: AppSettings) => {
     setSettings(next);
@@ -474,6 +523,25 @@ function MainStudio() {
         />
 
         <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {(starting || (!backend.running && startupError) || catalogError) && (
+            <div role="alert" className="flex shrink-0 items-center gap-3 p-3 text-sm bg-amber-500/15">
+              <span className="min-w-0 break-words">
+                {starting
+                  ? (settings.language === "es" ? "Reintentando iniciar el servidor local…" : "Retrying local server startup…")
+                  : backend.running
+                    ? (settings.language === "es" ? "No se pudo cargar el catálogo." : "Could not load the model catalog.")
+                    : (settings.language === "es" ? "Error del servidor local: " : "Local server error: ") + startupError}
+              </span>
+              {!starting && (
+                <button type="button" className="underline" onClick={() => {
+                  if (backend.running) setCatalogAttempt((n) => n + 1);
+                  else void retryBackend();
+                }}>
+                  {settings.language === "es" ? "Reintentar" : "Retry"}
+                </button>
+              )}
+            </div>
+          )}
           <div
             className={activeTab === "synthesize" ? "flex-1 min-h-0 flex flex-col" : "hidden"}
             inert={activeTab === "synthesize" ? undefined : true}

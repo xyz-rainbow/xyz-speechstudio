@@ -169,7 +169,7 @@ fn read_handshake(child: &mut Child) -> Result<Handshake, String> {
         .stdout
         .take()
         .ok_or_else(|| "Missing orchestrator stdout".to_string())?;
-    wait_for_handshake(stdout, Duration::from_secs(15))
+    wait_for_handshake(stdout, Duration::from_secs(60))
 }
 
 fn wait_for_handshake(stdout: impl Read + Send + 'static, timeout: Duration) -> Result<Handshake, String> {
