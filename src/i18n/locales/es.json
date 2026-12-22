@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Speech Studio",
-    "phaseBadge": "v0.2.4"
+    "phaseBadge": "v0.3.0"
   },
   "nav": {
     "synthesize": "Sintetizar",
