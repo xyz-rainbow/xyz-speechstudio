@@ -175,7 +175,7 @@ jobs:
           name: SpeechStudio-Windows-x64
           path: ${{ runner.temp }}/speechstudio-v030-incoming
           repository: xyz-rainbow/xyz-speechstudio
-          run-id: 50934237559
+          run-id: 50940931829
           github-token: ${{ github.token }}
       - name: Verify hashes and test in-place Windows upgrade
         shell: pwsh

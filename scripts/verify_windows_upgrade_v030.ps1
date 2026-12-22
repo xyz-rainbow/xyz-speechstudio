@@ -26,7 +26,7 @@ function Assert-Sha([string]$Path, [string]$Expected) {
         throw "Unexpected SHA-256: $([IO.Path]::GetFileName($Path))"
     }
 }
-Assert-Sha $candidate "7DD5AB8507BF257701DF85B004F2EE0B35BA5DF5F86302A1614E91932CB8DF28"
+Assert-Sha $candidate "9CCB8E5D784B9E78DC8788BE3B5569BBA907BC0F155DD5882F8C7F0E8D936BE5"
 Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/xyz-rainbow/xyz-speechstudio/releases/download/v0.2.4/SpeechStudio_0.2.4_Setup.exe" -OutFile $old -TimeoutSec 180
 Assert-Sha $old "E3DDEBA6C651E2E3509CB8846A37498BA2151709DADB0E9FD2916D4A4F17084C"
 $env:SPEECHSTUDIO_DATA_DIR = Join-Path $root "synthetic-user-data"
