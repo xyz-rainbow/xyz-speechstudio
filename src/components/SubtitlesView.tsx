@@ -6,6 +6,7 @@ import { clsx } from "clsx";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
 import { SttModelSelector } from "./SttModelSelector";
+import "./subtitlesStudio.css";
 import { WindowPickerModal } from "./WindowPickerModal";
 import { useI18n } from "../i18n";
 import {
@@ -426,9 +427,9 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
 
   return (
     <>
-      <GlassCard className="p-5 flex flex-col gap-3">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <GlassCard translucent className="subtitles-studio flex min-w-0 flex-col gap-2.5 p-3">
+      <div className="subtitles-toolbar flex items-center justify-between flex-wrap gap-2">
+        <div className="subtitles-model flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
             {t("subtitles.activeStt")}
           </span>
@@ -454,7 +455,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       )}
 
       {/* Discord-style Selected Source Trigger + Preview Strip */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="subtitles-sources flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -462,7 +463,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
             setPickerOpen(true);
           }}
           disabled={!liveCaptionsSupported}
-          className="flex-1 min-w-[240px] flex items-center gap-2.5 rounded-2xl border px-3 py-2 text-left hover:border-cyan-400/60 transition-colors disabled:opacity-50"
+          className="subtitles-source flex min-w-0 grow basis-56 items-center gap-2 rounded-2xl border px-3 py-2 text-left hover:border-cyan-400/60 transition-colors disabled:opacity-50"
           style={{
             backgroundColor: "var(--bg-input)",
             borderColor: "var(--border-glass)",
@@ -495,7 +496,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
             </span>
           </div>
 
-          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono border border-cyan-400/35 text-cyan-300 shrink-0">
+          <span className="subtitles-source-label inline-flex max-w-[45%] items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono border border-cyan-400/35 text-cyan-300">
             {t("subtitles.chooseWindow")}
             <ChevronDown className="w-3 h-3" />
           </span>
@@ -537,34 +538,10 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
             {busy ? t("subtitles.working") : t("subtitles.start")}
           </BorderBeamButton>
         )}
-
-        <button
-          type="button"
-          onClick={() => {
-            setHistory([]);
-            setLive("");
-          }}
-          className="text-xs px-2"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          {t("subtitles.clear")}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void copySession()}
-          disabled={!sessionText.trim()}
-          className="inline-flex items-center gap-1 text-xs px-2 disabled:opacity-40 hover:text-cyan-300"
-          style={{ color: "var(--text-secondary)" }}
-          title={t("subtitles.copySession")}
-        >
-          <Copy className="w-3.5 h-3.5" />
-          {copied ? t("subtitles.copied") : t("subtitles.copySession")}
-        </button>
       </div>
 
       <div
-        className="rounded-2xl border p-3.5 text-sm min-h-[48px] select-text cursor-text"
+        className="subtitles-output min-h-[48px] min-w-0 break-words rounded-2xl border p-3 text-sm select-text cursor-text"
         style={{
           borderColor: "var(--border-glass)",
           backgroundColor: "var(--bg-input)",
@@ -591,7 +568,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
             {history.map((line, index) => (
               <p
                 key={`${index}-${line.slice(0, 12)}`}
-                className="text-xs leading-snug select-text"
+                className="min-w-0 break-words text-xs leading-snug select-text"
                 style={{ color: "var(--text-primary)", userSelect: "text" }}
               >
                 {line}
@@ -600,6 +577,31 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
           </div>
         </div>
       )}
+
+      <div className="subtitles-session-actions flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => void copySession()}
+          disabled={!sessionText.trim()}
+          className="inline-flex items-center gap-1 rounded-full border border-[var(--border-glass)] bg-[var(--bg-surface-strong)] px-3 py-1.5 text-xs disabled:opacity-40 hover:border-cyan-400/50"
+          style={{ color: "var(--text-secondary)" }}
+          title={t("subtitles.copySession")}
+        >
+          <Copy className="w-3.5 h-3.5" />
+          {copied ? t("subtitles.copied") : t("subtitles.copySession")}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setHistory([]);
+            setLive("");
+          }}
+          className="rounded-full border border-[var(--border-glass)] bg-[var(--bg-surface-strong)] px-3 py-1.5 text-xs hover:border-rose-400/50"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          {t("subtitles.clear")}
+        </button>
+      </div>
 
       {error && <p className="text-xs text-rose-300">{error}</p>}
       </GlassCard>

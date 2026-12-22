@@ -1,0 +1,15 @@
+.transcriber-studio{container-type:inline-size;overflow-y:auto}
+.transcriber-studio .transcriber-shell{border-color:var(--border-neon);background-color:color-mix(in srgb,var(--bg-surface) 62%,transparent)}
+.transcriber-studio .transcriber-model>div{max-width:100%}
+.transcriber-studio .transcriber-model button{max-width:100%}
+.transcriber-studio :is(button,input,select,textarea):focus-visible{outline:2px solid var(--accent-secondary);outline-offset:1px}
+@container(max-width:465px){
+  .transcriber-studio .transcriber-options{width:100%}
+  .transcriber-studio .transcriber-model{flex:1 1 160px}
+  .transcriber-studio .transcriber-model button{width:100%}
+  .transcriber-studio .transcriber-shell{flex:0 0 auto}
+  .transcriber-studio .transcriber-output{min-height:135px}
+}
+@media(max-height:590px){
+  .transcriber-studio .transcriber-shell{flex:0 0 auto}
+}

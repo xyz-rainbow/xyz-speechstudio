@@ -19,6 +19,7 @@ import type { AppSettings, CatalogModelEntry, TranscriptSegment } from "../types
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
 import { SttModelSelector } from "./SttModelSelector";
+import "./transcriberStudio.css";
 
 interface TranscriberViewProps {
   active: boolean;
@@ -208,22 +209,44 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
-      <GlassCard className="flex-1 min-h-0 p-4 flex flex-col gap-2.5 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="inline-flex rounded-full border border-white/15 p-0.5" role="group" aria-label={t("transcriber.inputMode")}>
+    <div className="transcriber-studio flex-1 min-h-0 flex flex-col">
+      <GlassCard translucent className="transcriber-shell flex-1 min-h-0 p-3 flex flex-col gap-2 overflow-hidden">
+        <div className="transcriber-toolbar flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="transcriber-options flex min-w-0 flex-wrap items-center gap-1.5">
+            <div className="transcriber-model min-w-0">
+              <SttModelSelector
+                catalog={catalog}
+                settings={settings}
+                onSaveSettings={onSaveSettings}
+                disabled={busy || recording || starting || pending > 0}
+              />
+            </div>
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              disabled={inputMode === "mic" && (recording || pending > 0)}
+              aria-label={t("synthesize.language")}
+              className="transcriber-language h-9 min-w-0 max-w-full rounded-xl border px-2.5 py-1.5 text-xs disabled:opacity-40"
+              style={{
+                backgroundColor: "var(--bg-input)",
+                borderColor: "var(--border-glass)",
+                color: "var(--text-primary)",
+              }}
+            >
+              {STT_LANGS.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.code === "auto" ? t("transcriber.autoLang") : l.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="transcriber-mode inline-flex shrink-0 rounded-full border border-[var(--border-glass)] bg-[var(--bg-input)] p-0.5" role="group" aria-label={t("transcriber.inputMode")}>
             {(["file", "mic"] as const).map(mode => <button key={mode} type="button" disabled={busy || recording || starting || pending > 0}
               onClick={() => setInputMode(mode)} aria-pressed={inputMode === mode}
               className={`rounded-full px-3 py-1.5 text-xs ${inputMode === mode ? "bg-cyan-500/25 text-cyan-100" : "opacity-70"} disabled:opacity-40`}>
               {t(mode === "file" ? "transcriber.modeFile" : "transcriber.modeMic")}
             </button>)}
           </div>
-          <SttModelSelector
-            catalog={catalog}
-            settings={settings}
-            onSaveSettings={onSaveSettings}
-            disabled={busy || recording || starting || pending > 0}
-          />
         </div>
 
         {inputMode === "file" ? <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -231,7 +254,7 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
             value={audioPath}
             onChange={(e) => setAudioPath(e.target.value)}
             placeholder={t("transcriber.audioPlaceholder")}
-            className="flex-1 min-w-[200px] rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+            className="min-w-0 grow basis-40 rounded-xl border px-3 py-1.5 text-xs font-mono"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
           {audioPath && (
@@ -256,22 +279,6 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
             <FileAudio className="w-3.5 h-3.5" />
             {t("transcriber.selectAudio")}
           </button>
-          <select
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
-            style={{
-              backgroundColor: "var(--bg-input)",
-              borderColor: "var(--border-glass)",
-              color: "var(--text-primary)",
-            }}
-          >
-            {STT_LANGS.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.code === "auto" ? t("transcriber.autoLang") : l.label}
-              </option>
-            ))}
-          </select>
         </div> : <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
           <select value={micId} onChange={e => setMicId(e.target.value)} disabled={recording || starting || pending > 0}
             aria-label={t("transcriber.micDevice")} className="min-w-0 w-full sm:w-auto sm:max-w-[240px] rounded-xl border px-2 py-1.5"
@@ -284,10 +291,6 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
             {t(recording ? "transcriber.stopMic" : "transcriber.startMic")}
           </button>
           <span role="status" className="min-w-0 flex-1 opacity-70">{t(pending ? "transcriber.micProcessing" : "transcriber.micHint")}</span>
-          <select value={language} onChange={e => setLanguage(e.target.value)} disabled={recording || pending > 0}
-            className="shrink-0 rounded-xl border px-2 py-1.5 text-xs" style={{backgroundColor:"var(--bg-input)",color:"var(--text-primary)"}}>
-            {STT_LANGS.map(l => <option key={l.code} value={l.code}>{l.code === "auto" ? t("transcriber.autoLang") : l.label}</option>)}
-          </select>
         </div>}
 
         {error && (
@@ -299,8 +302,9 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
         <textarea
           value={outputText}
           onChange={(e) => setOutputText(e.target.value)}
+          aria-label={t("transcriber.outputPlaceholder")}
           placeholder={t("transcriber.outputPlaceholder")}
-          className="flex-1 min-h-[110px] w-full rounded-2xl border p-3 text-sm outline-none resize-none"
+          className="transcriber-output flex-1 min-h-[110px] w-full rounded-2xl border p-3 text-sm resize-none"
           style={{
             backgroundColor: "var(--bg-input)",
             borderColor: "var(--border-glass)",
@@ -310,7 +314,7 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
 
         {segments.length > 0 && (
           <div
-            className="max-h-[110px] overflow-y-auto rounded-xl border p-2.5 flex flex-col gap-1 text-xs shrink-0"
+            className="transcriber-segments max-h-[110px] overflow-y-auto rounded-xl border p-2.5 flex flex-col gap-1 text-xs shrink-0"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           >
             <span className="text-[10px] font-mono uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
@@ -321,18 +325,25 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
                 <span className="font-mono text-[11px] text-cyan-400 shrink-0">
                   [{s.start.toFixed(1)}s–{s.end.toFixed(1)}s]
                 </span>
-                <span style={{ color: "var(--text-secondary)" }}>{s.text}</span>
+                <span className="min-w-0 break-words" style={{ color: "var(--text-secondary)" }}>{s.text}</span>
               </div>
             ))}
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 pt-0.5">
           <div className="flex flex-wrap items-center gap-2">
             {inputMode === "file" && <BorderBeamButton disabled={busy || !audioPath.trim()} onClick={handleTranscribe}>
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               {busy ? t("transcriber.transcribing") : t("transcriber.transcribe")}
             </BorderBeamButton>}
+
+            <button type="button" disabled={!outputText.trim() || recording || starting || pending > 0}
+              onClick={() => onSendToSynthesize(outputText)}
+              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium disabled:opacity-40 hover:border-cyan-400/50"
+              style={{ backgroundColor: "var(--bg-surface-strong)", borderColor: "var(--border-glass)" }}>
+              <Sparkles className="w-3.5 h-3.5" /> {t("transcriber.sendSynthesize")}
+            </button>
 
             {busy && (
               <button
@@ -345,6 +356,8 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
               </button>
             )}
 
+          </div>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               disabled={!outputText}
@@ -374,16 +387,10 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
               <Eraser className="w-3.5 h-3.5" />
               {t("transcriber.erase")}
             </button>
-            <button type="button" disabled={!outputText.trim() || recording || starting || pending > 0}
-              onClick={() => onSendToSynthesize(outputText)}
-              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium disabled:opacity-40 hover:border-cyan-400/50"
-              style={{ backgroundColor: "var(--bg-surface-strong)", borderColor: "var(--border-glass)" }}>
-              <Sparkles className="w-3.5 h-3.5" /> {t("transcriber.sendSynthesize")}
-            </button>
           </div>
 
           {stats && (
-            <span className="text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
+            <span className="basis-full text-right text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
               {stats}
             </span>
           )}

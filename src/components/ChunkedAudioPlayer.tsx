@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useImperativeHandle, useId, useMemo, useRef, useState } from "react";
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 
 export interface AudioChunkItem {
@@ -10,6 +10,8 @@ export interface AudioChunkItem {
 
 export interface PlaybackIslandState {
   active: boolean;
+  /** Identity for dismissal: not advanced by pausing, buffering, or a chunk hand-off. */
+  playbackId?: string;
   isPlaying: boolean;
   isGenerating: boolean;
   progressPct: number;
@@ -35,6 +37,10 @@ interface ChunkedAudioPlayerProps {
   onPlaybackChange?: (state: PlaybackIslandState) => void;
   onEndedAll?: () => void;
 }
+
+const IDLE_PLAYBACK_ISLAND: PlaybackIslandState = {
+  active: false, isPlaying: false, isGenerating: false, progressPct: 0, timeLabel: "0:00 / 0:00", chunkLabel: "",
+};
 
 const SPEED_STEPS = [1, 1.25, 1.5, 2, 3, 0.75] as const;
 
@@ -110,6 +116,9 @@ export const ChunkedAudioPlayer = React.forwardRef<
   const [singleDuration, setSingleDuration] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [waitingNext, setWaitingNext] = useState(false);
+  const playerId = useId();
+  const [replayId, setReplayId] = useState(0);
+  const [audible, setAudible] = useState<{ generation: number; index: number; slot: 0 | 1; url: string } | null>(null);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [speedIdx, setSpeedIdx] = useState(0);
@@ -240,6 +249,7 @@ export const ChunkedAudioPlayer = React.forwardRef<
   );
 
   const resetPlayback = useCallback((autoPlay: boolean) => {
+    setAudible(null);
     setCurrentIndex(0);
     setSlot(0);
     slotRef.current = 0;
@@ -361,10 +371,17 @@ export const ChunkedAudioPlayer = React.forwardRef<
     };
   }, []);
 
+  const audibleNow = Boolean(audible && audible.generation === playbackGeneration &&
+    audible.slot === slot && audible.index === currentIndex && audible.url === activeUrl && !waitingNext);
+  const playbackId = playerId + ':' + playbackGeneration + ':' + replayId;
+
+  useEffect(() => () => onPlaybackChange?.(IDLE_PLAYBACK_ISLAND), [onPlaybackChange]);
+
   useEffect(() => {
     onPlaybackChange?.({
       active: items.length > 0 && readyCount > 0,
-      isPlaying: isPlaying || waitingNext,
+      playbackId,
+      isPlaying: audibleNow,
       isGenerating,
       progressPct,
       timeLabel,
@@ -373,8 +390,8 @@ export const ChunkedAudioPlayer = React.forwardRef<
   }, [
     items.length,
     readyCount,
-    isPlaying,
-    waitingNext,
+    playbackId,
+    audibleNow,
     isGenerating,
     progressPct,
     timeLabel,
@@ -391,12 +408,15 @@ export const ChunkedAudioPlayer = React.forwardRef<
       aRef.current?.pause();
       bRef.current?.pause();
       setIsPlaying(false);
+      setAudible(null);
       return;
     }
     const atEnd =
       currentIndex >= items.length - 1 &&
       (audio.ended || audio.currentTime >= knownDuration(audio, items[currentIndex]) - 0.05);
     if (atEnd && items[currentIndex]?.audioUrl) {
+      setReplayId((id) => id + 1);
+      setAudible(null);
       pendingOffsetRef.current = 0;
       setCurrentIndex(0);
       setSlot(0);
@@ -421,11 +441,13 @@ export const ChunkedAudioPlayer = React.forwardRef<
         wantPlayRef.current = false;
         setWaitingNext(false);
         setIsPlaying(false);
+        setAudible(null);
         advancingRef.current = false;
         aRef.current?.pause();
         bRef.current?.pause();
       },
       playFromStart: () => {
+        setReplayId((id) => id + 1);
         resetPlayback(true);
       },
       isPlaying: () => isPlaying || waitingNext,
@@ -506,6 +528,22 @@ export const ChunkedAudioPlayer = React.forwardRef<
     setIsPlaying(false);
   };
 
+  const markAudible = (which: 0 | 1, afterSeek = false) => (event: React.SyntheticEvent<HTMLAudioElement>) => {
+    const node = event.currentTarget;
+    if (slotRef.current !== which || generationRef.current !== playbackGeneration ||
+        node.paused || node.ended || node.seeking || !wantPlayRef.current ||
+        (afterSeek && node.readyState < 3)) return;
+    const url = itemsRef.current[indexRef.current]?.audioUrl;
+    if (!url || node.getAttribute("data-src") !== url) return;
+    const generation = generationRef.current;
+    const index = indexRef.current;
+    setAudible({ generation, index, slot: which, url });
+  };
+
+  const markInaudible = (which: 0 | 1) => () => {
+    setAudible((snapshot) => snapshot?.slot === which ? null : snapshot);
+  };
+
   if (items.length === 0) return null;
 
   return (
@@ -517,9 +555,15 @@ export const ChunkedAudioPlayer = React.forwardRef<
         ref={aRef}
         preload="auto"
         onPlay={handlePlay(0)}
-        onPause={handlePause(0)}
+        onPlaying={markAudible(0)}
+        onWaiting={markInaudible(0)}
+        onSeeking={markInaudible(0)}
+        onSeeked={markAudible(0, true)}
+        onEmptied={markInaudible(0)}
+        onError={markInaudible(0)}
+        onPause={() => { markInaudible(0)(); handlePause(0)(); }}
         onTimeUpdate={handleTimeUpdate(0)}
-        onEnded={handleEnded(0)}
+        onEnded={() => { markInaudible(0)(); handleEnded(0)(); }}
         onLoadedMetadata={(e) => {
           e.currentTarget.playbackRate = speed;
           if (singleUrl && slotRef.current === 0) setSingleDuration(e.currentTarget.duration || 0);
@@ -529,9 +573,15 @@ export const ChunkedAudioPlayer = React.forwardRef<
         ref={bRef}
         preload="auto"
         onPlay={handlePlay(1)}
-        onPause={handlePause(1)}
+        onPlaying={markAudible(1)}
+        onWaiting={markInaudible(1)}
+        onSeeking={markInaudible(1)}
+        onSeeked={markAudible(1, true)}
+        onEmptied={markInaudible(1)}
+        onError={markInaudible(1)}
+        onPause={() => { markInaudible(1)(); handlePause(1)(); }}
         onTimeUpdate={handleTimeUpdate(1)}
-        onEnded={handleEnded(1)}
+        onEnded={() => { markInaudible(1)(); handleEnded(1)(); }}
         onLoadedMetadata={(e) => {
           e.currentTarget.playbackRate = speed;
         }}
