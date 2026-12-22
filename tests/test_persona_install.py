@@ -49,7 +49,7 @@ def test_install_remote_persona_success_and_preserves_original(isolated_profiles
     digest = hashlib.sha256(wav_bytes).hexdigest()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == "https://persona.k3s.local/v1/personas/es-alvaro/audio"
+        assert str(request.url) == "https://persona.example.test/v1/personas/es-alvaro/audio"
         return httpx.Response(
             200,
             headers={"Content-Length": str(len(wav_bytes)), "Content-Type": "audio/wav"},
@@ -63,7 +63,7 @@ def test_install_remote_persona_success_and_preserves_original(isolated_profiles
         language="Spanish",
         engine="qwen",
         ref_text="Hola desde la biblioteca compartida.",
-        library_url="https://persona.k3s.local/",
+        library_url="https://persona.example.test/",
         download_url="/v1/personas/es-alvaro/audio",
         sha256=digest,
         audio_format="wav",
@@ -107,8 +107,8 @@ def test_install_remote_persona_sha256_mismatch(isolated_profiles: dict[str, Pat
     req = persona_install.RemotePersonaInstallRequest(
         persona_id="bad-hash",
         name="Bad Hash",
-        library_url="https://persona.k3s.local",
-        download_url="https://persona.k3s.local/v1/personas/bad-hash/audio",
+        library_url="https://persona.example.test",
+        download_url="https://persona.example.test/v1/personas/bad-hash/audio",
         sha256=wrong_hash,
         audio_format="wav",
     )
@@ -141,7 +141,7 @@ def test_install_remote_persona_truncated_response(isolated_profiles: dict[str, 
     req = persona_install.RemotePersonaInstallRequest(
         persona_id="trunc-1",
         name="Truncated",
-        library_url="https://persona.k3s.local",
+        library_url="https://persona.example.test",
         download_url="/v1/personas/trunc-1/audio",
         sha256=digest,
         audio_format="wav",
@@ -192,7 +192,7 @@ def test_install_remote_persona_disallowed_url_and_foreign_redirect(
     foreign_req = persona_install.RemotePersonaInstallRequest(
         persona_id="evil-host",
         name="Evil",
-        library_url="https://persona.k3s.local",
+        library_url="https://persona.example.test",
         download_url="https://evil.example.com/payload.wav",
         sha256=digest,
         audio_format="wav",
@@ -227,6 +227,62 @@ def test_install_remote_persona_disallowed_url_and_foreign_redirect(
     assert exc_redirect.value.code == "disallowed_url"
 
 
+def test_install_remote_persona_allows_hf_cdn_redirect_and_strips_auth(
+    isolated_profiles: dict[str, Path],
+) -> None:
+    wav_bytes = _make_wav_bytes(sr=24000, channels=1, seconds=1.0)
+    digest = hashlib.sha256(wav_bytes).hexdigest()
+    seen_auth: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_auth.append(request.headers.get("authorization"))
+        if request.url.host == "huggingface.co":
+            return httpx.Response(
+                302,
+                headers={"Location": "https://cdn-lfs.hf.co/repos/abc/es-clara.wav"},
+            )
+        if request.url.host == "cdn-lfs.hf.co":
+            return httpx.Response(
+                200,
+                headers={"Content-Length": str(len(wav_bytes)), "Content-Type": "audio/wav"},
+                content=wav_bytes,
+            )
+        return httpx.Response(404)
+
+    req = persona_install.RemotePersonaInstallRequest(
+        persona_id="es-clara",
+        name="Clara HF",
+        language="Spanish",
+        engine="qwen",
+        ref_text="Hola desde Hugging Face.",
+        library_url="https://huggingface.co/datasets/acme/voices",
+        download_url="https://huggingface.co/datasets/acme/voices/resolve/main/audio/es-clara.wav",
+        sha256=digest,
+        audio_format="wav",
+        auth_header="Bearer hf_secret_token",
+    )
+
+    res = persona_install.install_remote_persona(
+        req,
+        staging_root=isolated_profiles["staging"],
+        transport=httpx.MockTransport(handler),
+    )
+    assert res.sha256 == digest
+    assert seen_auth == ["Bearer hf_secret_token", None]
+
+    # Non-HF redirect from huggingface.co must still be rejected.
+    evil_transport = httpx.MockTransport(
+        lambda _r: httpx.Response(302, headers={"Location": "https://evil.example/voice.wav"})
+    )
+    with pytest.raises(persona_install.PersonaInstallError) as exc_info:
+        persona_install.install_remote_persona(
+            req,
+            staging_root=isolated_profiles["staging"],
+            transport=evil_transport,
+        )
+    assert exc_info.value.code == "disallowed_url"
+
+
 def test_install_remote_persona_file_too_large(isolated_profiles: dict[str, Path]) -> None:
     wav_bytes = _make_wav_bytes(seconds=1.0)
     digest = hashlib.sha256(wav_bytes).hexdigest()
@@ -235,7 +291,7 @@ def test_install_remote_persona_file_too_large(isolated_profiles: dict[str, Path
     req = persona_install.RemotePersonaInstallRequest(
         persona_id="huge-1",
         name="Too Big",
-        library_url="https://persona.k3s.local",
+        library_url="https://persona.example.test",
         download_url="/v1/personas/huge-1/audio",
         sha256=digest,
         audio_format="wav",
@@ -301,7 +357,7 @@ def test_install_remote_persona_name_collision_preserves_personal_profile(
         language="Spanish",
         engine="qwen",
         ref_text="Voz compartida desde biblioteca remota.",
-        library_url="https://persona.k3s.local",
+        library_url="https://persona.example.test",
         download_url="/v1/personas/alvaro-shared/audio",
         sha256=remote_digest,
         audio_format="wav",
@@ -348,7 +404,7 @@ def test_install_remote_persona_rejects_bad_id_magic_and_non_cloning_engine(
     bad_id = persona_install.RemotePersonaInstallRequest(
         persona_id="../escape",
         name="Bad ID",
-        library_url="https://persona.k3s.local",
+        library_url="https://persona.example.test",
         download_url="/v1/personas/x/audio",
         sha256=html_digest,
         audio_format="wav",
