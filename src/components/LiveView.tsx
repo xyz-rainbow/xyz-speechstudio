@@ -1430,7 +1430,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 mode === "session" ? (
                   <div className="mx-auto flex h-[3.35rem] w-full max-w-md items-center rounded-xl border border-[var(--border-glass)] bg-[var(--bg-surface)] px-3 backdrop-blur-xl">
                     <div className="flex max-h-10 w-full min-w-0 flex-col justify-end overflow-hidden">
-                      <p className="shrink-0 whitespace-pre-wrap break-words text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">{modelCaption}</p>
+                      <p className="shrink-0 whitespace-pre-wrap break-words text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">{modelCaption.trimEnd()}</p>
                     </div>
                   </div>
                 ) : (
