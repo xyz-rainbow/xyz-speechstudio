@@ -111,6 +111,8 @@ function MainStudio() {
   });
   const [backend, setBackend] = useState<BackendInfo>({
     running: false,
+    starting: isTauri(),
+    error: null,
     port: 0,
     pid: 0,
     base_url: "",
@@ -233,6 +235,8 @@ function MainStudio() {
       }
       setBackend((prev) =>
         prev.running === b.running &&
+        prev.starting === b.starting &&
+        prev.error === b.error &&
         prev.port === b.port &&
         prev.pid === b.pid &&
         prev.base_url === b.base_url &&
@@ -277,10 +281,6 @@ function MainStudio() {
       const b = await getBackendInfo();
       if (!alive) return;
       setBackend(b);
-      if (!b.running && isTauri()) {
-        await retryBackend();
-        return;
-      }
       if (b.running && b.base_url && hydratedBaseUrlRef.current !== b.base_url) {
         await hydrateForBackend(b.base_url);
         if (!alive) return;
@@ -302,7 +302,7 @@ function MainStudio() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [hydrateForBackend, refreshSystem, retryBackend]);
+  }, [hydrateForBackend, refreshSystem]);
 
   const handleSaveSettings = async (next: AppSettings) => {
     setSettings(next);
@@ -523,25 +523,35 @@ function MainStudio() {
         />
 
         <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
-          {(starting || (!backend.running && startupError) || catalogError) && (
-            <div role="alert" className="flex shrink-0 items-center gap-3 p-3 text-sm bg-amber-500/15">
-              <span className="min-w-0 break-words">
-                {starting
-                  ? (settings.language === "es" ? "Reintentando iniciar el servidor local…" : "Retrying local server startup…")
-                  : backend.running
-                    ? (settings.language === "es" ? "No se pudo cargar el catálogo." : "Could not load the model catalog.")
-                    : (settings.language === "es" ? "Error del servidor local: " : "Local server error: ") + startupError}
-              </span>
-              {!starting && (
-                <button type="button" className="underline" onClick={() => {
-                  if (backend.running) setCatalogAttempt((n) => n + 1);
-                  else void retryBackend();
-                }}>
-                  {settings.language === "es" ? "Reintentar" : "Retry"}
-                </button>
-              )}
-            </div>
-          )}
+          {(() => {
+            const backendBusy = starting || backend.starting;
+            const backendError = startupError || (!backend.running ? (backend.error ?? "") : "");
+            const showBanner = backendBusy
+              || (!backend.running && backendError !== "")
+              || (backend.running && catalogError);
+            if (!showBanner) return null;
+            return (
+              <div role="alert" className="flex shrink-0 items-center gap-3 p-3 text-sm bg-amber-500/15">
+                <span className="min-w-0 break-words">
+                  {starting
+                    ? (settings.language === "es" ? "Reintentando iniciar el servidor local…" : "Retrying local server startup…")
+                    : backend.starting
+                      ? (settings.language === "es" ? "Iniciando el servidor local…" : "Starting the local server…")
+                      : backend.running
+                        ? (settings.language === "es" ? "No se pudo cargar el catálogo." : "Could not load the model catalog.")
+                        : (settings.language === "es" ? "Error del servidor local: " : "Local server error: ") + backendError}
+                </span>
+                {!backendBusy && (
+                  <button type="button" className="underline" onClick={() => {
+                    if (backend.running) setCatalogAttempt((n) => n + 1);
+                    else void retryBackend();
+                  }}>
+                    {settings.language === "es" ? "Reintentar" : "Retry"}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
           <div
             className={activeTab === "synthesize" ? "flex-1 min-h-0 flex flex-col" : "hidden"}
             inert={activeTab === "synthesize" ? undefined : true}

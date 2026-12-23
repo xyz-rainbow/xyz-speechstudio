@@ -457,9 +457,6 @@ fn configured_read_hotkey(app_root: &std::path::Path) -> Option<String> {
 
 pub fn run() {
     let backend = BackendState::new();
-    if let Err(err) = backend.start() {
-        eprintln!("[Speech Studio] Backend startup warning: {err}");
-    }
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -494,6 +491,12 @@ pub fn run() {
         .setup(|app| {
             selection::initialize();
             tray::create_tray(app.handle())?;
+            let handle = app.handle().clone();
+            drop(tauri::async_runtime::spawn_blocking(move || {
+                if let Err(err) = handle.state::<BackendState>().start() {
+                    eprintln!("[Speech Studio] Backend startup warning: {err}");
+                }
+            }));
             if std::env::args().any(|arg| arg == "--minimized") {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.hide();

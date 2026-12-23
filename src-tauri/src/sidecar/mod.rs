@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Condvar, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Clone)]
 pub struct BackendInfo {
     pub running: bool,
+    pub starting: bool,
+    pub error: Option<String>,
     pub port: u16,
     pub pid: u32,
     pub base_url: String,
@@ -31,16 +33,50 @@ struct PartialSettings {
 
 pub struct BackendState {
     pub app_root: PathBuf,
-    inner: Mutex<Option<RunningBackend>>,
+    inner: Mutex<BackendInner>,
+    ready: Condvar,
 }
 
-struct RunningBackend {
-    info: BackendInfo,
+struct BackendInner {
+    phase: BackendPhase,
+    next_attempt: u64,
+    shutting_down: bool,
+}
+
+enum BackendPhase {
+    Idle,
+    Starting {
+        attempt: u64,
+        process: Option<BackendProcess>,
+    },
+    Running(RunningBackend),
+    Failed(String),
+}
+
+struct BackendProcess {
     child: Child,
     #[cfg(windows)]
     _job: windows_lifecycle::JobHandle,
     #[cfg(unix)]
     process_group_id: libc::pid_t,
+}
+
+impl BackendProcess {
+    fn try_exited(&mut self) -> std::io::Result<bool> {
+        Ok(self.child.try_wait()?.is_some())
+    }
+
+    fn terminate(mut self) {
+        #[cfg(unix)]
+        unix_lifecycle::kill_process_group(self.process_group_id);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct RunningBackend {
+    info: BackendInfo,
+    process: BackendProcess,
 }
 
 fn core_venv_python(app_root: &Path) -> Option<PathBuf> {
@@ -138,10 +174,12 @@ fn platform_caps() -> (bool, bool) {
     }
 }
 
-fn idle_backend_info() -> BackendInfo {
+fn idle_backend_info(starting: bool, error: Option<String>) -> BackendInfo {
     let (live_captions_supported, read_selection_supported) = platform_caps();
     BackendInfo {
         running: false,
+        starting,
+        error,
         port: 0,
         pid: 0,
         base_url: String::new(),
@@ -162,14 +200,6 @@ fn read_configured_network(app_root: &Path) -> (String, u16) {
         }
     }
     ("127.0.0.1".to_string(), 0)
-}
-
-fn read_handshake(child: &mut Child) -> Result<Handshake, String> {
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "Missing orchestrator stdout".to_string())?;
-    wait_for_handshake(stdout, Duration::from_secs(60))
 }
 
 fn wait_for_handshake(stdout: impl Read + Send + 'static, timeout: Duration) -> Result<Handshake, String> {
@@ -206,40 +236,87 @@ impl BackendState {
     pub fn new() -> Self {
         Self {
             app_root: resolve_app_root(),
-            inner: Mutex::new(None),
+            inner: Mutex::new(BackendInner {
+                phase: BackendPhase::Idle,
+                next_attempt: 0,
+                shutting_down: false,
+            }),
+            ready: Condvar::new(),
         }
     }
 
     pub fn start(&self) -> Result<BackendInfo, String> {
-        let mut guard = self.inner.lock().unwrap();
-        if let Some(running) = guard.as_mut() {
-            if running.child.try_wait().map_err(|e| e.to_string())?.is_none() {
-                return Ok(running.info.clone());
+        let attempt = {
+            let mut inner = self.inner.lock().unwrap();
+            loop {
+                if inner.shutting_down {
+                    return Err("Backend startup cancelled".to_string());
+                }
+                if matches!(&inner.phase, BackendPhase::Starting { .. }) {
+                    inner = self.ready.wait(inner).unwrap();
+                    if let BackendPhase::Failed(error) = &inner.phase {
+                        return Err(error.clone());
+                    }
+                    continue;
+                }
+                let running_exited = match &mut inner.phase {
+                    BackendPhase::Running(running) => match running.process.try_exited() {
+                        Ok(false) => return Ok(running.info.clone()),
+                        Ok(true) => true,
+                        Err(error) => return Err(error.to_string()),
+                    },
+                    _ => false,
+                };
+                if running_exited {
+                    let old = std::mem::replace(&mut inner.phase, BackendPhase::Idle);
+                    drop(inner);
+                    if let BackendPhase::Running(running) = old {
+                        running.process.terminate();
+                    }
+                    inner = self.inner.lock().unwrap();
+                    continue;
+                }
+                let attempt = inner.next_attempt;
+                inner.next_attempt += 1;
+                inner.phase = BackendPhase::Starting {
+                    attempt,
+                    process: None,
+                };
+                break attempt;
             }
-        }
-        if let Some(mut previous) = guard.take() {
-            #[cfg(unix)]
-            unix_lifecycle::kill_process_group(previous.process_group_id);
-            let _ = previous.child.wait();
-        }
-        let py_exe = core_venv_python(&self.app_root)
-            .ok_or_else(|| {
-                "Python core runtime missing. Expected runtime/python (installer payload), or runtime/envs/core, or legacy .venvs/core.".to_string()
-            })?;
+        };
+
+        let py_exe = match core_venv_python(&self.app_root) {
+            Some(py_exe) => py_exe,
+            None => {
+                return self.fail_start(
+                    attempt,
+                    "Python core runtime missing. Expected runtime/python (installer payload), or runtime/envs/core, or legacy .venvs/core.".to_string(),
+                );
+            }
+        };
 
         let data_dir = crate::paths::data_dir(&self.app_root);
         let cache_dir = crate::paths::cache_dir(&self.app_root);
-        crate::paths::ensure_user_dirs(&data_dir, &cache_dir)
-            .map_err(|e| format!("Failed creating data directory: {e}"))?;
+        if let Err(error) = crate::paths::ensure_user_dirs(&data_dir, &cache_dir) {
+            return self.fail_start(attempt, format!("Failed creating data directory: {error}"));
+        }
         let tmp_dir = data_dir.join("tmp");
-        let stderr_file = File::create(tmp_dir.join("orchestrator.stderr.log"))
-            .map_err(|e| format!("Failed creating stderr log: {e}"))?;
+        let stderr_file = match File::create(tmp_dir.join("orchestrator.stderr.log")) {
+            Ok(file) => file,
+            Err(error) => {
+                return self.fail_start(attempt, format!("Failed creating stderr log: {error}"));
+            }
+        };
 
         let (bind_host, fixed_port) = read_configured_network(&self.app_root);
         let port_arg = fixed_port.to_string();
 
         #[cfg(windows)]
-        let job = windows_lifecycle::create_kill_on_close_job()?;
+        let job = match windows_lifecycle::create_kill_on_close_job() {
+            Ok(job) => job,
+            Err(error) => return self.fail_start(attempt, error),
+        };
 
         let mut command = Command::new(&py_exe);
         command
@@ -262,75 +339,161 @@ impl BackendState {
 
         platform_spawn::configure_orchestrator_command(&mut command);
 
-        let mut child = command
-            .spawn()
-            .map_err(|e| format!("Failed spawning orchestrator: {e}"))?;
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                return self.fail_start(attempt, format!("Failed spawning orchestrator: {error}"));
+            }
+        };
 
         #[cfg(windows)]
         if let Err(error) = windows_lifecycle::assign_child_to_job(&job, &child) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(error);
+            return self.fail_start(attempt, error);
         }
 
         #[cfg(unix)]
         let process_group_id = child.id() as libc::pid_t;
 
-        let hs = match read_handshake(&mut child) {
-            Ok(handshake) => handshake,
-            Err(error) => {
+        let stdout = match child.stdout.take() {
+            Some(stdout) => stdout,
+            None => {
                 #[cfg(unix)]
                 unix_lifecycle::kill_process_group(process_group_id);
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(error);
+                return self.fail_start(attempt, "Missing orchestrator stdout".to_string());
             }
         };
 
-        let (live_captions_supported, read_selection_supported) = platform_caps();
-        let info = BackendInfo {
-            running: true,
-            port: hs.port,
-            pid: hs.pid,
-            base_url: format!("http://127.0.0.1:{}", hs.port),
-            live_captions_supported,
-            read_selection_supported,
-        };
-
-        *guard = Some(RunningBackend {
-            info: info.clone(),
+        let mut process = Some(BackendProcess {
             child,
             #[cfg(windows)]
             _job: job,
             #[cfg(unix)]
             process_group_id,
         });
-        Ok(info)
+
+        let stored = {
+            let mut inner = self.inner.lock().unwrap();
+            let current = !inner.shutting_down
+                && matches!(&inner.phase, BackendPhase::Starting { attempt: current, .. } if *current == attempt);
+            match &mut inner.phase {
+                BackendPhase::Starting { process: slot, .. } if current => {
+                    *slot = process.take();
+                }
+                _ => {}
+            }
+            current
+        };
+        if !stored {
+            let process = process.expect("unstored startup process");
+            process.terminate();
+            return Err("Backend startup cancelled".to_string());
+        }
+
+        let handshake = match wait_for_handshake(stdout, Duration::from_secs(60)) {
+            Ok(handshake) => handshake,
+            Err(error) => return self.fail_start(attempt, error),
+        };
+
+        let (live_captions_supported, read_selection_supported) = platform_caps();
+        let info = BackendInfo {
+            running: true,
+            starting: false,
+            error: None,
+            port: handshake.port,
+            pid: handshake.pid,
+            base_url: format!("http://127.0.0.1:{}", handshake.port),
+            live_captions_supported,
+            read_selection_supported,
+        };
+
+        let mut inner = self.inner.lock().unwrap();
+        if inner.shutting_down
+            || !matches!(&inner.phase, BackendPhase::Starting { attempt: current, .. } if *current == attempt)
+        {
+            drop(inner);
+            return Err("Backend startup cancelled".to_string());
+        }
+        let old = std::mem::replace(&mut inner.phase, BackendPhase::Idle);
+        match old {
+            BackendPhase::Starting {
+                process: Some(process),
+                ..
+            } => {
+                inner.phase = BackendPhase::Running(RunningBackend {
+                    info: info.clone(),
+                    process,
+                });
+                self.ready.notify_all();
+                Ok(info)
+            }
+            _ => {
+                let error = "Orchestrator process missing during startup".to_string();
+                inner.phase = BackendPhase::Failed(error.clone());
+                self.ready.notify_all();
+                Err(error)
+            }
+        }
+    }
+
+    fn fail_start(&self, attempt: u64, error: String) -> Result<BackendInfo, String> {
+        let mut inner = self.inner.lock().unwrap();
+        let current = matches!(&inner.phase, BackendPhase::Starting { attempt: current, .. } if *current == attempt);
+        if current {
+            let old = std::mem::replace(&mut inner.phase, BackendPhase::Idle);
+            if let BackendPhase::Starting {
+                process: Some(process),
+                ..
+            } = old
+            {
+                process.terminate();
+            }
+            if !inner.shutting_down {
+                inner.phase = BackendPhase::Failed(error.clone());
+            }
+            self.ready.notify_all();
+        }
+        Err(error)
     }
 
     pub fn info(&self) -> BackendInfo {
-        let mut guard = self.inner.lock().unwrap();
-        if let Some(mut running) = guard.take() {
-            if let Ok(Some(_)) = running.child.try_wait() {
-                #[cfg(unix)]
-                unix_lifecycle::kill_process_group(running.process_group_id);
-                let _ = running.child.wait();
-            } else {
-                let info = running.info.clone();
-                *guard = Some(running);
-                return info;
+        let mut inner = self.inner.lock().unwrap();
+        let exited = match &mut inner.phase {
+            BackendPhase::Running(running) => {
+                matches!(running.process.child.try_wait(), Ok(Some(_)))
+            }
+            _ => false,
+        };
+        if exited {
+            let old = std::mem::replace(&mut inner.phase, BackendPhase::Idle);
+            if let BackendPhase::Running(running) = old {
+                running.process.terminate();
             }
         }
-        idle_backend_info()
+        match &inner.phase {
+            BackendPhase::Running(running) => running.info.clone(),
+            BackendPhase::Starting { .. } => idle_backend_info(true, None),
+            BackendPhase::Failed(error) => idle_backend_info(false, Some(error.clone())),
+            BackendPhase::Idle => idle_backend_info(false, None),
+        }
     }
 
     pub fn shutdown(&self) {
-        let mut guard = self.inner.lock().unwrap();
-        if let Some(mut running) = guard.take() {
-            #[cfg(unix)]
-            unix_lifecycle::kill_process_group(running.process_group_id);
-            let _ = running.child.kill();
-            let _ = running.child.wait();
+        let mut inner = self.inner.lock().unwrap();
+        inner.shutting_down = true;
+        let old = std::mem::replace(&mut inner.phase, BackendPhase::Idle);
+        self.ready.notify_all();
+        let process = match old {
+            BackendPhase::Running(running) => Some(running.process),
+            BackendPhase::Starting { process, .. } => process,
+            BackendPhase::Idle | BackendPhase::Failed(_) => None,
+        };
+        drop(inner);
+        if let Some(process) = process {
+            process.terminate();
         }
     }
 }
@@ -366,6 +529,59 @@ mod tests {
         let result = wait_for_handshake(BlockedReader(reader), Duration::from_millis(20));
         drop(release);
         assert!(result.unwrap_err().contains("timed out"));
+    }
+
+    fn test_backend_state(phase: BackendPhase) -> BackendState {
+        BackendState {
+            app_root: PathBuf::from("__missing_speechstudio_runtime_for_tests__"),
+            inner: Mutex::new(BackendInner {
+                phase,
+                next_attempt: 0,
+                shutting_down: false,
+            }),
+            ready: Condvar::new(),
+        }
+    }
+
+    #[test]
+    fn info_reports_starting_without_waiting_for_handshake() {
+        let state = test_backend_state(BackendPhase::Starting {
+            attempt: 0,
+            process: None,
+        });
+        let started = std::time::Instant::now();
+        let info = state.info();
+        assert!(info.starting);
+        assert!(!info.running);
+        assert!(info.error.is_none());
+        assert!(started.elapsed() < Duration::from_millis(100));
+    }
+
+    #[test]
+    fn info_reports_failure_message_for_retry() {
+        let state = test_backend_state(BackendPhase::Failed("timeout".to_string()));
+        let info = state.info();
+        assert!(!info.starting);
+        assert!(!info.running);
+        assert_eq!(info.error.as_deref(), Some("timeout"));
+    }
+
+    #[test]
+    fn failed_start_becomes_visible_for_retry() {
+        let state = test_backend_state(BackendPhase::Idle);
+        let error = state.start().unwrap_err();
+        assert!(error.contains("Python core runtime missing"));
+        let info = state.info();
+        assert!(!info.running);
+        assert!(!info.starting);
+        assert_eq!(info.error.as_deref(), Some(error.as_str()));
+    }
+
+    #[test]
+    fn shutdown_cancels_future_starts() {
+        let state = test_backend_state(BackendPhase::Idle);
+        state.shutdown();
+        assert!(state.start().unwrap_err().contains("cancelled"));
     }
 }
 
