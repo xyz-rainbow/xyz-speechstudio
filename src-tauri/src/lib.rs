@@ -60,6 +60,13 @@ fn get_backend_info(state: State<BackendState>) -> BackendInfo {
     state.info()
 }
 
+#[tauri::command]
+async fn retry_backend_start(app: tauri::AppHandle) -> Result<BackendInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<BackendState>().start())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 const OVERLAY_W: f64 = 620.0;
 const OVERLAY_H: f64 = 128.0;
 const OVERLAY_MARGIN: f64 = 24.0;
@@ -450,9 +457,6 @@ fn configured_read_hotkey(app_root: &std::path::Path) -> Option<String> {
 
 pub fn run() {
     let backend = BackendState::new();
-    if let Err(err) = backend.start() {
-        eprintln!("[Speech Studio] Backend startup warning: {err}");
-    }
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -487,6 +491,12 @@ pub fn run() {
         .setup(|app| {
             selection::initialize();
             tray::create_tray(app.handle())?;
+            let handle = app.handle().clone();
+            drop(tauri::async_runtime::spawn_blocking(move || {
+                if let Err(err) = handle.state::<BackendState>().start() {
+                    eprintln!("[Speech Studio] Backend startup warning: {err}");
+                }
+            }));
             if std::env::args().any(|arg| arg == "--minimized") {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.hide();
@@ -517,6 +527,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_vram_status,
             get_backend_info,
+            retry_backend_start,
             toggle_overlay,
             show_overlay,
             hide_overlay,
