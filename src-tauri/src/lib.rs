@@ -60,6 +60,13 @@ fn get_backend_info(state: State<BackendState>) -> BackendInfo {
     state.info()
 }
 
+#[tauri::command]
+async fn retry_backend_start(app: tauri::AppHandle) -> Result<BackendInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<BackendState>().start())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 const OVERLAY_W: f64 = 620.0;
 const OVERLAY_H: f64 = 128.0;
 const OVERLAY_MARGIN: f64 = 24.0;
@@ -68,7 +75,7 @@ const OVERLAY_MARGIN: f64 = 24.0;
 /// the overlay on the primary display when the target window lived elsewhere.
 fn resolve_overlay_placement_physical(
     app: &tauri::AppHandle,
-    hwnd: Option<i64>,
+    #[cfg_attr(not(windows), allow(unused_variables))] hwnd: Option<i64>,
 ) -> (i32, i32) {
     #[cfg(windows)]
     {
@@ -181,7 +188,12 @@ fn windows_overlay_physical(hwnd_raw: i64) -> Option<(i32, i32)> {
 ///
 /// Important: never activate the overlay. Activating it steals focus from Edge/Discord
 /// and many players pause → Live Captions stay on "Waiting for speech".
-fn apply_overlay_screen_pos(win: &tauri::WebviewWindow, x: i32, y: i32, reveal: bool) {
+fn apply_overlay_screen_pos(
+    win: &tauri::WebviewWindow,
+    x: i32,
+    y: i32,
+    #[cfg_attr(not(windows), allow(unused_variables))] reveal: bool,
+) {
     #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -358,14 +370,41 @@ fn update_tray(app: tauri::AppHandle, labels: tray::TrayLabels) -> Result<(), St
 
 #[tauri::command]
 fn reveal_in_explorer(path: String) -> Result<(), String> {
-    let p = std::path::Path::new(&path);
+    let trimmed = path.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("://")
+        || trimmed.starts_with("\\\\")
+        || trimmed.starts_with("//")
+    {
+        return Err("Invalid local path.".to_string());
+    }
+    let raw_path = std::path::Path::new(trimmed);
+    if !raw_path.exists() {
+        return Err("Path does not exist.".to_string());
+    }
+    let canonical = std::fs::canonicalize(raw_path).unwrap_or_else(|_| raw_path.to_path_buf());
+    let clean_str = {
+        let s = canonical.to_string_lossy();
+        #[cfg(windows)]
+        {
+            s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+        }
+        #[cfg(not(windows))]
+        {
+            s.to_string()
+        }
+    };
+    if clean_str.starts_with("\\\\") || clean_str.starts_with("//") {
+        return Err("Network paths are not allowed.".to_string());
+    }
+    let p = std::path::Path::new(&clean_str);
     #[cfg(windows)]
     {
         let mut cmd = Command::new("explorer");
         if p.is_file() {
-            cmd.arg(format!("/select,{}", path));
+            cmd.arg(format!("/select,{}", clean_str));
         } else {
-            cmd.arg(path);
+            cmd.arg(&clean_str);
         }
         cmd.spawn().map_err(|e| e.to_string())?;
         Ok(())
@@ -374,9 +413,9 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
     {
         let mut cmd = Command::new("open");
         if p.is_file() {
-            cmd.args(["-R", &path]);
+            cmd.args(["-R", &clean_str]);
         } else {
-            cmd.arg(&path);
+            cmd.arg(&clean_str);
         }
         cmd.spawn().map_err(|e| e.to_string())?;
         Ok(())
@@ -418,9 +457,6 @@ fn configured_read_hotkey(app_root: &std::path::Path) -> Option<String> {
 
 pub fn run() {
     let backend = BackendState::new();
-    if let Err(err) = backend.start() {
-        eprintln!("[Speech Studio] Backend startup warning: {err}");
-    }
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -455,6 +491,12 @@ pub fn run() {
         .setup(|app| {
             selection::initialize();
             tray::create_tray(app.handle())?;
+            let handle = app.handle().clone();
+            drop(tauri::async_runtime::spawn_blocking(move || {
+                if let Err(err) = handle.state::<BackendState>().start() {
+                    eprintln!("[Speech Studio] Backend startup warning: {err}");
+                }
+            }));
             if std::env::args().any(|arg| arg == "--minimized") {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.hide();
@@ -485,6 +527,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_vram_status,
             get_backend_info,
+            retry_backend_start,
             toggle_overlay,
             show_overlay,
             hide_overlay,

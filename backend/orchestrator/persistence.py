@@ -95,7 +95,7 @@ def interprocess_lock(path: Path) -> Iterator[None]:
     Re-entrant for the same thread + path so RMW helpers can call
     ``write_json_atomic`` while already holding the lock.
     """
-    key = str(Path(path).resolve()) if Path(path).exists() else str(Path(path))
+    key = str(Path(path).resolve(strict=False))
     held = _held_set()
     if key in held:
         yield

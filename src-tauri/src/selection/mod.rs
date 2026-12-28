@@ -20,7 +20,7 @@ pub fn capture_foreground_for_hotkey() {
 pub fn try_begin_read() -> bool {
     #[cfg(windows)]
     {
-        return windows::try_begin_read();
+        windows::try_begin_read()
     }
     #[cfg(not(windows))]
     {
@@ -46,6 +46,7 @@ impl SelectionPayload {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn empty() -> Self {
         Self {
             text: String::new(),

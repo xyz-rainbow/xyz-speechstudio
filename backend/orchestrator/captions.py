@@ -410,17 +410,21 @@ async def handle_caption_socket(
         from .main import supervisor as supervisor_inst
     settings = load_settings()
     try:
+        requested = (model_id or settings.active_stt_model or "").strip() or None
+        if crispasr.is_pinned_stt_model(requested):
+            await _send(ws, "error", "This model is available for local file transcription, not Live Captions.")
+            return
         if settings.stt_source == "endpoint":
             await _run_endpoint(ws, supervisor_inst=supervisor_inst)
         else:
-            requested = (model_id or settings.active_stt_model or "").strip() or None
             req_low = (requested or "").strip().lower()
             wants_faster_whisper = req_low.startswith("faster-whisper")
             entry = _resolve_stt_entry(settings, requested)
 
             def _pick_installed(*, faster_whisper_only: bool = False):
                 for m in downloader.build_catalog(settings):
-                    if m.kind != "stt" or not m.installed or not m.runtime_supported:
+                    if (m.kind != "stt" or not m.installed or not m.runtime_supported
+                            or m.engine in crispasr.PINNED_STT_ENGINES):
                         continue
                     if faster_whisper_only and m.engine != "faster-whisper":
                         continue
@@ -449,6 +453,9 @@ async def handle_caption_socket(
                 )
                 return
             engine_low = (entry.engine if entry is not None else "").strip().lower()
+            if engine_low in crispasr.PINNED_STT_ENGINES:
+                await _send(ws, "error", "This model is available for local file transcription, not Live Captions.")
+                return
             wants_faster_whisper = wants_faster_whisper or engine_low == "faster-whisper"
             proxy_model_id = requested if entry is None else (
                 requested

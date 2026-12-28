@@ -4,9 +4,9 @@
 
 Persona añade una sección en la barra lateral (`src/components/PersonaView.tsx`, `src/components/Sidebar.tsx`, `src/App.tsx`) para descubrir, inspeccionar y descargar perfiles de voz prefabricados o compartidos, así como preparar borradores locales de publicación sin subir archivos a servicios externos.
 
-La vista funciona actualmente con una fuente de prueba local claramente identificada (`local_preview` en `src/services/personaClient.ts`) y permite configurar una URL base real (`remote_k3s`) para conectarse al servicio alojado en k3s/Rancher (`services/persona/`).
+La vista funciona actualmente con una fuente de prueba local claramente identificada (`local_preview` en `src/services/personaClient.ts`) y permite configurar una fuente remota (`remote`): un **catálogo estático en Hugging Face Datasets** (`https://huggingface.co/datasets/<usuario>/<repo>`, con `index.json` + `audio/` generado por `scripts/persona_catalog.py`), un enlace directo a un `index.json`, o una URL base de un servidor API opcional (`services/persona/`).
 
-La descarga remota ya cuenta con módulo (`backend/orchestrator/persona_install.py`), rutas montadas en `backend/orchestrator/persona_routes.py` (`POST /api/persona/install-remote` y `GET /api/persona/install-progress`), cliente UI (`PersonaView.tsx`), cambio de motor y restauración del audio original desde Perfiles, con pruebas automatizadas sobre servidor HTTP simulado. Las fichas de demostración `local_preview` sin audio muestran claramente su estado de demo y no permiten una instalación ficticia. Falta únicamente desplegar el servicio `services/persona/` en el clúster k3s y publicar un catálogo real con consentimiento.
+La descarga remota ya cuenta con módulo (`backend/orchestrator/persona_install.py`), rutas montadas en `backend/orchestrator/persona_routes.py` (`POST /api/persona/install-remote` y `GET /api/persona/install-progress`), cliente UI (`PersonaView.tsx`), cambio de motor y restauración del audio original desde Perfiles, con pruebas automatizadas sobre servidor HTTP simulado. Las fichas de demostración `local_preview` sin audio muestran claramente su estado de demo y no permiten una instalación ficticia. Falta únicamente publicar un catálogo real con consentimiento (por ejemplo en un dataset público de Hugging Face).
 
 ### Archivos implementados
 
@@ -17,11 +17,12 @@ La descarga remota ya cuenta con módulo (`backend/orchestrator/persona_install.
 - `backend/orchestrator/persona_install.py`: descarga verificada e instalación atómica de Personas remotas (`install_remote_persona`, `get_install_progress`) validando ID (`invalid_id`), mismo origen HTTP/HTTPS y redirecciones seguras (`disallowed_url`), límite de 50 MiB (`file_too_large`), cabecera mágica de formato (`wav`, `mp3`, `flac`, `ogg`, `m4a`), respuesta no truncada (`truncated_response`) y checksum SHA-256 (`sha256_mismatch`) antes de llamar a `profiles.create_profile` con desambiguación automática (`Nombre (Persona)`) para no sobrescribir perfiles personales y preservando intacto `ref_original_path`.
 - `backend/orchestrator/persona_routes.py` montado en `backend/orchestrator/main.py`: expone `POST /api/persona/install-remote`, `GET /api/persona/install-progress`, `POST /api/profiles/{profile_id}/switch-engine` y `POST /api/profiles/{profile_id}/restore-original`.
 - `backend/orchestrator/audio_adaptation.py`, `backend/orchestrator/profiles.py` y `src/components/ProfilesView.tsx`: cambio de motor no destructivo por card y editor conservando intacto `ref_original_path`, generación de copias adaptadas bajo `<profile_dir>/adapted/` y botón **Restaurar audio original**.
-- `services/persona/` (`app.py`, `storage.py`, `Dockerfile`, `requirements.txt`, `k8s/*.yaml`): servicio HTTP `/v1` con SQLite WAL, almacenamiento atómico en PVC, validación obligatoria de consentimiento/formato/tamaño, autenticación Bearer para escritura y manifiestos Kustomize listos para k3s/Rancher (sin desplegar ni publicar audios).
+- `services/persona/` (`app.py`, `storage.py`, `Dockerfile`, `requirements.txt`): servicio HTTP `/v1` opcional (SQLite WAL + almacenamiento local) para ejecución local o self-hosted con Docker (sin k3s).
+- `scripts/persona_catalog.py`: generador y validador del catálogo estático (`index.json` + `audio/`) para subir a un dataset de Hugging Face sin mantener ningún servidor.
 
 ---
 
-## Contrato HTTP propuesto (`v1` en k3s / Rancher)
+## Contrato HTTP (`v1`) y catálogo estático (`index.json`)
 
 Base configurable desde UI (`PersonaConfig.library_url`, por ejemplo `https://persona.example.internal`):
 
@@ -56,7 +57,7 @@ Base configurable desde UI (`PersonaConfig.library_url`, por ejemplo `https://pe
     "duration_s": 8.6,
     "sha256": "hex...",
     "size_bytes": 412844,
-    "download_url": "https://persona.k3s.local/v1/personas/alvaro-castellano/audio"
+    "download_url": "https://huggingface.co/datasets/owner/personas/resolve/main/audio/alvaro-castellano.wav"
   },
   "consent": {
     "speaker_consent_confirmed": true,
@@ -97,21 +98,25 @@ El sistema nunca modifica el archivo original del usuario (`ref_original_path`).
 ## Acordado
 
 - No prometer compatibilidad universal: tanto las tarjetas como el modal de detalle marcan explícitamente `No voice cloning / Sin clonación` cuando el modelo activo o catalogado usa `builtin_voices`.
-- Mantener la publicación real deshabilitada hacia servicios externos hasta que exista el backend propio en k3s; mientras tanto, el flujo guarda borradores validados en local y genera el JSON exacto del contrato `POST /v1/personas`.
+- Mantener la publicación real deshabilitada hacia servicios externos desde la UI; el flujo guarda borradores validados en local y genera el JSON exacto del contrato `PersonaRecord` / `POST /v1/personas`.
 - Conservar siempre `ref_original_path` intacto en `profiles.py` al cambiar de motor o recortar a `<=12s`.
 
 ---
 
 ## Pendiente
 
-### Despliegue operativo del servicio Persona en k3s / Rancher
+### Publicar el catálogo estático en Hugging Face Datasets (opción recomendada, sin servidor)
 
-Los manifiestos y el código del servicio ya están en `services/persona/`, pero **no se han desplegado en el clúster ni se han publicado audios reales**. Para ponerlo en marcha:
+1. Prepara una carpeta `personas/<id>/` con `persona.json` (mismo esquema que el borrador de publicación, con `consent.speaker_consent_confirmed: true`) y `audio.<wav|mp3|flac|ogg|m4a>`.
+2. Valida y genera el paquete:
+   ```powershell
+   python scripts/persona_catalog.py check personas
+   python scripts/persona_catalog.py build personas dataset
+   ```
+3. Sube el contenido de `dataset/` (`index.json` y `audio/`) a un dataset de Hugging Face.
+4. En **Persona → Configurar fuente → Biblioteca remota**, pega `https://huggingface.co/datasets/<usuario>/<repo>`.
 
-1. Construir y subir la imagen Docker de `services/persona/Dockerfile` a tu registro privado.
-2. Ajustar `image:` en `services/persona/k8s/deployment.yaml` y el dominio TLS en `services/persona/k8s/ingress.yaml`.
-3. Crear el `Secret` `persona-secrets` con un `PERSONA_WRITE_TOKEN` aleatorio real (sin usar `secret.example.yaml` literal).
-4. Aplicar con `kubectl apply -k services/persona/k8s` (o desde Rancher) y configurar esa URL HTTPS en **Persona → Fuente** dentro de Speech Studio.
+Para retiradas por consentimiento, borra el audio y regenera `index.json` con `persona_catalog.py build`. Como alternativa self-hosted con API dinámica, sigue `services/persona/README.md` (Docker / Python local).
 
 ### Mejoras opcionales futuras
 
