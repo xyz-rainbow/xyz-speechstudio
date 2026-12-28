@@ -63,3 +63,14 @@ def test_interprocess_lock_is_reentrant_for_same_thread(tmp_path):
     with persistence.interprocess_lock(destination):
         persistence.write_json_atomic(destination, {"nested": True})
     assert json.loads(destination.read_text(encoding="utf-8")) == {"nested": True}
+
+
+def test_interprocess_lock_reentrant_when_file_created_inside(tmp_path, monkeypatch):
+    destination = tmp_path / "new_settings.json"
+    assert not destination.exists()
+    with persistence.interprocess_lock(destination):
+        destination.write_text('{"init": true}', encoding="utf-8")
+        # Nested lock must re-enter even though destination now exists on disk
+        with persistence.interprocess_lock(destination):
+            persistence.write_json_atomic(destination, {"init": True, "nested": 2})
+    assert json.loads(destination.read_text(encoding="utf-8")) == {"init": True, "nested": 2}

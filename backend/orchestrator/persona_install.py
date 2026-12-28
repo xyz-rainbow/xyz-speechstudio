@@ -178,6 +178,36 @@ def validate_download_url(download_url: str, library_url: str) -> str:
     return candidate
 
 
+_HF_HOST_SUFFIXES = (".huggingface.co", ".hf.co")
+
+
+def _is_hf_host(host: str) -> bool:
+    host = (host or "").lower()
+    return host == "huggingface.co" or host.endswith(_HF_HOST_SUFFIXES)
+
+
+def validate_redirect_url(next_url: str, library_url: str) -> str:
+    """Validate a redirect target.
+
+    Same-origin redirects are always accepted. Hugging Face serves dataset files through
+    its own CDN hosts (``*.huggingface.co`` / ``*.hf.co``), so a library hosted on
+    Hugging Face may redirect there over HTTPS; any other cross-origin redirect is rejected.
+    """
+    try:
+        return validate_download_url(next_url, library_url)
+    except PersonaInstallError:
+        base = urlparse(validate_library_url(library_url))
+        target = urlparse((next_url or "").strip())
+        if (
+            _is_hf_host(base.hostname or "")
+            and target.scheme.lower() == "https"
+            and _is_hf_host(target.hostname or "")
+            and not (target.username or target.password)
+        ):
+            return (next_url or "").strip()
+        raise
+
+
 def validate_audio_format(audio_format: str) -> str:
     fmt = (audio_format or "").strip().lower().lstrip(".")
     if fmt not in ALLOWED_AUDIO_FORMATS:
@@ -322,7 +352,14 @@ def install_remote_persona(
         hasher = hashlib.sha256()
         header_bytes = bytearray()
 
-        with httpx.Client(follow_redirects=False, timeout=timeout_s, transport=transport) as client:
+        base_parsed = urlparse(target_url)
+        is_loopback = (base_parsed.hostname or "").lower() in {"127.0.0.1", "::1", "localhost"}
+        with httpx.Client(
+            follow_redirects=False,
+            timeout=timeout_s,
+            transport=transport,
+            trust_env=not is_loopback,
+        ) as client:
             current_url = target_url
             redirects = 0
             while True:
@@ -361,7 +398,11 @@ def install_remote_persona(
                                 status_code=502,
                             )
                         next_url = urljoin(current_url, location)
-                        current_url = validate_download_url(next_url, base_url)
+                        validated_next = validate_redirect_url(next_url, base_url)
+                        if _origin_key(urlparse(validated_next)) != _origin_key(urlparse(current_url)):
+                            # Never forward credentials to a different origin (e.g. a CDN host).
+                            headers.pop("Authorization", None)
+                        current_url = validated_next
                         continue
 
                     if resp.status_code in (401, 403):

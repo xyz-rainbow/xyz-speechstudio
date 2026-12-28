@@ -4,8 +4,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Eye, Pin, PinOff, Type, X } from "lucide-react";
 import { clsx } from "clsx";
 import { isTauri, setOverlayPinned } from "../services/api";
+import { useI18n } from "../i18n";
 
 export const CaptionOverlay: React.FC = () => {
+  const { t } = useI18n();
   const [pinned, setPinned] = useState(true);
   const [opacity, setOpacity] = useState(0.84);
   const [fontSize, setFontSize] = useState(16);
@@ -124,7 +126,8 @@ export const CaptionOverlay: React.FC = () => {
           <button
             type="button"
             onClick={togglePin}
-            title="Pin on top"
+            title={t("overlay.pinOnTop")}
+            aria-label={t("overlay.pinOnTop")}
             className={clsx("p-1 rounded-full hover:bg-white/10", pinned ? "text-cyan-400" : "text-slate-400")}
           >
             {pinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
@@ -132,7 +135,8 @@ export const CaptionOverlay: React.FC = () => {
           <button
             type="button"
             onClick={cycleOpacity}
-            title="Opacity"
+            title={t("overlay.opacity")}
+            aria-label={t("overlay.opacity")}
             className="p-1 rounded-full hover:bg-white/10 text-slate-300"
           >
             <Eye className="w-3.5 h-3.5" />
@@ -140,7 +144,8 @@ export const CaptionOverlay: React.FC = () => {
           <button
             type="button"
             onClick={cycleFont}
-            title="Font Size"
+            title={t("overlay.fontSize")}
+            aria-label={t("overlay.fontSize")}
             className="p-1 rounded-full hover:bg-white/10 text-slate-300"
           >
             <Type className="w-3.5 h-3.5" />
@@ -148,7 +153,8 @@ export const CaptionOverlay: React.FC = () => {
           <button
             type="button"
             onClick={hideWindow}
-            title="Close"
+            title={t("overlay.close")}
+            aria-label={t("overlay.close")}
             className="p-1 rounded-full hover:bg-rose-500/30 text-rose-300"
           >
             <X className="w-3.5 h-3.5" />
