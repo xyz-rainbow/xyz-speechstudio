@@ -1,10 +1,15 @@
 # Homelab CI (ARC on k3s + macOS self-hosted)
 
-| Job | `runs-on` | Where |
+Las pull requests y los pushes a `main` usan runners de GitHub para que las
+comprobaciones no dependan de la disponibilidad del homelab. Un
+`workflow_dispatch` manual puede seguir usando el homelab con
+`use_github_hosted=false`.
+
+| Job | `runs-on` (automático) | `runs-on` (manual con `use_github_hosted=false`) |
 | --- | --- | --- |
-| Frontend / Python / Rust Linux | `arc-xyz-speechstudio` | ARC AutoscalingRunnerSet in `arc-runners` |
-| Rust macOS | `self-hosted,macOS,k3s` | Mac del homelab (fuera del pod Linux) |
-| Rust Windows | `windows-latest` | Solo `workflow_dispatch` + `use_github_hosted` |
+| Frontend / Python Linux / Rust Linux | `ubuntu-24.04` | `arc-xyz-speechstudio` |
+| Python macOS / Rust macOS | `macos-latest` | `self-hosted,macOS,k3s` |
+| Python Windows / Rust Windows | `windows-latest` | no se ejecutan |
 
 ## Apply Linux ARC scale set
 
