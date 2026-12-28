@@ -12,6 +12,10 @@ on:
         type: string
         required: false
         default: ""
+      linux_windows_validation:
+        description: "Validate Linux and Windows only, including locked native tests"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       include_windows:
@@ -31,16 +35,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            bundle: deb
-            arch_label: amd64
-          - os: macos-15
-            bundle: dmg
-            arch_label: aarch64
-          - os: macos-15-intel
-            bundle: dmg
-            arch_label: x64
+        include: ${{ fromJSON(inputs.linux_windows_validation
+          && '[{"os":"ubuntu-24.04","bundle":"deb","arch_label":"amd64"}]'
+          || '[{"os":"ubuntu-24.04","bundle":"deb","arch_label":"amd64"},{"os":"macos-15","bundle":"dmg","arch_label":"aarch64"},{"os":"macos-15-intel","bundle":"dmg","arch_label":"x64"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -77,6 +74,10 @@ jobs:
       - run: npm ci
       - name: Build installer
         run: npx tauri build --bundles ${{ matrix.bundle }} --config installer/tauri.unix.conf.json
+      - name: Native test without changing Cargo.lock
+        if: ${{ inputs.linux_windows_validation }}
+        working-directory: src-tauri
+        run: cargo test --locked --release
       - name: Stage normalized artifact
         shell: bash
         run: |
@@ -137,6 +138,10 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: .\installer\windows\build.ps1
+      - name: Native test without changing Cargo.lock
+        if: ${{ inputs.linux_windows_validation }}
+        working-directory: src-tauri
+        run: cargo test --locked --release
       - name: Verify installer output
         shell: pwsh
         run: |

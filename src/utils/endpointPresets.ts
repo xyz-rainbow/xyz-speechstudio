@@ -1,4 +1,4 @@
-import type { EndpointProtocol, ExternalEndpointConfig } from "../types";
+import type { EndpointProtocol, ExternalEndpointConfig, ModelKind } from "../types";
 
 export interface EndpointPresetTemplate {
   key: string;
@@ -10,7 +10,7 @@ export interface EndpointPresetTemplate {
   voice: string;
 }
 
-export const ENDPOINT_PRESETS: Record<"tts" | "stt", EndpointPresetTemplate[]> = {
+export const ENDPOINT_PRESETS: Record<ModelKind, EndpointPresetTemplate[]> = {
   stt: [
     {
       key: "groq",
@@ -76,6 +76,55 @@ export const ENDPOINT_PRESETS: Record<"tts" | "stt", EndpointPresetTemplate[]> =
       base_url: "http://127.0.0.1:8000/v1",
       model: "tts-1",
       voice: "default",
+    },
+  ],
+  live: [
+    {
+      key: "realtime_ws",
+      label: "Realtime WS",
+      name: "Custom Realtime WebSocket",
+      protocol: "realtime_ws",
+      base_url: "ws://127.0.0.1:8080/v1/dialogue",
+      model: "",
+      voice: "",
+    },
+  ],
+  llm: [
+    {
+      key: "groq",
+      label: "Groq LLM",
+      name: "Groq Llama 3.3",
+      protocol: "openai",
+      base_url: "https://api.groq.com/openai/v1",
+      model: "llama-3.3-70b-versatile",
+      voice: "",
+    },
+    {
+      key: "openrouter",
+      label: "OpenRouter",
+      name: "OpenRouter",
+      protocol: "openai",
+      base_url: "https://openrouter.ai/api/v1",
+      model: "openai/gpt-4o-mini",
+      voice: "",
+    },
+    {
+      key: "openai",
+      label: "OpenAI",
+      name: "OpenAI Chat",
+      protocol: "openai",
+      base_url: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      voice: "",
+    },
+    {
+      key: "custom",
+      label: "Custom LLM",
+      name: "Custom OpenAI-Compatible API",
+      protocol: "openai",
+      base_url: "http://127.0.0.1:8000/v1",
+      model: "",
+      voice: "",
     },
   ],
 };

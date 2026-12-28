@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Mapping
 
 
-USER_DATA_SUBDIRS = ("models", "profiles", "outputs", "tmp", "cache", "updates")
+USER_DATA_SUBDIRS = ("models", "profiles", "outputs", "tmp", "cache", "updates", "runtimes", "live_presets")
 
 
 def resolve_data_dir(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -16,8 +17,15 @@ import httpx
 from huggingface_hub import HfApi, hf_hub_url
 from pydantic import BaseModel, Field
 
-from .catalog_capabilities import ModelCapabilities, capabilities_from_spec
+from .catalog_capabilities import (
+    ModelCapabilities,
+    ModelKind,
+    ParameterSpec,
+    capabilities_from_spec,
+    default_parameter_schema_for_engine,
+)
 from .config import DEFAULT_TMP_DIR, AppSettings, resolved_models_dir
+from hashlib import sha256
 
 
 class QuantOption(BaseModel):
@@ -28,12 +36,14 @@ class QuantOption(BaseModel):
     files: list[str] = Field(default_factory=list)
     compute_type: Optional[str] = None
     recommended: bool = False
+    speech_quality_warning: Optional[str] = None
 
 
 class CatalogModelEntry(BaseModel):
+    app_disabled: bool = False
     id: str
     name: str
-    kind: Literal["tts", "stt"]
+    kind: ModelKind
     engine: str
     family_id: str = ""
     family_name: str = ""
@@ -41,9 +51,12 @@ class CatalogModelEntry(BaseModel):
     repo_id: str
     description: str = ""
     runtime_supported: bool = True
+    download_only: bool = False
+    license_url: Optional[str] = None
     available_runtimes: list[str] = Field(default_factory=list)
     active_runtime: str = ""
     capabilities: ModelCapabilities = Field(default_factory=ModelCapabilities)
+    parameter_schema: list[ParameterSpec] = Field(default_factory=list)
     quants: list[QuantOption] = Field(default_factory=list)
     installed: bool = False
     installed_quant: Optional[str] = None
@@ -60,7 +73,7 @@ class DownloadJob(BaseModel):
     job_id: str
     model_id: str
     name: str
-    kind: Literal["tts", "stt"]
+    kind: ModelKind
     quant: str
     status: Literal["queued", "downloading", "completed", "failed", "cancelled"] = "queued"
     progress: int = 0
@@ -71,1174 +84,30 @@ class DownloadJob(BaseModel):
     started_at: float = 0.0
 
 
-class HfInspectFile(BaseModel):
-    filename: str
-    size_bytes: int
-    size_mb: float
-    recommended: bool = False
-    download_url: Optional[str] = None
-
-
-class HfInspectResponse(BaseModel):
-    source: Literal["huggingface", "modelscope", "direct"] = "huggingface"
-    repo_id: str
-    suggested_name: str
-    suggested_kind: Literal["tts", "stt"]
-    files: list[HfInspectFile]
-    crispasr_ready: bool = False
-    crispasr_backend: Optional[str] = None
-    crispasr_reason: str = ""
-    can_convert_gguf: bool = False
-    convert_script: Optional[str] = None
-
-
-class HubModelSummary(BaseModel):
-    repo_id: str
-    name: str
-    author: str = ""
-    downloads: int = 0
-    likes: int = 0
-    tags: list[str] = Field(default_factory=list)
-    pipeline_tag: str = ""
-    crispasr_ready: bool = False
-    crispasr_backend: Optional[str] = None
-    crispasr_reason: str = ""
-
-
-class HubSearchResponse(BaseModel):
-    kind: Literal["tts", "stt"]
-    query: str = ""
-    page: int = 1
-    page_size: int = 6
-    has_more: bool = False
-    items: list[HubModelSummary] = Field(default_factory=list)
-
-
-BUILTIN_MODELS: list[dict[str, Any]] = [
-    # --- TTS Models ---
-    {
-        "id": "qwen3-1.7b-base",
-        "name": "Qwen3-TTS 1.7B Base",
-        "kind": "tts",
-        "engine": "qwen",
-        "family_id": "qwen3-tts",
-        "family_name": "Qwen3-TTS",
-        "variant_label": "1.7B Base (Voice Clone)",
-        "repo_id": "Serveurperso/Qwen3-TTS-GGUF",
-        "dir_names": ["qwen3-1.7b", "qwen3-1.7b-base"],
-        "description": "Zero-shot voice cloning GGUF (Talker + 12Hz codec).",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "clone_profile",
-        "quant_policy": "gguf",
-        "quants": [
-            {
-                "id": "Q4_K_M",
-                "label": "Q4_K_M (4-bit)",
-                "disk_mb": 1950,
-                "vram_mib": 2200,
-                "files": ["qwen-talker-1.7b-base-Q4_K_M.gguf", "qwen-tokenizer-12hz-Q4_K_M.gguf"],
-            },
-            {
-                "id": "Q8_0",
-                "label": "Q8_0 (Balanced)",
-                "disk_mb": 3180,
-                "vram_mib": 3300,
-                "files": ["qwen-talker-1.7b-base-Q8_0.gguf", "qwen-tokenizer-12hz-Q8_0.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "BF16",
-                "label": "BF16 (Full Precision)",
-                "disk_mb": 4250,
-                "vram_mib": 4500,
-                "files": ["qwen-talker-1.7b-base-BF16.gguf", "qwen-tokenizer-12hz-BF16.gguf"],
-            },
-        ],
-    },
-    {
-        "id": "qwen3-0.6b-base",
-        "name": "Qwen3-TTS 0.6B Base",
-        "kind": "tts",
-        "engine": "qwen",
-        "family_id": "qwen3-tts",
-        "family_name": "Qwen3-TTS",
-        "variant_label": "0.6B Base (Compact)",
-        "repo_id": "Serveurperso/Qwen3-TTS-GGUF",
-        "dir_names": ["qwen3-0.6b-base"],
-        "description": "Compact Qwen3-TTS GGUF voice cloner for low-VRAM GPUs.",
-        "runtime_supported": True,
-        "quants": [
-            {
-                "id": "Q4_K_M",
-                "label": "Q4_K_M (4-bit)",
-                "disk_mb": 780,
-                "vram_mib": 1150,
-                "files": ["qwen-talker-0.6b-base-Q4_K_M.gguf", "qwen-tokenizer-12hz-Q4_K_M.gguf"],
-            },
-            {
-                "id": "Q8_0",
-                "label": "Q8_0 (Balanced)",
-                "disk_mb": 1220,
-                "vram_mib": 1550,
-                "files": ["qwen-talker-0.6b-base-Q8_0.gguf", "qwen-tokenizer-12hz-Q8_0.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "BF16",
-                "label": "BF16 (Full Precision)",
-                "disk_mb": 1750,
-                "vram_mib": 2100,
-                "files": ["qwen-talker-0.6b-base-BF16.gguf", "qwen-tokenizer-12hz-BF16.gguf"],
-            },
-        ],
-    },
-    {
-        "id": "qwen3-1.7b-customvoice",
-        "name": "Qwen3-TTS 1.7B CustomVoice",
-        "kind": "tts",
-        "engine": "qwen",
-        "family_id": "qwen3-tts",
-        "family_name": "Qwen3-TTS",
-        "variant_label": "1.7B CustomVoice",
-        "repo_id": "Serveurperso/Qwen3-TTS-GGUF",
-        "dir_names": ["qwen3-1.7b-customvoice"],
-        "description": "Instruction-steerable Qwen3-TTS with style and emotion control.",
-        "runtime_supported": True,
-        "quants": [
-            {
-                "id": "Q4_K_M",
-                "label": "Q4_K_M (4-bit)",
-                "disk_mb": 1950,
-                "vram_mib": 2200,
-                "files": [
-                    "qwen-talker-1.7b-customvoice-Q4_K_M.gguf",
-                    "qwen-tokenizer-12hz-Q4_K_M.gguf",
-                ],
-            },
-            {
-                "id": "Q8_0",
-                "label": "Q8_0 (Balanced)",
-                "disk_mb": 3180,
-                "vram_mib": 3300,
-                "files": [
-                    "qwen-talker-1.7b-customvoice-Q8_0.gguf",
-                    "qwen-tokenizer-12hz-Q8_0.gguf",
-                ],
-                "recommended": True,
-            },
-            {
-                "id": "BF16",
-                "label": "BF16 (Full Precision)",
-                "disk_mb": 4250,
-                "vram_mib": 4500,
-                "files": [
-                    "qwen-talker-1.7b-customvoice-BF16.gguf",
-                    "qwen-tokenizer-12hz-BF16.gguf",
-                ],
-            },
-        ],
-    },
-    {
-        "id": "qwen3-1.7b-voicedesign",
-        "name": "Qwen3-TTS 1.7B VoiceDesign",
-        "kind": "tts",
-        "engine": "qwen",
-        "family_id": "qwen3-tts",
-        "family_name": "Qwen3-TTS",
-        "variant_label": "1.7B VoiceDesign (Prompt)",
-        "repo_id": "cstr/qwen3-tts-1.7b-voicedesign-GGUF",
-        "dir_names": ["qwen3-1.7b-voicedesign"],
-        "description": "Design a synthetic voice from text instructions (pitch, timbre, emotion) via CrispASR --instruct.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "quant_policy": "gguf",
-        "languages": ["es", "en", "zh", "ja", "ko", "de", "fr", "ru", "pt", "it"],
-        "quants": [
-            {
-                "id": "q8_0",
-                "label": "GGUF Q8_0 (Balanced)",
-                "disk_mb": 1948,
-                "vram_mib": 2600,
-                "files": ["qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "f16",
-                "label": "GGUF F16 (Full Precision)",
-                "disk_mb": 3661,
-                "vram_mib": 4400,
-                "files": ["qwen3-tts-12hz-1.7b-voicedesign-f16.gguf"],
-                "recommended": False,
-            },
-        ],
-    },
-    {
-        "id": "xtts-v2",
-        "name": "Coqui XTTS v2",
-        "kind": "tts",
-        "engine": "xtts",
-        "family_id": "xtts-v2",
-        "family_name": "Coqui XTTS v2",
-        "variant_label": "v2 Multilingual",
-        "repo_id": "coqui/XTTS-v2",
-        "dir_names": ["xtts-v2"],
-        "description": "Multilingual expressive voice cloning (Coqui Public Model License).",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "clone_profile",
-        "quant_policy": "checkpoint",
-        "quants": [
-            {
-                "id": "fp16",
-                "label": "FP16 Checkpoint",
-                "disk_mb": 1880,
-                "vram_mib": 2300,
-                "files": ["config.json", "model.pth", "vocab.json", "speakers_xtts.pth"],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "fish-speech-1.5",
-        "name": "Fish Speech 1.5",
-        "kind": "tts",
-        "engine": "fish-audio",
-        "family_id": "fish-audio",
-        "family_name": "Fish Audio",
-        "variant_label": "Fish Speech 1.5",
-        "repo_id": "fishaudio/fish-speech-1.5",
-        "dir_names": ["fish-speech-1.5"],
-        "description": "Multilingual neural TTS from Fish Audio. Runs on the Python Fish Speech worker, not CrispASR.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "clone_profile",
-        "quant_policy": "post_quantize",
-        "languages": ["en", "zh", "ja", "de", "fr", "es", "ko", "ar", "ru", "nl", "it", "pl", "pt"],
-        "quants": [
-            {
-                "id": "bf16",
-                "label": "BF16 Weights",
-                "disk_mb": 1400,
-                "vram_mib": 2200,
-                "files": [
-                    "config.json",
-                    "model.pth",
-                    "firefly-gan-vq-fsq-8x1024-21hz-generator.pth",
-                    "tokenizer.tiktoken",
-                ],
-                "recommended": True,
-            },
-            {
-                "id": "int8",
-                "label": "INT8 (quantize after BF16)",
-                "disk_mb": 700,
-                "vram_mib": 1200,
-                "files": [],
-                "recommended": False,
-            },
-            {
-                "id": "int4",
-                "label": "INT4 (quantize after BF16)",
-                "disk_mb": 400,
-                "vram_mib": 800,
-                "files": [],
-                "recommended": False,
-            },
-        ],
-    },
-    {
-        "id": "f5-tts-v1-base",
-        "name": "F5-TTS v1 Base",
-        "kind": "tts",
-        "engine": "f5-tts",
-        "family_id": "f5-tts",
-        "family_name": "F5-TTS",
-        "variant_label": "v1 Base (EN+zh)",
-        "repo_id": "SWivid/F5-TTS",
-        "dir_names": ["f5-tts-v1-base"],
-        "description": (
-            "Flow-matching voice clone (SWivid). EN+zh base. "
-            "FP16/safetensors; GGUF F16 via CrispASR later. "
-            "Catalog download; worker not wired yet."
-        ),
-        "runtime_supported": False,
-        "install_mode": "per_language_checkpoint",
-        "voice_mode": "clone_profile",
-        "quant_policy": "checkpoint",
-        "languages": ["en", "zh"],
-        "quants": [
-            {
-                "id": "fp16",
-                "label": "FP16 Safetensors",
-                "disk_mb": 1300,
-                "vram_mib": 2500,
-                "files": [
-                    "F5TTS_v1_Base/model_1250000.safetensors",
-                    "F5TTS_v1_Base/vocab.txt",
-                ],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "f5-tts-spanish",
-        "name": "F5-TTS Spanish",
-        "kind": "tts",
-        "engine": "f5-tts",
-        "family_id": "f5-tts",
-        "family_name": "F5-TTS",
-        "variant_label": "Spanish fine-tune",
-        "repo_id": "jpgallegoar/F5-Spanish",
-        "dir_names": ["f5-tts-spanish"],
-        "description": (
-            "Spanish fine-tune of F5-TTS (jpgallegoar; multi-accent ES data). "
-            "Runs on isolated Python F5 worker."
-        ),
-        "runtime_supported": True,
-        "install_mode": "per_language_checkpoint",
-        "voice_mode": "clone_profile",
-        "quant_policy": "checkpoint",
-        "languages": ["es"],
-        "quants": [
-            {
-                "id": "fp16",
-                "label": "FP16 Safetensors",
-                "disk_mb": 1300,
-                "vram_mib": 2500,
-                "files": [
-                    "model_1200000.safetensors",
-                    "vocab.txt",
-                ],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "f5-tts-french",
-        "name": "F5-TTS French",
-        "kind": "tts",
-        "engine": "f5-tts",
-        "family_id": "f5-tts",
-        "family_name": "F5-TTS",
-        "variant_label": "French (reduced)",
-        "repo_id": "RASPIAUDIO/F5-French-MixedSpeakers-reduced",
-        "dir_names": ["f5-tts-french"],
-        "description": "French F5-TTS fine-tune (.pt). Catalog only until CrispASR/worker.",
-        "runtime_supported": False,
-        "install_mode": "per_language_checkpoint",
-        "voice_mode": "clone_profile",
-        "quant_policy": "checkpoint",
-        "languages": ["fr"],
-        "quants": [
-            {
-                "id": "pt",
-                "label": "PyTorch .pt",
-                "disk_mb": 1200,
-                "vram_mib": 2500,
-                "files": ["model_last_reduced.pt", "vocab.txt"],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "f5-tts-german",
-        "name": "F5-TTS German",
-        "kind": "tts",
-        "engine": "f5-tts",
-        "family_id": "f5-tts",
-        "family_name": "F5-TTS",
-        "variant_label": "German",
-        "repo_id": "hvoss-techfak/F5-TTS-German",
-        "dir_names": ["f5-tts-german"],
-        "description": "German F5-TTS fine-tune. Catalog only until CrispASR/worker.",
-        "runtime_supported": False,
-        "install_mode": "per_language_checkpoint",
-        "voice_mode": "clone_profile",
-        "quant_policy": "checkpoint",
-        "languages": ["de"],
-        "quants": [
-            {
-                "id": "fp16",
-                "label": "FP16 Safetensors",
-                "disk_mb": 1300,
-                "vram_mib": 2500,
-                "files": ["model_f5tts_german.safetensors", "vocab.txt"],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "f5-tts-japanese",
-        "name": "F5-TTS Japanese",
-        "kind": "tts",
-        "engine": "f5-tts",
-        "family_id": "f5-tts",
-        "family_name": "F5-TTS",
-        "variant_label": "Japanese",
-        "repo_id": "Jmica/F5TTS",
-        "dir_names": ["f5-tts-japanese"],
-        "description": "Japanese F5-TTS (.pt). Catalog only until CrispASR/worker.",
-        "runtime_supported": False,
-        "install_mode": "per_language_checkpoint",
-        "voice_mode": "clone_profile",
-        "quant_policy": "checkpoint",
-        "languages": ["ja"],
-        "quants": [
-            {
-                "id": "pt",
-                "label": "PyTorch .pt",
-                "disk_mb": 1300,
-                "vram_mib": 2500,
-                "files": ["JA_21999120/model_21999120.pt", "JA_21999120/vocab_japanese.txt"],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "f5-tts-pt-br",
-        "name": "F5-TTS Portuguese (BR)",
-        "kind": "tts",
-        "engine": "f5-tts",
-        "family_id": "f5-tts",
-        "family_name": "F5-TTS",
-        "variant_label": "Portuguese BR",
-        "repo_id": "firstpixel/F5-TTS-pt-br",
-        "dir_names": ["f5-tts-pt-br"],
-        "description": "Brazilian Portuguese F5-TTS. Catalog only until CrispASR/worker.",
-        "runtime_supported": False,
-        "install_mode": "per_language_checkpoint",
-        "voice_mode": "clone_profile",
-        "quant_policy": "checkpoint",
-        "languages": ["pt"],
-        "quants": [
-            {
-                "id": "fp16",
-                "label": "FP16 Safetensors",
-                "disk_mb": 1300,
-                "vram_mib": 2500,
-                "files": ["pt-br/model_last.safetensors"],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "f5-tts-gguf-f16",
-        "name": "F5-TTS GGUF F16",
-        "kind": "tts",
-        "engine": "f5-tts",
-        "family_id": "f5-tts",
-        "family_name": "F5-TTS",
-        "variant_label": "GGUF F16 (CrispASR EN+zh)",
-        "repo_id": "cstr/f5-tts-GGUF",
-        "dir_names": ["f5-tts-gguf-f16"],
-        "description": (
-            "Single F16 GGUF for CrispASR (--backend f5-tts). EN+zh. "
-            "Prefer over Q4/Q8 for flow-matching quality."
-        ),
-        "runtime_supported": False,
-        "install_mode": "per_language_checkpoint",
-        "voice_mode": "clone_profile",
-        "quant_policy": "gguf",
-        "languages": ["en", "zh"],
-        "quants": [
-            {
-                "id": "gguf-f16",
-                "label": "GGUF F16",
-                "disk_mb": 953,
-                "vram_mib": 2000,
-                "files": ["f5-tts-v1-base-f16.gguf"],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "chatterbox-multilingual-gguf",
-        "name": "Chatterbox Multilingual",
-        "kind": "tts",
-        "engine": "chatterbox",
-        "family_id": "chatterbox",
-        "family_name": "Chatterbox",
-        "variant_label": "Multilingual GGUF (Voice Clone)",
-        "repo_id": "cstr/chatterbox-GGUF",
-        "dir_names": ["chatterbox-multilingual-gguf", "chatterbox-gguf"],
-        "description": "Multilingual zero-shot voice cloning (Spanish, English, etc.) on CrispASR C++.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "clone_profile",
-        "quant_policy": "gguf",
-        "languages": ["en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh", "ru", "ar", "hi", "nl", "pl", "tr"],
-        "quants": [
-            {
-                "id": "q4_k",
-                "label": "GGUF Q4_K (T3 + S3Gen)",
-                "disk_mb": 650,
-                "vram_mib": 1600,
-                "files": ["chatterbox-v3-t3-q4_k.gguf", "chatterbox-v3-s3gen-q4_k.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "q8_0",
-                "label": "GGUF Q8_0 (T3 + S3Gen)",
-                "disk_mb": 1000,
-                "vram_mib": 2100,
-                "files": ["chatterbox-v3-t3-q8_0.gguf", "chatterbox-v3-s3gen-q8_0.gguf"],
-                "recommended": False,
-            },
-            {
-                "id": "f16",
-                "label": "GGUF F16 (T3 + S3Gen)",
-                "disk_mb": 1700,
-                "vram_mib": 2800,
-                "files": ["chatterbox-v3-t3-f16.gguf", "chatterbox-v3-s3gen-f16.gguf"],
-                "recommended": False,
-            },
-        ],
-    },
-    {
-        "id": "chatterbox-turbo-gguf",
-        "name": "Chatterbox Turbo",
-        "kind": "tts",
-        "engine": "chatterbox",
-        "family_id": "chatterbox",
-        "family_name": "Chatterbox",
-        "variant_label": "Turbo EN GGUF (Voice Clone)",
-        "repo_id": "cstr/chatterbox-turbo-GGUF",
-        "dir_names": ["chatterbox-turbo-gguf"],
-        "description": "Fast English flow-matching voice cloning running natively on CrispASR C++.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "clone_profile",
-        "quant_policy": "gguf",
-        "languages": ["en"],
-        "quants": [
-            {
-                "id": "q4_k",
-                "label": "GGUF Q4_K (T3 + S3Gen)",
-                "disk_mb": 560,
-                "vram_mib": 1400,
-                "files": ["chatterbox-turbo-t3-q4_k.gguf", "chatterbox-turbo-s3gen-q4_k.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "f16",
-                "label": "GGUF F16 (T3 + S3Gen)",
-                "disk_mb": 1400,
-                "vram_mib": 2400,
-                "files": ["chatterbox-turbo-t3-f16.gguf", "chatterbox-turbo-s3gen-f16.gguf"],
-                "recommended": False,
-            },
-        ],
-    },
-    {
-        "id": "cosyvoice3-0.5b-gguf",
-        "name": "CosyVoice3 0.5B",
-        "kind": "tts",
-        "engine": "cosyvoice3-tts",
-        "family_id": "cosyvoice3",
-        "family_name": "CosyVoice3",
-        "variant_label": "0.5B GGUF (Cross-Lingual Clone)",
-        "repo_id": "cstr/cosyvoice3-0.5b-2512-GGUF",
-        "dir_names": ["cosyvoice3-0.5b-gguf"],
-        "description": "Cross-lingual zero-shot voice cloning running natively on CrispASR C++.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "clone_profile",
-        "quant_policy": "gguf",
-        "languages": ["en", "zh", "ja", "ko", "de", "fr", "ru", "es", "it"],
-        "quants": [
-            {
-                "id": "q4_k",
-                "label": "GGUF Q4_K + Flow Q8_0",
-                "disk_mb": 1360,
-                "vram_mib": 1800,
-                "files": [
-                    "cosyvoice3-llm-q4_k.gguf",
-                    "cosyvoice3-flow-q8_0.gguf",
-                    "cosyvoice3-campplus-f16.gguf",
-                    "cosyvoice3-hift-f16.gguf",
-                    "cosyvoice3-s3tok-f16.gguf",
-                    "cosyvoice3-voices.gguf",
-                ],
-                "recommended": True,
-            },
-            {
-                "id": "f16",
-                "label": "GGUF F16 Full",
-                "disk_mb": 2250,
-                "vram_mib": 2800,
-                "files": [
-                    "cosyvoice3-llm-f16.gguf",
-                    "cosyvoice3-flow-f16.gguf",
-                    "cosyvoice3-campplus-f16.gguf",
-                    "cosyvoice3-hift-f16.gguf",
-                    "cosyvoice3-s3tok-f16.gguf",
-                    "cosyvoice3-voices.gguf",
-                ],
-                "recommended": False,
-            },
-        ],
-    },
-    {
-        "id": "indextts-1.5-gguf",
-        "name": "IndexTTS 1.5",
-        "kind": "tts",
-        "engine": "indextts",
-        "family_id": "indextts",
-        "family_name": "IndexTTS",
-        "variant_label": "1.5 GGUF (EN+zh Clone)",
-        "repo_id": "cstr/indextts-1.5-GGUF",
-        "dir_names": ["indextts-1.5-gguf"],
-        "description": "Zero-shot English & Chinese voice cloning on CrispASR C++ (GPT + BigVGAN).",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "clone_profile",
-        "quant_policy": "gguf",
-        "languages": ["en", "zh"],
-        "quants": [
-            {
-                "id": "q8_0",
-                "label": "GGUF Q8_0 + BigVGAN",
-                "disk_mb": 1050,
-                "vram_mib": 2100,
-                "files": ["indextts-gpt-q8_0.gguf", "indextts-bigvgan.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "q4_k",
-                "label": "GGUF Q4_K + BigVGAN",
-                "disk_mb": 720,
-                "vram_mib": 1600,
-                "files": ["indextts-gpt-q4_k.gguf", "indextts-bigvgan.gguf"],
-                "recommended": False,
-            },
-        ],
-    },
-    {
-        "id": "orpheus-3b-gguf",
-        "name": "Orpheus 3B",
-        "kind": "tts",
-        "engine": "orpheus",
-        "family_id": "orpheus",
-        "family_name": "Orpheus",
-        "variant_label": "3B Base GGUF (EN)",
-        "repo_id": "cstr/orpheus-3b-base-GGUF",
-        "dir_names": ["orpheus-3b-gguf"],
-        "description": "Expressive Llama-3.2-3B + SNAC 24kHz TTS running on CrispASR C++.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "quant_policy": "gguf",
-        "languages": ["en"],
-        "quants": [
-            {
-                "id": "q4_k",
-                "label": "GGUF Q4_K",
-                "disk_mb": 1950,
-                "vram_mib": 3200,
-                "files": ["orpheus-3b-base-q4_k.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "q8_0",
-                "label": "GGUF Q8_0",
-                "disk_mb": 3400,
-                "vram_mib": 4600,
-                "files": ["orpheus-3b-base-q8_0.gguf"],
-                "recommended": False,
-            },
-        ],
-    },
-    {
-        "id": "kokoro-82m",
-        "name": "Kokoro 82M",
-        "kind": "tts",
-        "engine": "kokoro",
-        "family_id": "kokoro",
-        "family_name": "Kokoro",
-        "variant_label": "82M GGUF",
-        "repo_id": "cstr/kokoro-82m-GGUF",
-        "dir_names": ["kokoro-82m"],
-        "description": "Fast multilingual TTS (Kokoro 82M GGUF). All 54 voices resolved via CrispASR.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "quant_policy": "gguf",
-        "languages": ["en", "es", "fr", "hi", "it", "ja", "pt", "zh"],
-        "quants": [
-            {
-                "id": "f16",
-                "label": "GGUF F16",
-                "disk_mb": 156,
-                "vram_mib": 400,
-                "files": ["kokoro-82m-f16.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "q8_0",
-                "label": "GGUF Q8_0",
-                "disk_mb": 135,
-                "vram_mib": 320,
-                "files": ["kokoro-82m-q8_0.gguf"],
-                "recommended": False,
-            },
-        ],
-    },
-    {
-        "id": "piper-voices",
-        "name": "Piper",
-        "kind": "tts",
-        "engine": "piper",
-        "family_id": "piper",
-        "family_name": "Piper",
-        "variant_label": "GGUF Voices (CrispASR)",
-        "repo_id": "LocalAI-Community/piper-voices-GGUF",
-        "dir_names": ["piper"],
-        "description": "Lightweight VITS GGUF voices running natively on CrispASR.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "quant_policy": "gguf",
-        "languages": ["es", "en", "de", "fr", "it", "pt", "ru", "nl", "pl"],
-        "quants": [
-            {
-                "id": "medium",
-                "label": "GGUF F16 (Medium · ES + EN)",
-                "disk_mb": 60,
-                "vram_mib": 200,
-                "files": ["piper-es_ES-davefx-medium-f16.gguf", "piper-en_US-lessac-medium-f16.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "low",
-                "label": "GGUF F16 (Compact · ES)",
-                "disk_mb": 30,
-                "vram_mib": 160,
-                "files": ["piper-es_ES-mls_10246-low-f16.gguf"],
-                "recommended": False,
-            },
-        ],
-    },
-    {
-        "id": "espeak-ng",
-        "name": "eSpeak NG",
-        "kind": "tts",
-        "engine": "espeak",
-        "family_id": "espeak",
-        "family_name": "eSpeak NG",
-        "variant_label": "Binary runtime",
-        "repo_id": "espeak-ng/espeak-ng",
-        "dir_names": ["espeak-ng"],
-        "direct_urls": {
-            "espeak-ng.msi": "https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-ng.msi",
-        },
-        "description": "Tiny formant CPU TTS runtime (no VRAM required).",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "quant_policy": "binary",
-        "languages": ["es", "en", "de", "fr", "it", "pt", "ru", "nl", "pl"],
-        "quants": [
-            {
-                "id": "binary",
-                "label": "Runtime binary",
-                "disk_mb": 13,
-                "vram_mib": 0,
-                "files": ["espeak-ng.msi"],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "windows-sapi5",
-        "name": "Windows SAPI 5",
-        "kind": "tts",
-        "engine": "sapi5",
-        "family_id": "sapi5",
-        "family_name": "Windows SAPI 5",
-        "variant_label": "32/64-bit + OneCore",
-        "repo_id": "local/windows-sapi5",
-        "dir_names": [],
-        "description": "Native Windows SAPI 5 (32-bit & 64-bit) and OneCore voices — automatically detects Loquendo TTS 7, IVONA, and system voices with all dialects.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "quant_policy": "binary",
-        "languages": ["all", "es-ES", "en-US"],
-        "quants": [
-            {
-                "id": "native",
-                "label": "Windows COM (32/64-bit + OneCore)",
-                "disk_mb": 0,
-                "vram_mib": 0,
-                "files": [],
-                "recommended": True,
-            },
-        ],
-    },
-    {
-        "id": "loquendo-tts7",
-        "name": "Loquendo TTS 7",
-        "kind": "tts",
-        "engine": "sapi5",
-        "family_id": "loquendo-tts7",
-        "family_name": "Loquendo TTS 7",
-        "variant_label": "Windows SAPI 5 · 32/64-bit",
-        "repo_id": "local/loquendo-tts7",
-        "dir_names": [],
-        "description": "Loquendo TTS 7 engine and voices through Windows SAPI 5. Requires an existing licensed installer. Select the engine and voice installers locally, then rescan installed voices.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "quant_policy": "binary",
-        "languages": [],
-        "quants": [{"id": "native", "label": "Windows SAPI 5", "disk_mb": 0, "vram_mib": 0, "files": [], "recommended": True}],
-    },
-    {
-        "id": "xyz-ioquendo",
-        "name": "xyz-Ioquendo",
-        "kind": "tts",
-        "engine": "qwen",
-        "family_id": "xyz-ioquendo",
-        "family_name": "xyz-Ioquendo",
-        "variant_label": "Qwen3 reference pack",
-        "repo_id": "local/xyz-ioquendo",
-        "dir_names": ["voice-packs/xyz-ioquendo"],
-        "description": (
-            "Reference voice pack for Qwen3-TTS 1.7B Base Q4_K_M cloning. "
-            "Independent of Qwen weights. Not an official Loquendo product; "
-            "redistribution pending license review."
-        ),
-        "runtime_supported": True,
-        "install_mode": "voices_pack",
-        "voice_mode": "clone_profile",
-        "quant_policy": "binary",
-        "languages": ["es", "en"],
-        "quants": [
-            {
-                "id": "references",
-                "label": "Reference pack (vertical)",
-                "disk_mb": 1,
-                "vram_mib": 0,
-                "files": [],
-                "recommended": True,
-            }
-        ],
-        "depends_on_model_id": "qwen3-1.7b-base",
-        "depends_on_quant_id": "Q4_K_M",
-        "pack_kind": "reference_pack",
-    },
-    {
-        "id": "kitten-tts-2-mini",
-        "name": "KittenTTS 2 Mini",
-        "kind": "tts",
-        "engine": "kitten",
-        "family_id": "kitten-tts",
-        "family_name": "KittenTTS",
-        "variant_label": "2 Mini",
-        "repo_id": "KittenML/kitten-tts-2-mini",
-        "dir_names": ["kitten-tts-2-mini"],
-        "description": "Compact ONNX TTS (16 langs). 0.8/nano/pico excluded.",
-        "runtime_supported": True,
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "quant_policy": "onnx",
-        "languages": [
-            "en", "de", "es", "it", "pt", "ru", "hi", "fr", "da", "fi", "ja", "ko", "nl", "sv", "sw", "tr",
-        ],
-        "quants": [
-            {
-                "id": "int8",
-                "label": "ONNX INT8",
-                "disk_mb": 80,
-                "vram_mib": 250,
-                "files": ["kitten_tts_2_mini.onnx"],
-                "recommended": True,
-            },
-            {
-                "id": "int4",
-                "label": "ONNX INT4",
-                "disk_mb": 45,
-                "vram_mib": 200,
-                "files": ["kitten_tts_2_mini_int4.onnx"],
-                "recommended": False,
-            },
-        ],
-    },
-    # --- STT Models ---
-    {
-        "id": "faster-whisper-tiny",
-        "name": "Faster-Whisper Tiny",
-        "kind": "stt",
-        "engine": "faster-whisper",
-        "family_id": "faster-whisper",
-        "family_name": "Whisper (CTranslate2)",
-        "variant_label": "Tiny",
-        "repo_id": "Systran/faster-whisper-tiny",
-        "model_size": "tiny",
-        "description": "Ultra-fast CTranslate2 speech recognition (~250 MiB VRAM).",
-        "runtime_supported": True,
-        "quants": [
-            {
-                "id": "int8",
-                "label": "INT8",
-                "compute_type": "int8",
-                "disk_mb": 45,
-                "vram_mib": 220,
-            },
-            {
-                "id": "int8_float16",
-                "label": "INT8_FP16 (Balanced)",
-                "compute_type": "int8_float16",
-                "disk_mb": 78,
-                "vram_mib": 250,
-                "recommended": True,
-            },
-            {
-                "id": "float16",
-                "label": "FP16",
-                "compute_type": "float16",
-                "disk_mb": 82,
-                "vram_mib": 320,
-            },
-        ],
-    },
-    {
-        "id": "faster-whisper-base",
-        "name": "Faster-Whisper Base",
-        "kind": "stt",
-        "engine": "faster-whisper",
-        "family_id": "faster-whisper",
-        "family_name": "Whisper (CTranslate2)",
-        "variant_label": "Base",
-        "repo_id": "Systran/faster-whisper-base",
-        "model_size": "base",
-        "description": "Balanced everyday transcription & Live Captions default.",
-        "runtime_supported": True,
-        "quants": [
-            {
-                "id": "int8",
-                "label": "INT8",
-                "compute_type": "int8",
-                "disk_mb": 80,
-                "vram_mib": 300,
-            },
-            {
-                "id": "int8_float16",
-                "label": "INT8_FP16 (Balanced)",
-                "compute_type": "int8_float16",
-                "disk_mb": 145,
-                "vram_mib": 350,
-                "recommended": True,
-            },
-            {
-                "id": "float16",
-                "label": "FP16",
-                "compute_type": "float16",
-                "disk_mb": 150,
-                "vram_mib": 460,
-            },
-        ],
-    },
-    {
-        "id": "faster-whisper-small",
-        "name": "Faster-Whisper Small",
-        "kind": "stt",
-        "engine": "faster-whisper",
-        "family_id": "faster-whisper",
-        "family_name": "Whisper (CTranslate2)",
-        "variant_label": "Small",
-        "repo_id": "Systran/faster-whisper-small",
-        "model_size": "small",
-        "description": "Strong multilingual accuracy with modest VRAM (~700 MiB).",
-        "runtime_supported": True,
-        "quants": [
-            {
-                "id": "int8",
-                "label": "INT8",
-                "compute_type": "int8",
-                "disk_mb": 255,
-                "vram_mib": 580,
-            },
-            {
-                "id": "int8_float16",
-                "label": "INT8_FP16 (Balanced)",
-                "compute_type": "int8_float16",
-                "disk_mb": 485,
-                "vram_mib": 700,
-                "recommended": True,
-            },
-            {
-                "id": "float16",
-                "label": "FP16",
-                "compute_type": "float16",
-                "disk_mb": 490,
-                "vram_mib": 960,
-            },
-        ],
-    },
-    {
-        "id": "faster-whisper-medium",
-        "name": "Faster-Whisper Medium",
-        "kind": "stt",
-        "engine": "faster-whisper",
-        "family_id": "faster-whisper",
-        "family_name": "Whisper (CTranslate2)",
-        "variant_label": "Medium",
-        "repo_id": "Systran/faster-whisper-medium",
-        "model_size": "medium",
-        "description": "High-precision multilingual transcription (~1500 MiB VRAM).",
-        "runtime_supported": True,
-        "quants": [
-            {
-                "id": "int8",
-                "label": "INT8",
-                "compute_type": "int8",
-                "disk_mb": 780,
-                "vram_mib": 1250,
-            },
-            {
-                "id": "int8_float16",
-                "label": "INT8_FP16 (Balanced)",
-                "compute_type": "int8_float16",
-                "disk_mb": 1530,
-                "vram_mib": 1500,
-                "recommended": True,
-            },
-            {
-                "id": "float16",
-                "label": "FP16",
-                "compute_type": "float16",
-                "disk_mb": 1540,
-                "vram_mib": 2100,
-            },
-        ],
-    },
-    {
-        "id": "faster-whisper-large-v3-turbo",
-        "name": "Faster-Whisper Large v3 Turbo",
-        "kind": "stt",
-        "engine": "faster-whisper",
-        "family_id": "faster-whisper",
-        "family_name": "Whisper (CTranslate2)",
-        "variant_label": "Large v3 Turbo",
-        "repo_id": "Systran/faster-whisper-large-v3-turbo",
-        "model_size": "large-v3-turbo",
-        "description": "Near-flagship speed & accuracy for 6 GB+ GPUs (~2.1 GB VRAM).",
-        "runtime_supported": True,
-        "quants": [
-            {
-                "id": "int8",
-                "label": "INT8 (Compact)",
-                "compute_type": "int8",
-                "disk_mb": 840,
-                "vram_mib": 1450,
-            },
-            {
-                "id": "int8_float16",
-                "label": "INT8_FP16 (Balanced)",
-                "compute_type": "int8_float16",
-                "disk_mb": 1620,
-                "vram_mib": 2100,
-                "recommended": True,
-            },
-            {
-                "id": "float16",
-                "label": "FP16",
-                "compute_type": "float16",
-                "disk_mb": 1640,
-                "vram_mib": 2800,
-            },
-        ],
-    },
-    {
-        "id": "parakeet-tdt-0.6b-v3",
-        "name": "NVIDIA Parakeet TDT 0.6B v3",
-        "kind": "stt",
-        "engine": "parakeet",
-        "family_id": "parakeet-v3",
-        "family_name": "NVIDIA Parakeet v3",
-        "variant_label": "TDT 0.6B v3 (GGUF)",
-        # CrispASR registry default (`-m auto`) uses this repo; Hub "transcribe.cpp"
-        # packs (handy-computer/*) are rejected by CrispASR as unsupported schema.
-        "repo_id": "cstr/parakeet-tdt-0.6b-v3-GGUF",
-        "description": (
-            "Fast multilingual ASR via CrispASR (registry GGUF). "
-            "Live Captions uses CrispASR `-m auto` (cached under ~/.cache/crispasr)."
-        ),
-        # Promoted to runnable when CrispASR binary is present.
-        "runtime_supported": False,
-        "quant_policy": "gguf",
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "languages": [
-            "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "uk", "cs", "sk",
-            "sl", "hr", "bg", "ro", "hu", "el", "sv", "da", "fi", "et", "lv", "lt", "mt",
-        ],
-        "quants": [
-            {
-                "id": "q4_k",
-                "label": "Q4_K GGUF (CrispASR)",
-                "disk_mb": 420,
-                "vram_mib": 700,
-                "files": ["parakeet-tdt-0.6b-v3-q4_k.gguf"],
-                "recommended": True,
-            },
-            {
-                "id": "q8_0",
-                "label": "Q8_0 GGUF (CrispASR)",
-                "disk_mb": 675,
-                "vram_mib": 950,
-                "files": ["parakeet-tdt-0.6b-v3-q8_0.gguf"],
-            },
-            {
-                "id": "f16",
-                "label": "F16 GGUF (CrispASR)",
-                "disk_mb": 1300,
-                "vram_mib": 1600,
-                "files": ["parakeet-tdt-0.6b-v3.gguf"],
-            },
-        ],
-    },
-    {
-        "id": "moonshine-base",
-        "name": "Moonshine Tiny",
-        "kind": "stt",
-        "engine": "moonshine",
-        "family_id": "moonshine",
-        "family_name": "Moonshine",
-        "variant_label": "Tiny GGUF (CrispASR)",
-        # Matches CrispASR `-m auto` registry for --backend moonshine.
-        "repo_id": "cstr/moonshine-tiny-GGUF",
-        "description": (
-            "Lightweight English STT via CrispASR. "
-            "Live Captions uses CrispASR `-m auto` (cached under ~/.cache/crispasr)."
-        ),
-        # Promoted to runnable when CrispASR binary is present.
-        "runtime_supported": False,
-        "quant_policy": "gguf",
-        "install_mode": "shared_weights",
-        "voice_mode": "builtin_voices",
-        "languages": ["en"],
-        "quants": [
-            {
-                "id": "q4_k",
-                "label": "Q4_K GGUF (CrispASR)",
-                "disk_mb": 20,
-                "vram_mib": 120,
-                "files": ["moonshine-tiny-q4_k.gguf"],
-                "recommended": True,
-            },
-        ],
-    },
-]
-
-BUILTIN_BY_ID: dict[str, dict[str, Any]] = {m["id"]: m for m in BUILTIN_MODELS}
-
-_ALLOWED_HF_EXTS = (".gguf", ".onnx", ".bin", ".safetensors", ".pth", ".pt", ".tiktoken")
-_META_HF_EXTS = (".json", ".txt", ".model")
-
+from .catalog_data import BUILTIN_BY_ID, BUILTIN_MODELS
+from .hub_inspect import (
+    _ALLOWED_CONVERTER_SCRIPTS,
+    _ALLOWED_HF_EXTS,
+    _BACKEND_KEYWORDS,
+    _CRISPASR_CONVERTERS,
+    _META_HF_EXTS,
+    HfInspectFile,
+    HfInspectResponse,
+    HubModelSummary,
+    HubSearchResponse,
+    _extract_quant_label,
+    _hub_filter_parameters,
+    _hub_gpu_estimates,
+    _infer_crispasr_backend,
+    _inspect_direct_url,
+    _inspect_modelscope,
+    _validate_converter_script,
+    detect_crispasr_compatibility,
+    inspect_hf_repo,
+    inspect_model_url,
+    parse_hf_repo_id,
+    search_hf_hub,
+)
 
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", value.strip().lower()).strip(".-")
@@ -1409,6 +278,27 @@ def _detect_builtin_install(
                     return True, qid, crisp_cache, False, max(1, round(hit.stat().st_size / (1024 * 1024)))
         return False, None, None, False, 0
 
+    # Live S2S & GGUF LLM models stored under models/live/<id> or models/llm/<id>
+    if kind in ("live", "llm"):
+        target_dir = models_root / kind / mid
+        if target_dir.is_dir():
+            matched_quants = []
+            for q in entry.get("quants", []):
+                q_files = q.get("files") or []
+                if q_files and all((target_dir / f).is_file() for f in q_files):
+                    matched_quants.append(q["id"])
+            if matched_quants:
+                meta_q = None
+                mf = _meta_file(target_dir)
+                if mf.is_file():
+                    try:
+                        meta_q = json.loads(mf.read_text(encoding="utf-8")).get("quant")
+                    except Exception:
+                        meta_q = None
+                chosen_q = meta_q if meta_q in matched_quants else matched_quants[0]
+                return True, chosen_q, target_dir, False, _dir_size_mb(target_dir)
+        return False, None, None, False, 0
+
     # Other TTS (xtts-v2, fish-speech-1.5, f5-tts, kokoro, piper, kitten, etc.)
     tts_dirs = [models_root / "tts" / dn for dn in entry.get("dir_names", [mid])]
     quant_policy = (entry.get("quant_policy") or "").strip().lower()
@@ -1558,6 +448,20 @@ def resolve_stt_load_target(settings: AppSettings, model_id: str) -> tuple[str, 
 def _runtime_supported_for_builtin(m: dict) -> bool:
     """Honor catalog flag; promote genuinely runnable CrispASR GGUF engines when binary is present."""
     engine = (m.get("engine") or "").lower()
+    if engine == "phonon-40m-es":
+        from . import phonon_engine
+
+        return phonon_engine.is_available()
+    if engine == "fish-s2-pro-gguf":
+        from . import fish_s2cpp_engine
+
+        return fish_s2cpp_engine.is_available()
+    if m.get("download_only"):
+        return False
+    if engine in ("parakeet-redux", "phonon2"):
+        from .crispasr import pinned_stt_available
+
+        return pinned_stt_available()
     if engine == "sapi5":
         from . import sapi5_engine
 
@@ -1607,7 +511,7 @@ def _runtimes_for_model(m: dict, settings: AppSettings) -> tuple[list[str], str]
                 available = ["python"]
             else:
                 available = []
-        elif engine in ("piper", "kokoro", "chatterbox", "chatterbox-turbo", "cosyvoice3-tts", "indextts", "orpheus"):
+        elif engine in ("piper", "kokoro", "chatterbox", "chatterbox-turbo", "cosyvoice3-tts", "indextts", "orpheus", "omnivoice", "voxcpm2-tts"):
             available = ["crispasr"]
         elif engine in ("xtts", "fish-audio", "fish", "kitten"):
             available = ["python"]
@@ -1618,6 +522,10 @@ def _runtimes_for_model(m: dict, settings: AppSettings) -> tuple[list[str], str]
             available = ["python"]
         elif engine in ("parakeet", "moonshine") or quant_policy == "gguf":
             available = ["crispasr"]
+    elif m.get("kind") == "live":
+        available = ["speech.cpp"]
+    elif m.get("kind") == "llm":
+        available = ["llama.cpp", "ollama"]
     default_rt = available[0] if available else ""
     preferred = (settings.model_runtimes or {}).get(m["id"], "")
     active = preferred if preferred in available else default_rt
@@ -1647,6 +555,14 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                 if quant.get("files") and all((install_dir / filename).is_file() for filename in quant["files"])
             ]
             if not installed_quants and q_id and not any(q.get("files") for q in m.get("quants", [])):
+                installed_quants = [q_id]
+        elif m["kind"] in ("live", "llm") and installed and install_dir is not None:
+            installed_quants = [
+                quant["id"]
+                for quant in m.get("quants", [])
+                if quant.get("files") and all((install_dir / filename).is_file() for filename in quant["files"])
+            ]
+            if not installed_quants and q_id:
                 installed_quants = [q_id]
         elif q_id:
             installed_quants = [q_id]
@@ -1678,10 +594,17 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
             if installed:
                 installed_quants = ["references"]
                 q_id = "references"
-        avail_rt, active_rt = _runtimes_for_model(m, settings)
+        rt_supported = _runtime_supported_for_builtin(m)
+        is_download_only = bool(m.get("download_only")) and not rt_supported
+        avail_rt, active_rt = ([], "") if is_download_only else _runtimes_for_model(m, settings)
+        app_disabled = m["id"] == "windows-sapi5" and not settings.windows_sapi5_enabled
+        if app_disabled:
+            installed, q_id, installed_quants = False, None, []
+        param_schema = default_parameter_schema_for_engine(m["engine"]) if m["kind"] in ("live", "llm") else []
         entries.append(
             CatalogModelEntry(
                 id=m["id"],
+                app_disabled=app_disabled,
                 name=m["name"],
                 kind=m["kind"],
                 engine=m["engine"],
@@ -1690,10 +613,13 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                 variant_label=m.get("variant_label", m["name"]),
                 repo_id=m["repo_id"],
                 description=m.get("description", ""),
-                runtime_supported=_runtime_supported_for_builtin(m),
+                runtime_supported=rt_supported,
+                download_only=is_download_only,
+                license_url=m.get("license_url"),
                 available_runtimes=avail_rt,
                 active_runtime=active_rt,
                 capabilities=caps,
+                parameter_schema=param_schema,
                 quants=quants,
                 installed=installed,
                 installed_quant=q_id,
@@ -1710,7 +636,7 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
     for custom in load_custom_registry(settings):
         cid = custom["id"]
         kind = custom.get("kind", "stt")
-        sub = "stt" if kind == "stt" else "tts"
+        sub = kind if kind in ("tts", "stt", "live", "llm") else "tts"
         cdir = models_root / sub / cid
         installed = cdir.is_dir() and any(
             f.is_file() and f.suffix.lower() in _ALLOWED_HF_EXTS for f in cdir.rglob("*")
@@ -1725,9 +651,14 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
         is_ct2 = kind == "stt" and (
             any(Path(f).name == "model.bin" for f in files) or (cdir / "model.bin").is_file()
         )
-        inferred_engine = stored_backend or (
-            "faster-whisper" if is_ct2 else ("qwen" if (kind == "tts" and has_gguf) else f"custom-{source}")
-        )
+        if kind == "live":
+            inferred_engine = "speech-cpp-dialogue"
+        elif kind == "llm":
+            inferred_engine = "gguf-llm"
+        else:
+            inferred_engine = stored_backend or (
+                "faster-whisper" if is_ct2 else ("qwen" if (kind == "tts" and has_gguf) else f"custom-{source}")
+            )
         if inferred_engine == "qwen3-tts":
             inferred_engine = "qwen"
         elif inferred_engine == "qwen3":
@@ -1735,9 +666,11 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
         is_crispasr_ready = bool(stored_backend) or has_gguf
         voice_mode = (
             "clone_profile"
-            if kind == "tts" and inferred_engine in {"qwen", "f5", "f5-tts", "chatterbox", "cosyvoice3-tts", "orpheus", "indextts"}
+            if (kind == "live" or (kind == "tts" and inferred_engine in {"qwen", "f5", "f5-tts", "chatterbox", "cosyvoice3-tts", "orpheus", "indextts"}))
             else "builtin_voices"
         )
+        avail_rt = ["speech.cpp"] if kind == "live" else (["llama.cpp", "ollama"] if kind == "llm" else [])
+        param_schema = default_parameter_schema_for_engine(inferred_engine) if kind in ("live", "llm") else []
         entries.append(
             CatalogModelEntry(
                 id=cid,
@@ -1749,7 +682,9 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                 variant_label=source,
                 repo_id=custom.get("repo_id", source),
                 description=f"{source}: {custom.get('repo_id', '')}",
-                runtime_supported=is_ct2 or is_crispasr_ready,
+                runtime_supported=(has_gguf if kind in ("live", "llm") else (is_ct2 or is_crispasr_ready)),
+                available_runtimes=avail_rt,
+                active_runtime=avail_rt[0] if avail_rt else "",
                 capabilities=capabilities_from_spec(
                     {
                         "engine": inferred_engine,
@@ -1759,10 +694,11 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                         "languages": [],
                     }
                 ),
+                parameter_schema=param_schema,
                 quants=[
                     QuantOption(
-                        id=source,
-                        label=f"Imported ({source})",
+                        id=str(custom.get("quant") or source),
+                        label=f"Imported ({custom.get('quant')})" if custom.get("quant") and custom.get("quant") != source else f"Imported ({source})",
                         disk_mb=int(custom.get("disk_mb", disk_mb or 500)),
                         vram_mib=int(custom.get("vram_mib", 1200)),
                         files=files,
@@ -1770,7 +706,8 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
                     )
                 ],
                 installed=installed,
-                installed_quant=source if installed else None,
+                installed_quant=str(custom.get("quant") or source) if installed else None,
+                installed_quants=[str(custom.get("quant") or source)] if installed else [],
                 install_dir=str(cdir) if installed else None,
                 external=False,
                 removable=installed and _is_within(cdir, models_root),
@@ -1784,437 +721,38 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
     return entries
 
 
-_CRISPASR_CONVERTERS: dict[str, str] = {
-    "qwen3-tts": "models/convert-qwen3-tts-to-gguf.py",
-    "f5-tts": "models/convert-f5-tts-to-gguf.py",
-    "chatterbox": "models/convert-chatterbox-to-gguf.py",
-    "cosyvoice3-tts": "models/convert-cosyvoice3-to-gguf.py",
-    "orpheus": "models/convert-orpheus-to-gguf.py",
-    "indextts": "models/convert-indextts-to-gguf.py",
-    "kokoro": "models/convert-kokoro-to-gguf.py",
-    "piper": "models/convert-piper-to-gguf.py",
-    "bark": "models/convert-bark-to-gguf.py",
-    "dia": "models/convert-dia-to-gguf.py",
-    "zonos": "models/convert-zonos-to-gguf.py",
-    "csm": "models/convert-csm-to-gguf.py",
-    "parler-tts": "models/convert-parler-to-gguf.py",
-    "outetts": "models/convert-outetts-to-gguf.py",
-    "melotts": "models/convert-melotts-to-gguf.py",
-    "pocket-tts": "models/convert-pocket-tts-to-gguf.py",
-    "supertonic": "models/convert-supertonic3-to-gguf.py",
-    "vibevoice": "models/convert-vibevoice-to-gguf.py",
-    "parakeet": "models/convert-parakeet-to-gguf.py",
-    "moonshine": "models/convert-moonshine-to-gguf.py",
-    "canary": "models/convert-canary-to-gguf.py",
-    "sensevoice": "models/convert-sensevoice-to-gguf.py",
-    "granite": "models/convert-granite-speech-to-gguf.py",
-    "voxtral": "models/convert-voxtral-to-gguf.py",
-    "cohere": "models/convert-cohere-asr-to-gguf.py",
-    "funasr": "models/convert-funasr-to-gguf.py",
-    "paraformer": "models/convert-paraformer-to-gguf.py",
-    "wav2vec2": "models/convert-wav2vec2-to-gguf.py",
-    "qwen3": "models/convert-qwen3-asr-to-gguf.py",
-}
-
-_BACKEND_KEYWORDS: tuple[tuple[str, str], ...] = (
-    ("qwen3-tts", "qwen3-tts"),
-    ("qwen3_tts", "qwen3-tts"),
-    ("qwen3-asr", "qwen3"),
-    ("f5-tts", "f5-tts"),
-    ("f5_tts", "f5-tts"),
-    ("cosyvoice3", "cosyvoice3-tts"),
-    ("cosyvoice", "cosyvoice3-tts"),
-    ("chatterbox", "chatterbox"),
-    ("orpheus", "orpheus"),
-    ("indextts", "indextts"),
-    ("index-tts", "indextts"),
-    ("kokoro", "kokoro"),
-    ("piper", "piper"),
-    ("bark", "bark"),
-    ("dia-tts", "dia"),
-    ("nari-labs/dia", "dia"),
-    ("zonos", "zonos"),
-    ("sesame/csm", "csm"),
-    ("csm-1b", "csm"),
-    ("parler", "parler-tts"),
-    ("outetts", "outetts"),
-    ("melotts", "melotts"),
-    ("pocket-tts", "pocket-tts"),
-    ("supertonic", "supertonic"),
-    ("vibevoice", "vibevoice"),
-    ("parakeet", "parakeet"),
-    ("moonshine", "moonshine"),
-    ("canary", "canary"),
-    ("sensevoice", "sensevoice"),
-    ("granite", "granite"),
-    ("voxtral", "voxtral"),
-    ("cohere", "cohere"),
-    ("funasr", "funasr"),
-    ("paraformer", "paraformer"),
-    ("wav2vec2", "wav2vec2"),
-    ("whisper", "whisper"),
-)
+def _validate_rel_dest(dest_dir: Path, rel_path: str) -> Path:
+    """Resolve a download relative path safely inside dest_dir, blocking traversal."""
+    raw = (rel_path or "").strip()
+    if not raw or raw.startswith(("/", "\\")) or ":" in raw:
+        raise ValueError(f"Unsafe target path: {rel_path}")
+    normalized = raw.replace("\\", "/")
+    parts = [p for p in normalized.split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        raise ValueError(f"Unsafe target path: {rel_path}")
+    base = dest_dir.resolve()
+    target = (base / Path(*parts)).resolve()
+    if not target.is_relative_to(base):
+        raise ValueError(f"Unsafe target path: {rel_path}")
+    return target
 
 
-def _infer_crispasr_backend(
-    repo_id: str,
-    *,
-    tags: Optional[list[str]] = None,
-    files: Optional[list[str]] = None,
-    config_json: Optional[dict[str, Any]] = None,
-) -> Optional[str]:
-    haystack_parts = [repo_id.lower()]
-    if tags:
-        haystack_parts.extend(str(t).lower() for t in tags)
-    if files:
-        haystack_parts.extend(str(f).lower() for f in files[:30])
-    if config_json:
-        for key in ("model_type", "architectures"):
-            val = config_json.get(key)
-            if isinstance(val, str):
-                haystack_parts.append(val.lower())
-            elif isinstance(val, list):
-                haystack_parts.extend(str(x).lower() for x in val)
-    haystack = " ".join(haystack_parts)
-    for kw, backend in _BACKEND_KEYWORDS:
-        if kw in haystack:
-            return backend
-    return None
 
-
-def detect_crispasr_compatibility(
-    repo_id: str,
-    *,
-    files: Optional[list[str]] = None,
-    tags: Optional[list[str]] = None,
-    config_json: Optional[dict[str, Any]] = None,
-    inspect_files_known: bool = False,
-) -> dict[str, Any]:
-    from .crispasr import list_compiled_backends
-
-    compiled = list_compiled_backends()
-    backend = _infer_crispasr_backend(repo_id, tags=tags, files=files, config_json=config_json)
-    low_repo = repo_id.lower()
-    low_tags = {str(t).lower() for t in (tags or [])}
-    gguf_files = [f for f in (files or []) if f.lower().endswith(".gguf")]
-    has_gguf = bool(gguf_files) or ("gguf" in low_repo) or ("gguf" in low_tags)
-
-    if backend and backend in compiled:
-        if has_gguf:
-            return {
-                "crispasr_ready": True,
-                "crispasr_backend": backend,
-                "crispasr_reason": f"Ready · CrispASR ({backend})",
-                "can_convert_gguf": False,
-                "convert_script": None,
-            }
-        if not inspect_files_known and "auto-download" in compiled[backend] and backend in {
-            "kokoro",
-            "piper",
-            "parakeet",
-            "moonshine",
-            "chatterbox",
-            "cosyvoice3-tts",
-            "orpheus",
-            "indextts",
-        }:
-            return {
-                "crispasr_ready": True,
-                "crispasr_backend": backend,
-                "crispasr_reason": f"Ready · CrispASR ({backend})",
-                "can_convert_gguf": False,
-                "convert_script": None,
-            }
-        script = _CRISPASR_CONVERTERS.get(backend)
-        return {
-            "crispasr_ready": False,
-            "crispasr_backend": backend,
-            "crispasr_reason": (
-                f"Not ready: falta archivo .gguf para el backend CrispASR '{backend}'"
-                + (f" (conversión disponible vía {Path(script).name})." if script else ".")
-            ),
-            "can_convert_gguf": bool(script),
-            "convert_script": script,
-        }
-
-    if inspect_files_known and gguf_files:
-        return {
-            "crispasr_ready": True,
-            "crispasr_backend": backend,
-            "crispasr_reason": f"Ready · Archivo GGUF detectado ({gguf_files[0]})",
-            "can_convert_gguf": False,
-            "convert_script": None,
-        }
-
-    return {
-        "crispasr_ready": False,
-        "crispasr_backend": backend,
-        "crispasr_reason": (
-            "Not ready: arquitectura no implementada en CrispASR o sin archivos .gguf compatibles."
-        ),
-        "can_convert_gguf": False,
-        "convert_script": None,
-    }
-
-
-def search_hf_hub(
-    kind: Literal["tts", "stt"],
-    query: str = "",
-    page: int = 1,
-    page_size: int = 6,
-    ready_only: bool = True,
-) -> HubSearchResponse:
-    safe_page = max(1, page)
-    safe_size = max(1, min(20, page_size))
-    pipeline_tag = "text-to-speech" if kind == "tts" else "automatic-speech-recognition"
-
-    api = HfApi()
-    raw_query = query.strip()
-    needed = safe_page * safe_size + 1
-
-    candidates: list[Any] = []
-    seen_ids: set[str] = set()
-
-    def _collect(search_text: Optional[str], limit: int) -> None:
-        for m in api.list_models(
-            pipeline_tag=pipeline_tag,
-            search=search_text or None,
-            sort="downloads",
-            limit=limit,
-        ):
-            rid = getattr(m, "id", "") or ""
-            if rid and rid not in seen_ids:
-                seen_ids.add(rid)
-                candidates.append(m)
-
-    if ready_only:
-        gguf_q = f"{raw_query} gguf".strip() if raw_query else "gguf"
-        _collect(gguf_q, max(needed * 3, 24))
-        if len(candidates) < needed and raw_query:
-            _collect(raw_query, max(needed * 3, 24))
-    else:
-        _collect(raw_query, max(needed * 2, 18))
-
-    annotated: list[HubModelSummary] = []
-    for m in candidates:
-        rid = getattr(m, "id", "") or ""
-        parts = rid.split("/", 1)
-        author = parts[0] if len(parts) == 2 else ""
-        short_name = parts[1] if len(parts) == 2 else rid
-        tags = [str(t) for t in (getattr(m, "tags", None) or [])[:8]]
-        compat = detect_crispasr_compatibility(rid, tags=tags, inspect_files_known=False)
-        if ready_only and not compat["crispasr_ready"]:
-            continue
-        annotated.append(
-            HubModelSummary(
-                repo_id=rid,
-                name=short_name,
-                author=author,
-                downloads=int(getattr(m, "downloads", 0) or 0),
-                likes=int(getattr(m, "likes", 0) or 0),
-                tags=tags[:6],
-                pipeline_tag=str(getattr(m, "pipeline_tag", pipeline_tag) or pipeline_tag),
-                crispasr_ready=bool(compat["crispasr_ready"]),
-                crispasr_backend=compat["crispasr_backend"],
-                crispasr_reason=str(compat["crispasr_reason"]),
-            )
-        )
-
-    start = (safe_page - 1) * safe_size
-    page_items = annotated[start : start + safe_size]
-    has_more = len(annotated) > start + safe_size
-    return HubSearchResponse(
-        kind=kind,
-        query=raw_query,
-        page=safe_page,
-        page_size=safe_size,
-        has_more=has_more,
-        items=page_items,
-    )
-
-
-def parse_hf_repo_id(url_or_id: str) -> str:
-    raw = url_or_id.strip().rstrip("/")
-    if not raw:
-        raise ValueError("Hugging Face URL or repo ID is empty.")
-    if raw.startswith(("http://", "https://")):
-        parsed = urlparse(raw)
-        if "huggingface.co" not in parsed.netloc.lower():
-            raise ValueError("URL must point to huggingface.co")
-        parts = [p for p in parsed.path.split("/") if p]
-        if len(parts) < 2:
-            raise ValueError("Could not extract owner/repo from Hugging Face URL.")
-        return f"{parts[0]}/{parts[1]}"
-    parts = [p for p in raw.split("/") if p]
-    if len(parts) != 2:
-        raise ValueError("Expected format owner/repo or https://huggingface.co/owner/repo")
-    return f"{parts[0]}/{parts[1]}"
-
-
-def inspect_hf_repo(url_or_id: str) -> HfInspectResponse:
-    repo_id = parse_hf_repo_id(url_or_id)
-    api = HfApi()
-    info = api.model_info(repo_id, files_metadata=True)
-    siblings = info.siblings or []
-
-    files: list[HfInspectFile] = []
-    for s in siblings:
-        fname = getattr(s, "rfilename", "") or ""
-        size = int(getattr(s, "size", 0) or 0)
-        low = fname.lower()
-        if low.endswith(_ALLOWED_HF_EXTS) or low in (
-            "config.json",
-            "tokenizer.json",
-            "vocabulary.txt",
-            "vocabulary.json",
-            "preprocessor_config.json",
-            "vocab.txt",
-            "vocab.json",
-        ):
-            rec = low.endswith((".gguf", ".onnx", "model.bin")) and "f32" not in low
-            files.append(
-                HfInspectFile(
-                    filename=fname,
-                    size_bytes=size,
-                    size_mb=round(size / (1024 * 1024), 1),
-                    recommended=rec,
-                )
-            )
-
-    low_repo = repo_id.lower()
-    is_tts = any(k in low_repo for k in ("tts", "xtts", "kokoro", "qwen3-tts", "bark", "f5", "fish"))
-    suggested_kind: Literal["tts", "stt"] = "tts" if is_tts else "stt"
-    suggested_name = repo_id.split("/")[-1].replace("-", " ")
-
-    config_json: Optional[dict[str, Any]] = None
-    all_names = [getattr(s, "rfilename", "") or "" for s in siblings]
-    if "config.json" in all_names:
+def _link_or_copy_file(src: Path, dst: Path) -> None:
+    """Hardlink on the same volume for instant zero-extra-disk imports; fall back to copy."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
         try:
-            with httpx.Client(follow_redirects=True, timeout=6.0) as client:
-                r = client.get(hf_hub_url(repo_id=repo_id, filename="config.json"))
-                if r.status_code < 400:
-                    parsed = r.json()
-                    if isinstance(parsed, dict):
-                        config_json = parsed
-        except Exception:
+            if src.resolve() == dst.resolve():
+                return
+        except OSError:
             pass
-
-    compat = detect_crispasr_compatibility(
-        repo_id,
-        files=all_names,
-        tags=[str(t) for t in (getattr(info, "tags", None) or [])],
-        config_json=config_json,
-        inspect_files_known=True,
-    )
-    return HfInspectResponse(
-        source="huggingface",
-        repo_id=repo_id,
-        suggested_name=suggested_name,
-        suggested_kind=suggested_kind,
-        files=files,
-        **compat,
-    )
-
-
-def _inspect_modelscope(url: str) -> HfInspectResponse:
-    parsed = urlparse(url.strip())
-    parts = [p for p in parsed.path.split("/") if p]
-    if len(parts) >= 3 and parts[0] == "models":
-        owner, repo = parts[1], parts[2]
-    elif len(parts) >= 2:
-        owner, repo = parts[0], parts[1]
-    else:
-        raise ValueError("Could not extract owner/repo from ModelScope URL.")
-
-    api_url = f"https://modelscope.cn/api/v1/models/{owner}/{repo}/repo/files?Recursive=True"
-    with httpx.Client(follow_redirects=True, timeout=20.0) as client:
-        resp = client.get(api_url)
-        resp.raise_for_status()
-        payload = resp.json()
-
-    raw_files = (payload.get("Data") or {}).get("Files") or []
-    files: list[HfInspectFile] = []
-    for item in raw_files:
-        if item.get("Type") != "blob":
-            continue
-        fpath = str(item.get("Path") or "")
-        size = int(item.get("Size") or 0)
-        low = fpath.lower()
-        if low.endswith(_ALLOWED_HF_EXTS + _META_HF_EXTS):
-            dl_url = f"https://modelscope.cn/models/{owner}/{repo}/resolve/master/{fpath}"
-            files.append(
-                HfInspectFile(
-                    filename=fpath,
-                    size_bytes=size,
-                    size_mb=round(size / (1024 * 1024), 1),
-                    recommended=low.endswith((".gguf", ".onnx", "model.bin", ".pth")),
-                    download_url=dl_url,
-                )
-            )
-    low_repo = f"{owner}/{repo}".lower()
-    is_tts = any(k in low_repo for k in ("tts", "xtts", "kokoro", "cosyvoice", "fish"))
-    compat = detect_crispasr_compatibility(
-        f"{owner}/{repo}",
-        files=[f.filename for f in files],
-        inspect_files_known=True,
-    )
-    return HfInspectResponse(
-        source="modelscope",
-        repo_id=f"{owner}/{repo}",
-        suggested_name=repo.replace("-", " "),
-        suggested_kind="tts" if is_tts else "stt",
-        files=files,
-        **compat,
-    )
-
-
-def _inspect_direct_url(url: str) -> HfInspectResponse:
-    clean = url.strip()
-    parsed = urlparse(clean)
-    fname = Path(unquote(parsed.path)).name or "model.bin"
-    size = 0
+    if dst.is_file():
+        dst.unlink()
     try:
-        with httpx.Client(follow_redirects=True, timeout=15.0) as client:
-            r = client.head(clean)
-            if r.status_code < 400:
-                size = int(r.headers.get("content-length") or 0)
-    except Exception:
-        pass
-
-    low = fname.lower()
-    is_tts = any(k in clean.lower() for k in ("tts", "qwen", "xtts", "kokoro", "fish"))
-    compat = detect_crispasr_compatibility(clean, files=[fname], inspect_files_known=True)
-    return HfInspectResponse(
-        source="direct",
-        repo_id=clean,
-        suggested_name=Path(fname).stem.replace("-", " "),
-        suggested_kind="tts" if is_tts else "stt",
-        files=[
-            HfInspectFile(
-                filename=fname,
-                size_bytes=size,
-                size_mb=round(size / (1024 * 1024), 1),
-                recommended=True,
-                download_url=clean,
-            )
-        ],
-        **compat,
-    )
-
-
-def inspect_model_url(url_or_id: str) -> HfInspectResponse:
-    raw = url_or_id.strip()
-    if not raw:
-        raise ValueError("Model URL is empty.")
-    low = raw.lower()
-    if low.startswith(("http://", "https://")):
-        host = urlparse(raw).netloc.lower()
-        if "huggingface.co" in host:
-            return inspect_hf_repo(raw)
-        if "modelscope.cn" in host:
-            return _inspect_modelscope(raw)
-        return _inspect_direct_url(raw)
-    return inspect_hf_repo(raw)
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
 
 
 def import_local_model(
@@ -2222,38 +760,83 @@ def import_local_model(
     *,
     source_path: str,
     name: str,
-    kind: Literal["tts", "stt"],
+    kind: ModelKind,
 ) -> CatalogModelEntry:
     src = Path(source_path.strip()).expanduser().resolve()
     if not src.exists():
         raise FileNotFoundError(f"Path not found: {src}")
 
-    clean_id = _slugify(name or src.stem)
+    # Auto-install the required self-contained runtime in the background for end users.
+    try:
+        from .runtimes import runtime_manager
+
+        if kind == "live" and not runtime_manager.is_installed("speech.cpp"):
+            runtime_manager.start_install("speech.cpp")
+        elif kind == "llm" and not runtime_manager.is_installed("llama.cpp"):
+            runtime_manager.start_install("llama.cpp")
+    except Exception:
+        pass
+
     models_root = resolved_models_dir(settings)
-    sub = "stt" if kind == "stt" else "tts"
+
+    # Recognize single-file weights matching a built-in catalog quant so importing
+    # activates the existing catalog card instead of duplicating it as a custom entry.
+    if src.is_file():
+        src_name_l = src.name.lower()
+        for m in BUILTIN_MODELS:
+            if m.get("kind") != kind:
+                continue
+            for q in m.get("quants", []):
+                q_files = q.get("files") or []
+                if len(q_files) == 1 and q_files[0].lower() == src_name_l:
+                    if kind in ("stt", "live", "llm"):
+                        dest_dir = models_root / kind / m["id"]
+                    else:
+                        dn = m.get("dir_names", [m["id"]])[0]
+                        dest_dir = models_root / "tts" / dn
+                    canonical_name = q_files[0]
+                    _link_or_copy_file(src, dest_dir / canonical_name)
+                    _meta_file(dest_dir).write_text(
+                        json.dumps(
+                            {
+                                "repo_id": m["repo_id"],
+                                "quant": q["id"],
+                                "files": [canonical_name],
+                            },
+                            indent=2,
+                        ),
+                        encoding="utf-8",
+                    )
+                    cat = build_catalog(settings)
+                    entry = next((item for item in cat if item.id == m["id"]), None)
+                    assert entry is not None
+                    return entry
+
+    clean_id = _slugify(name or src.stem)
+    sub = kind if kind in ("tts", "stt", "live", "llm") else "tts"
     dest_dir = models_root / sub / clean_id
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     copied_files: list[str] = []
     if src.is_file():
         dst = dest_dir / src.name
-        shutil.copy2(src, dst)
+        _link_or_copy_file(src, dst)
         copied_files.append(src.name)
     else:
         for item in src.rglob("*"):
             if item.is_file():
                 rel = item.relative_to(src)
                 dst = dest_dir / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(item, dst)
+                _link_or_copy_file(item, dst)
                 copied_files.append(rel.as_posix())
 
     if not copied_files:
         raise ValueError("Selected folder contains no files.")
 
+    quant_id = (_extract_quant_label(src.name) if src.is_file() else "") or "local"
     disk_mb = _dir_size_mb(dest_dir)
     _meta_file(dest_dir).write_text(
-        json.dumps({"source": "local", "quant": "local", "files": copied_files}, indent=2),
+        json.dumps({"source": "local", "quant": quant_id, "files": copied_files}, indent=2),
         encoding="utf-8",
     )
 
@@ -2264,10 +847,11 @@ def import_local_model(
             "name": (name or src.stem).strip(),
             "kind": kind,
             "source": "local",
+            "quant": quant_id,
             "repo_id": str(src),
             "files": copied_files,
             "disk_mb": disk_mb,
-            "vram_mib": 1200 if kind == "tts" else 800,
+            "vram_mib": 4600 if kind == "live" else (2800 if kind == "llm" else (1200 if kind == "tts" else 800)),
         }
     )
     save_custom_registry(settings, reg)
@@ -2393,12 +977,17 @@ class DownloadManager:
         if entry is None:
             raise ValueError(f"Unknown built-in model: {model_id}")
 
-        if not _runtime_supported_for_builtin(entry):
+        if not entry.get("download_only") and entry.get("engine") not in ("parakeet-redux", "phonon2") and not _runtime_supported_for_builtin(entry):
             raise ValueError(
                 f"Model {model_id} has no compatible local runtime yet."
             )
 
         quants = entry.get("quants", [])
+        if entry.get("engine") in ("parakeet-redux", "phonon2") and quant_id is not None:
+            if not any(q["id"] == quant_id for q in quants):
+                raise ValueError("Unsupported pinned STT quantization.")
+        if model_id == "haru-122b-preview" and not any(q["id"] == quant_id for q in quants):
+            raise ValueError("Choose the exact Haru 122B weight variant before downloading.")
         chosen = next((q for q in quants if q["id"] == quant_id), None) or next(
             (q for q in quants if q.get("recommended")), quants[0]
         )
@@ -2421,11 +1010,24 @@ class DownloadManager:
             chosen = {**chosen, "id": chosen["id"], "files": explicit_files}
 
         models_root = resolved_models_dir(settings)
-        if entry["kind"] == "stt":
-            dest_dir = models_root / "stt" / model_id
+        if entry["kind"] in ("stt", "live", "llm"):
+            dest_dir = models_root / entry["kind"] / model_id
         else:
             dn = entry.get("dir_names", [model_id])[0]
             dest_dir = models_root / "tts" / dn
+
+        # Auto-install the required self-contained runtime in the background for end users.
+        try:
+            from .runtimes import runtime_manager
+
+            if entry["kind"] == "live" and not entry.get("download_only") and not runtime_manager.is_installed("speech.cpp"):
+                runtime_manager.start_install("speech.cpp")
+            elif entry["kind"] == "llm" and not entry.get("download_only") and not runtime_manager.is_installed("llama.cpp"):
+                runtime_manager.start_install("llama.cpp")
+            elif entry.get("engine") == "phonon-40m-es" and not runtime_manager.is_installed("ptts"):
+                runtime_manager.start_install("ptts")
+        except Exception:
+            pass
 
         return self._enqueue(
             model_id=model_id,
@@ -2437,6 +1039,8 @@ class DownloadManager:
             explicit_files=explicit_files,
             engine=entry["engine"],
             direct_urls=dict(entry.get("direct_urls") or {}),
+            revision=entry.get("revision"),
+            asset_sha256=dict(entry.get("asset_sha256") or {}),
         )
 
     def start_url_download(
@@ -2446,16 +1050,21 @@ class DownloadManager:
         source: Literal["huggingface", "modelscope", "direct"] = "huggingface",
         repo_id: str,
         name: str,
-        kind: Literal["tts", "stt"],
+        kind: ModelKind,
         selected_files: list[str],
         direct_urls: Optional[dict[str, str]] = None,
         crispasr_backend: Optional[str] = None,
         convert_to_gguf: bool = False,
         convert_script: Optional[str] = None,
     ) -> DownloadJob:
+        if convert_to_gguf or convert_script:
+            if convert_script:
+                convert_script = _validate_converter_script(convert_script)
+            elif convert_to_gguf:
+                raise ValueError("Missing converter script for GGUF conversion.")
         clean_id = _slugify(name or repo_id.split("/")[-1])
         models_root = resolved_models_dir(settings)
-        sub = "stt" if kind == "stt" else "tts"
+        sub = kind if kind in ("tts", "stt", "live", "llm") else "tts"
         dest_dir = models_root / sub / clean_id
 
         reg = [r for r in load_custom_registry(settings) if r.get("id") != clean_id]
@@ -2469,10 +1078,20 @@ class DownloadManager:
                 "files": selected_files,
                 "crispasr_backend": crispasr_backend or "",
                 "disk_mb": 0,
-                "vram_mib": 1200 if kind == "tts" else 800,
+                "vram_mib": 4600 if kind == "live" else (2800 if kind == "llm" else (1200 if kind == "tts" else 800)),
             }
         )
         save_custom_registry(settings, reg)
+
+        try:
+            from .runtimes import runtime_manager
+
+            if kind == "live" and not runtime_manager.is_installed("speech.cpp"):
+                runtime_manager.start_install("speech.cpp")
+            elif kind == "llm" and not runtime_manager.is_installed("llama.cpp"):
+                runtime_manager.start_install("llama.cpp")
+        except Exception:
+            pass
 
         return self._enqueue(
             model_id=clean_id,
@@ -2482,7 +1101,7 @@ class DownloadManager:
             repo_id=repo_id,
             dest_dir=dest_dir,
             explicit_files=selected_files,
-            engine=crispasr_backend or f"custom-{source}",
+            engine=crispasr_backend or ("speech-cpp-dialogue" if kind == "live" else ("gguf-llm" if kind == "llm" else f"custom-{source}")),
             direct_urls=direct_urls or {},
             convert_script=convert_script if convert_to_gguf else None,
         )
@@ -2494,7 +1113,7 @@ class DownloadManager:
         *,
         repo_id: str,
         name: str,
-        kind: Literal["tts", "stt"],
+        kind: ModelKind,
         selected_files: list[str],
     ) -> DownloadJob:
         return self.start_url_download(
@@ -2511,7 +1130,7 @@ class DownloadManager:
         *,
         model_id: str,
         name: str,
-        kind: Literal["tts", "stt"],
+        kind: ModelKind,
         quant: str,
         repo_id: str,
         dest_dir: Path,
@@ -2519,6 +1138,8 @@ class DownloadManager:
         engine: str,
         direct_urls: dict[str, str],
         convert_script: Optional[str] = None,
+        revision: Optional[str] = None,
+        asset_sha256: Optional[dict[str, str]] = None,
     ) -> DownloadJob:
         with self._lock:
             for existing in self._jobs.values():
@@ -2541,7 +1162,7 @@ class DownloadManager:
 
         t = threading.Thread(
             target=self._run_job,
-            args=(job_id, repo_id, dest_dir, explicit_files, engine, quant, direct_urls, ev, convert_script),
+            args=(job_id, repo_id, dest_dir, explicit_files, engine, quant, direct_urls, ev, convert_script, revision, asset_sha256),
             daemon=True,
         )
         t.start()
@@ -2558,6 +1179,8 @@ class DownloadManager:
         direct_urls: dict[str, str],
         cancel_ev: threading.Event,
         convert_script: Optional[str] = None,
+        revision: Optional[str] = None,
+        asset_sha256: Optional[dict[str, str]] = None,
     ) -> None:
         part_files: list[Path] = []
         last_milestone = 0
@@ -2585,7 +1208,7 @@ class DownloadManager:
                 target_files = explicit_files or list(direct_urls.keys())
             else:
                 api = HfApi()
-                info = api.model_info(repo_id, files_metadata=True)
+                info = api.model_info(repo_id, files_metadata=True, **({"revision": revision} if revision else {}))
                 all_repo_files: list[str] = []
                 for s in info.siblings or []:
                     rf = getattr(s, "rfilename", "") or ""
@@ -2621,15 +1244,17 @@ class DownloadManager:
                     if cancel_ev.is_set():
                         raise _DownloadCancelled()
 
-                    out_path = dest_dir / rel_path
+                    out_path = _validate_rel_dest(dest_dir, rel_path)
                     out_path.parent.mkdir(parents=True, exist_ok=True)
-                    if out_path.is_file() and size_map.get(rel_path, 0) > 0 and out_path.stat().st_size == size_map[rel_path]:
+                    expected = (asset_sha256 or {}).get(rel_path)
+                    if not expected and out_path.is_file() and size_map.get(rel_path, 0) > 0 and out_path.stat().st_size == size_map[rel_path]:
                         downloaded_so_far += out_path.stat().st_size
                         continue
 
                     part_path = out_path.with_name(out_path.name + ".part")
                     part_files.append(part_path)
-                    url = direct_urls.get(rel_path) or hf_hub_url(repo_id=repo_id, filename=rel_path)
+                    url = direct_urls.get(rel_path) or hf_hub_url(repo_id=repo_id, filename=rel_path, **({"revision": revision} if revision else {}))
+                    digest = sha256() if expected else None
 
                     with self._lock:
                         self._jobs[job_id].current_file = Path(rel_path).name
@@ -2647,12 +1272,16 @@ class DownloadManager:
                                 if cancel_ev.is_set():
                                     raise _DownloadCancelled()
                                 fh.write(chunk)
+                                if digest is not None:
+                                    digest.update(chunk)
                                 downloaded_so_far += len(chunk)
                                 pct = min(99, int((downloaded_so_far * 100) / max(total_bytes, 1)))
                                 with self._lock:
                                     self._jobs[job_id].downloaded_bytes = downloaded_so_far
                                     self._jobs[job_id].progress = pct
 
+                    if digest is not None and digest.hexdigest() != expected:
+                        raise ValueError(f"SHA-256 mismatch for {rel_path}")
                     if part_path.exists():
                         part_path.replace(out_path)
 
@@ -2662,12 +1291,13 @@ class DownloadManager:
             )
 
             if convert_script:
+                safe_script = _validate_converter_script(convert_script)
                 with self._lock:
-                    self._jobs[job_id].current_file = f"Converting ({Path(convert_script).name})..."
+                    self._jobs[job_id].current_file = f"Converting ({Path(safe_script).name})..."
                 conv_dir = DEFAULT_TMP_DIR / "converters"
                 conv_dir.mkdir(parents=True, exist_ok=True)
-                script_path = conv_dir / Path(convert_script).name
-                raw_url = f"https://raw.githubusercontent.com/CrispStrobe/CrispASR/main/{convert_script.lstrip('/')}"
+                script_path = conv_dir / Path(safe_script).name
+                raw_url = f"https://raw.githubusercontent.com/CrispStrobe/CrispASR/main/{safe_script}"
                 with httpx.Client(follow_redirects=True, timeout=30.0) as client:
                     resp = client.get(raw_url)
                     resp.raise_for_status()

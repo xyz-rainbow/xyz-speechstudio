@@ -60,6 +60,7 @@ import type {
 import { evaluatePersonaAgainstCatalog } from "../utils/personaCompatibility";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
+import "./persona-surface.css";
 
 interface PersonaViewProps {
   baseUrl: string;
@@ -330,14 +331,14 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
   );
 
   const handleSaveSourceConfig = () => {
-    if (modeDraft === "remote_k3s") {
+    if (modeDraft === "remote") {
       const check = validatePersonaLibraryUrl(urlDraft);
       if (!check.valid) {
         setError(check.error || t("persona.invalidUrl"));
         return;
       }
       const saved = savePersonaConfig({
-        source_mode: "remote_k3s",
+        source_mode: "remote",
         library_url: check.normalized,
         auth_token_header: authDraft.trim() || undefined,
       });
@@ -600,11 +601,11 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-2.5 pb-4">
-      <GlassCard className="p-3 flex flex-col gap-2.5">
+    <div className="persona-frame flex flex-col gap-2.5 pb-4">
+      <GlassCard translucent className="persona-surface persona-toolbar p-3 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Compass className="w-4 h-4 text-purple-400 shrink-0" />
+            <Compass className="w-4 h-4 persona-mark shrink-0" />
             <h1 className="text-sm font-semibold">{t("persona.title")}</h1>
             <button
               type="button"
@@ -613,27 +614,27 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
               className="rounded-full px-2 py-0.5 text-[10px] font-mono border truncate max-w-[200px] transition-colors hover:brightness-110"
               style={{
                 borderColor:
-                  config.source_mode === "remote_k3s"
+                  config.source_mode === "remote"
                     ? "rgba(6, 182, 212, 0.45)"
                     : sourceWarning === "local_pack"
                       ? "rgba(16, 185, 129, 0.45)"
                       : "rgba(245, 158, 11, 0.45)",
                 color:
-                  config.source_mode === "remote_k3s"
+                  config.source_mode === "remote"
                     ? "#67e8f9"
                     : sourceWarning === "local_pack"
                       ? "#6ee7b7"
                       : "#fcd34d",
                 backgroundColor:
-                  config.source_mode === "remote_k3s"
+                  config.source_mode === "remote"
                     ? "rgba(6, 182, 212, 0.1)"
                     : sourceWarning === "local_pack"
                       ? "rgba(16, 185, 129, 0.1)"
                       : "rgba(245, 158, 11, 0.1)",
               }}
             >
-              {config.source_mode === "remote_k3s"
-                ? `${t("persona.sourceK3sBadge")}: ${config.library_url || "—"}`
+              {config.source_mode === "remote"
+                ? `${t("persona.sourceRemoteBadge")}: ${config.library_url || "—"}`
                 : sourceWarning === "local_pack"
                   ? t("models.local")
                   : t("persona.sourcePreviewBadge")}
@@ -716,15 +717,15 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setModeDraft("remote_k3s")}
+                  onClick={() => setModeDraft("remote")}
                   className={clsx(
                     "rounded-lg border px-2.5 py-1 text-[11px] font-medium",
-                    modeDraft === "remote_k3s"
+                    modeDraft === "remote"
                       ? "border-cyan-400/60 text-cyan-200 bg-cyan-500/15"
                       : "border-white/10"
                   )}
                 >
-                  {t("persona.modeRemoteK3s")}
+                  {t("persona.modeRemote")}
                 </button>
               </div>
             </div>
@@ -737,7 +738,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 <input
                   value={urlDraft}
                   onChange={(e) => setUrlDraft(e.target.value)}
-                  placeholder="https://persona.k3s.local"
+                  placeholder="https://huggingface.co/datasets/owner/personas"
                   className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
                   style={{
                     backgroundColor: "var(--bg-input)",
@@ -784,7 +785,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 {t("persona.testConnection")}
               </button>
               <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                {t("persona.k3sNotDeployedHint")}
+                {t("persona.remoteNotDeployedHint")}
               </span>
             </div>
 
@@ -899,7 +900,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
             >
               {t("persona.retry")}
             </button>
-            {config.source_mode === "remote_k3s" && (
+            {config.source_mode === "remote" && (
               <button
                 type="button"
                 onClick={handleResetToPreview}
@@ -946,7 +947,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
       )}
 
       {!loading && !error && filteredItems.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="persona-catalog-grid grid grid-cols-1 items-start gap-3">
           {filteredItems.map((persona) => {
             const installStatus = resolvePersonaInstallStatus(persona, profiles);
             const demoOnly = isPersonaDemoOnly(persona, config.source_mode);
@@ -970,11 +971,11 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
               : `${compat.active.label}: ${t("persona.statusUnsupported")}`;
 
             return (
-              <GlassCard key={persona.id} className="p-4 flex flex-col gap-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-sm">{persona.name}</span>
+              <GlassCard translucent key={persona.id} className="persona-surface persona-card min-w-0 w-full p-3 flex flex-col gap-2">
+                <div className="persona-card-heading flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
+                  <div className="persona-card-identity min-w-0">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <h2 className="persona-card-name min-w-0 font-semibold text-sm">{persona.name}</h2>
                       <span className="rounded-full px-2 py-0.5 text-[10px] font-mono border border-white/10">
                         {persona.language} · {persona.locale}
                       </span>
@@ -993,7 +994,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                           : t("persona.origin_shared")}
                       </span>
                     </div>
-                    <div className="text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                    <div className="persona-card-spec text-[11px]" style={{ color: "var(--text-muted)" }}>
                       {persona.author} · v{persona.version} · {persona.audio.format.toUpperCase()}{" "}
                       {(persona.audio.sample_rate_hz / 1000).toFixed(1).replace(/\.0$/, "")} kHz ·{" "}
                       {persona.audio.channels === 1 ? "mono" : `${persona.audio.channels}ch`} ·{" "}
@@ -1012,10 +1013,6 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                     </span>
                   ) : null}
                 </div>
-
-                <p className="text-xs line-clamp-2" style={{ color: "var(--text-secondary)" }}>
-                  {persona.description}
-                </p>
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
@@ -1037,6 +1034,10 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                     </span>
                   ))}
                 </div>
+
+                <p className="persona-card-description text-xs" style={{ color: "var(--text-secondary)" }}>
+                  {persona.description}
+                </p>
 
                 {prog && (
                   <div className="flex flex-col gap-1">
@@ -1063,7 +1064,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-1.5 mt-auto pt-1">
+                <div className="persona-card-actions flex flex-wrap items-center gap-1.5">
                   {(persona.audio.preview_url || persona.audio.local_path) && baseUrl && (
                     <button
                       type="button"
@@ -1082,17 +1083,6 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                       )}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setDetailPersona(persona)}
-                    className="rounded-xl border px-2.5 py-1 text-xs font-medium hover:border-cyan-400/50"
-                    style={{
-                      borderColor: "var(--border-glass)",
-                      backgroundColor: "var(--bg-elevated)",
-                    }}
-                  >
-                    {t("persona.detailsBtn")}
-                  </button>
 
                   {installStatus.installed && installStatus.profileId ? (
                     <button
@@ -1126,6 +1116,17 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                       {t("persona.downloadBtn")}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setDetailPersona(persona)}
+                    className="persona-card-details rounded-xl border px-2.5 py-1 text-xs font-medium hover:border-cyan-400/50"
+                    style={{
+                      borderColor: "var(--border-glass)",
+                      backgroundColor: "var(--bg-elevated)",
+                    }}
+                  >
+                    {t("persona.detailsBtn")}
+                  </button>
                 </div>
               </GlassCard>
             );
@@ -1134,7 +1135,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
       )}
 
       {localDrafts.length > 0 && (
-        <GlassCard className="p-4 flex flex-col gap-2">
+        <GlassCard translucent className="persona-surface p-3 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-semibold">{t("persona.localDraftsTitle")}</h2>
             <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>

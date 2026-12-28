@@ -1,0 +1,9 @@
+.subtitles-studio{container-type:inline-size}
+.subtitles-studio.glass-card-translucent{background-color:color-mix(in srgb,var(--bg-surface) 62%,transparent)}
+.subtitles-studio .subtitles-model button{max-width:100%}
+.subtitles-studio :is(button,input,select):focus-visible{outline:2px solid var(--accent-secondary);outline-offset:1px}
+@container(max-width:430px){
+  .subtitles-studio .subtitles-model,.subtitles-studio .subtitles-source{flex-basis:100%}
+  .subtitles-studio .subtitles-model button{min-width:0}
+  .subtitles-studio .subtitles-source-label{display:none}
+}

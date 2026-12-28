@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -28,7 +29,38 @@ from pydantic import BaseModel
 
 from . import chunking, downloader, external_providers, history, profiles, updates
 from . import __version__
-from .api_access import DESKTOP_ORIGINS, DEV_ORIGIN_PATTERN, DesktopAccessMiddleware
+from .catalog_capabilities import ModelKind
+from .api_access import (
+    DESKTOP_ORIGINS,
+    DEV_ORIGIN_PATTERN,
+    DesktopAccessMiddleware,
+    require_bearer_for_non_loopback as _require_bearer_for_non_loopback,
+)
+from .schemas import (
+    CaptionsLockRequest,
+    CreateProfileRequest,
+    DownloadModelRequest,
+    FragmentProfileRequest,
+    HfInspectRequest,
+    HfInstallRequest,
+    LoadQwenRequest,
+    LoadSttRequest,
+    LocalImportRequest,
+    LoquendoInstallRequest,
+    ModelRuntimeRequest,
+    SaveAsRequest,
+    SliceAudioRequest,
+    SpeechRequest,
+    SynthesizeRequest,
+    TranscribeFileRequest,
+    TrimProfileRequest,
+    TtsPlanRequest,
+    UninstallLanguageRequest,
+    UpdateCurrentRequest,
+    UpdateProfileRequest,
+    UrlInstallRequest,
+    WindowsSapiAvailability,
+)
 from .config import (
     APP_ROOT,
     DEFAULT_PROFILES_DIR,
@@ -53,152 +85,6 @@ supervisor = WorkerSupervisor()
 runtime_info = {"port": 0, "pid": os.getpid(), "host": "127.0.0.1"}
 
 
-class CaptionsLockRequest(BaseModel):
-    active: bool
-
-
-class LoadQwenRequest(BaseModel):
-    model_id: Optional[str] = None
-    device: Optional[Literal["gpu", "cpu"]] = None
-    force_stop_captions: bool = False
-
-
-class DownloadModelRequest(BaseModel):
-    model_id: str
-    quant_id: Optional[str] = None
-
-
-class HfInspectRequest(BaseModel):
-    url: str
-
-
-class HfInstallRequest(BaseModel):
-    repo_id: str
-    name: str
-    kind: Literal["tts", "stt"] = "stt"
-    files: list[str]
-
-
-class UrlInstallRequest(BaseModel):
-    source: Literal["huggingface", "modelscope", "direct"] = "huggingface"
-    repo_id: str
-    name: str
-    kind: Literal["tts", "stt"] = "stt"
-    files: list[str]
-    direct_urls: dict[str, str] = {}
-    crispasr_ready: bool = False
-    crispasr_backend: Optional[str] = None
-    convert_to_gguf: bool = False
-    convert_script: Optional[str] = None
-
-
-class LocalImportRequest(BaseModel):
-    source_path: str
-    name: str
-    kind: Literal["tts", "stt"] = "stt"
-
-
-class LoadSttRequest(BaseModel):
-    model_id: Optional[str] = None
-    device: Optional[Literal["gpu", "cpu"]] = None
-    force_stop_captions: bool = False
-
-
-class CreateProfileRequest(BaseModel):
-    name: str
-    language: str = "Spanish"
-    engine: Literal[
-        "qwen",
-        "xtts",
-        "f5",
-        "fish",
-        "chatterbox",
-        "chatterbox-turbo",
-        "cosyvoice3-tts",
-        "orpheus",
-        "indextts",
-    ] = "qwen"
-    ref_audio_path: str = ""
-    ref_text: str = ""
-    build_voice: bool = True
-    force_stop_captions: bool = False
-
-
-class UpdateProfileRequest(BaseModel):
-    name: Optional[str] = None
-    language: Optional[str] = None
-    engine: Optional[
-        Literal[
-            "qwen",
-            "xtts",
-            "f5",
-            "fish",
-            "chatterbox",
-            "chatterbox-turbo",
-            "cosyvoice3-tts",
-            "orpheus",
-            "indextts",
-        ]
-    ] = None
-    ref_audio_path: Optional[str] = None
-    ref_text: Optional[str] = None
-    rebuild_voice: bool = False
-    force_stop_captions: bool = False
-
-
-class TrimProfileRequest(BaseModel):
-    max_seconds: float = 12.0
-
-
-class FragmentProfileRequest(BaseModel):
-    start_s: float = 0.0
-    end_s: float = 12.0
-    ref_text: Optional[str] = None
-
-
-class SliceAudioRequest(BaseModel):
-    audio_path: str
-    start_s: float = 0.0
-    end_s: float = 12.0
-
-
-class ModelRuntimeRequest(BaseModel):
-    runtime: Literal["crispasr", "python"]
-
-
-class SynthesizeRequest(BaseModel):
-    profile_id: str
-    text: str
-    language: Optional[str] = None
-    voice: Optional[str] = None
-    mode: Literal["play", "wav"] = "play"
-    seed: int = -1
-    force_stop_captions: bool = False
-
-
-class TranscribeFileRequest(BaseModel):
-    audio_path: str
-    language: Optional[str] = None
-    model_id: Optional[str] = None
-
-
-class SaveAsRequest(BaseModel):
-    dest_path: str
-
-
-class UpdateCurrentRequest(BaseModel):
-    current: str = ""
-
-
-class SpeechRequest(BaseModel):
-    model: str = "qwen3-1.7b"
-    input: str
-    voice: str = "mario"
-    response_format: str = "wav"
-    language: Optional[str] = None
-    seed: int = -1
-
-
 def fire_toast(title: str, message: str, progress: Optional[int] = None) -> None:
     from .toasts import deliver
 
@@ -214,22 +100,8 @@ def _verify_local_api_access(request: Request, settings: AppSettings) -> None:
     token = settings.api_bearer_token.strip()
     if token:
         auth = request.headers.get("authorization", "")
-        if auth != f"Bearer {token}":
+        if not hmac.compare_digest(auth, f"Bearer {token}"):
             raise HTTPException(status_code=401, detail="Invalid or missing Bearer token.")
-
-
-def _require_bearer_for_non_loopback(request: Request, settings: AppSettings) -> None:
-    """When bound on 0.0.0.0, LAN clients must present the configured Bearer token.
-
-    Loopback UI (Tauri → 127.0.0.1) stays unauthenticated so the tray/badge keep working.
-    """
-    client = (request.client.host if request.client else "") or ""
-    if client in {"127.0.0.1", "::1", "localhost"}:
-        return
-    token = settings.api_bearer_token.strip()
-    auth = request.headers.get("authorization", "")
-    if not token or auth != f"Bearer {token}":
-        raise HTTPException(status_code=401, detail="Invalid or missing Bearer token.")
 
 
 def _find_endpoint(settings: AppSettings, ep_id: str) -> external_providers.ExternalEndpointConfig:
@@ -246,6 +118,50 @@ def resolve_qwen_gguf(settings: AppSettings, model_id: Optional[str] = None) -> 
         raise HTTPException(status_code=404, detail=str(exc))
 
 
+def _ensure_http_worker_loaded(
+    *,
+    family: str,
+    label: str,
+    resolved_id: str,
+    device: str,
+    vram_est_mib: int,
+    load_payload: dict,
+    timeout_s: float = 240.0,
+    force_stop_captions: bool = False,
+    check_vram: bool = True,
+) -> WorkerHandle:
+    existing = supervisor.active_workers.get(family)
+    if existing and existing.process.poll() is None and existing.device == device and existing.model_id == resolved_id:
+        return existing
+    if existing and existing.process.poll() is None:
+        supervisor.eject(family)
+    if check_vram:
+        total_mib, free_mib = query_nvidia_vram()
+        supervisor.ensure_vram_or_evict(
+            target_family=family,
+            device=device,
+            vram_est_mib=vram_est_mib,
+            free_vram_mib=free_mib,
+            total_vram_mib=total_mib,
+            force_stop_captions=force_stop_captions,
+        )
+    handle = supervisor.spawn_worker(
+        family=family,
+        model_id=resolved_id,
+        device=device,
+        vram_est_mib=vram_est_mib,
+    )
+    with httpx.Client(timeout=timeout_s) as client:
+        resp = client.post(
+            f"http://127.0.0.1:{handle.port}/load",
+            json=load_payload,
+        )
+        if resp.status_code >= 400:
+            supervisor.eject(family)
+            raise HTTPException(status_code=500, detail=f"{label} worker load failed: {resp.text}")
+    return handle
+
+
 def ensure_qwen_loaded(
     *,
     model_id: Optional[str] = None,
@@ -258,40 +174,17 @@ def ensure_qwen_loaded(
     if (target_req or "").strip().startswith("xyz-ioquendo"):
         target_req = "qwen3-1.7b-base-Q4_K_M"
     talker, codec, resolved_id = resolve_qwen_gguf(settings, model_id=target_req)
-
-    existing = supervisor.active_workers.get("qwen")
-    if existing and existing.process.poll() is None and existing.device == dev and existing.model_id == resolved_id:
-        return existing
-
-    if existing and existing.process.poll() is None:
-        supervisor.eject("qwen")
-
-    total_mib, free_mib = query_nvidia_vram()
     vram_est = 1600 if "0.6b" in resolved_id else 3300
-    supervisor.ensure_vram_or_evict(
-        target_family="qwen",
+    return _ensure_http_worker_loaded(
+        family="qwen",
+        label="Qwen",
+        resolved_id=resolved_id,
         device=dev,
         vram_est_mib=vram_est,
-        free_vram_mib=free_mib,
-        total_vram_mib=total_mib,
+        load_payload={"talker_path": str(talker), "codec_path": str(codec)},
+        timeout_s=180.0,
         force_stop_captions=force_stop_captions,
     )
-
-    handle = supervisor.spawn_worker(
-        family="qwen",
-        model_id=resolved_id,
-        device=dev,
-        vram_est_mib=vram_est,
-    )
-    with httpx.Client(timeout=180.0) as client:
-        resp = client.post(
-            f"http://127.0.0.1:{handle.port}/load",
-            json={"talker_path": str(talker), "codec_path": str(codec)},
-        )
-        if resp.status_code >= 400:
-            supervisor.eject("qwen")
-            raise HTTPException(status_code=500, detail=f"Qwen worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_xtts_loaded(
@@ -309,45 +202,16 @@ def ensure_xtts_loaded(
         model_dir, resolved_id = downloader.resolve_xtts_dir(settings, model_id=requested)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-
-    existing = supervisor.active_workers.get("xtts")
-    if (
-        existing
-        and existing.process.poll() is None
-        and existing.device == dev
-        and existing.model_id == resolved_id
-    ):
-        return existing
-
-    if existing and existing.process.poll() is None:
-        supervisor.eject("xtts")
-
-    total_mib, free_mib = query_nvidia_vram()
-    vram_est = 2300
-    supervisor.ensure_vram_or_evict(
-        target_family="xtts",
+    return _ensure_http_worker_loaded(
+        family="xtts",
+        label="XTTS",
+        resolved_id=resolved_id,
         device=dev,
-        vram_est_mib=vram_est,
-        free_vram_mib=free_mib,
-        total_vram_mib=total_mib,
+        vram_est_mib=2300,
+        load_payload={"model_dir": str(model_dir)},
+        timeout_s=300.0,
         force_stop_captions=force_stop_captions,
     )
-
-    handle = supervisor.spawn_worker(
-        family="xtts",
-        model_id=resolved_id,
-        device=dev,
-        vram_est_mib=vram_est,
-    )
-    with httpx.Client(timeout=300.0) as client:
-        resp = client.post(
-            f"http://127.0.0.1:{handle.port}/load",
-            json={"model_dir": str(model_dir)},
-        )
-        if resp.status_code >= 400:
-            supervisor.eject("xtts")
-            raise HTTPException(status_code=500, detail=f"XTTS worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_f5_loaded(
@@ -363,36 +227,16 @@ def ensure_f5_loaded(
     )
     if entry is None or not entry.install_dir:
         raise FileNotFoundError("F5-TTS model is not installed. Download it from Models.")
-    resolved_id = entry.id
-    model_dir = Path(entry.install_dir)
-
-    existing = supervisor.active_workers.get("f5")
-    if existing and existing.process.poll() is None and existing.device == dev and existing.model_id == resolved_id:
-        return existing
-    if existing and existing.process.poll() is None:
-        supervisor.eject("f5")
-
-    total_mib, free_mib = query_nvidia_vram()
-    supervisor.ensure_vram_or_evict(
-        target_family="f5",
+    return _ensure_http_worker_loaded(
+        family="f5",
+        label="F5-TTS",
+        resolved_id=entry.id,
         device=dev,
         vram_est_mib=2400,
-        free_vram_mib=free_mib,
-        total_vram_mib=total_mib,
+        load_payload={"model_dir": str(Path(entry.install_dir))},
+        timeout_s=240.0,
         force_stop_captions=force_stop_captions,
     )
-    handle = supervisor.spawn_worker(
-        family="f5",
-        model_id=resolved_id,
-        device=dev,
-        vram_est_mib=2400,
-    )
-    with httpx.Client(timeout=240.0) as client:
-        resp = client.post(f"http://127.0.0.1:{handle.port}/load", json={"model_dir": str(model_dir)})
-        if resp.status_code >= 400:
-            supervisor.eject("f5")
-            raise HTTPException(status_code=500, detail=f"F5-TTS worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_fish_loaded(
@@ -408,36 +252,16 @@ def ensure_fish_loaded(
     )
     if entry is None or not entry.install_dir:
         raise FileNotFoundError("Fish Speech 1.5 is not installed. Download it from Models.")
-    resolved_id = entry.id
-    model_dir = Path(entry.install_dir)
-
-    existing = supervisor.active_workers.get("fish")
-    if existing and existing.process.poll() is None and existing.device == dev and existing.model_id == resolved_id:
-        return existing
-    if existing and existing.process.poll() is None:
-        supervisor.eject("fish")
-
-    total_mib, free_mib = query_nvidia_vram()
-    supervisor.ensure_vram_or_evict(
-        target_family="fish",
+    return _ensure_http_worker_loaded(
+        family="fish",
+        label="Fish",
+        resolved_id=entry.id,
         device=dev,
         vram_est_mib=2200,
-        free_vram_mib=free_mib,
-        total_vram_mib=total_mib,
+        load_payload={"model_dir": str(Path(entry.install_dir))},
+        timeout_s=240.0,
         force_stop_captions=force_stop_captions,
     )
-    handle = supervisor.spawn_worker(
-        family="fish",
-        model_id=resolved_id,
-        device=dev,
-        vram_est_mib=2200,
-    )
-    with httpx.Client(timeout=240.0) as client:
-        resp = client.post(f"http://127.0.0.1:{handle.port}/load", json={"model_dir": str(model_dir)})
-        if resp.status_code >= 400:
-            supervisor.eject("fish")
-            raise HTTPException(status_code=500, detail=f"Fish worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_kitten_loaded(
@@ -467,28 +291,17 @@ def ensure_kitten_loaded(
     )
     resolved_id = f"{entry.id}-{selected_quant.id}" if selected_quant else entry.id
     model_file = selected_quant.files[0] if (selected_quant and selected_quant.files) else ""
-
-    existing = supervisor.active_workers.get("kitten")
-    if existing and existing.process.poll() is None and existing.device == dev and existing.model_id == resolved_id:
-        return existing
-    if existing and existing.process.poll() is None:
-        supervisor.eject("kitten")
-
-    handle = supervisor.spawn_worker(
+    return _ensure_http_worker_loaded(
         family="kitten",
-        model_id=resolved_id,
+        label="KittenTTS",
+        resolved_id=resolved_id,
         device=dev,
         vram_est_mib=selected_quant.vram_mib if selected_quant else 250,
+        load_payload={"model_dir": str(model_dir), "model_file": model_file or None},
+        timeout_s=180.0,
+        force_stop_captions=force_stop_captions,
+        check_vram=False,
     )
-    with httpx.Client(timeout=180.0) as client:
-        resp = client.post(
-            f"http://127.0.0.1:{handle.port}/load",
-            json={"model_dir": str(model_dir), "model_file": model_file or None},
-        )
-        if resp.status_code >= 400:
-            supervisor.eject("kitten")
-            raise HTTPException(status_code=500, detail=f"KittenTTS worker load failed: {resp.text}")
-    return handle
 
 
 def ensure_stt_loaded(
@@ -500,6 +313,10 @@ def ensure_stt_loaded(
     settings = load_settings()
     dev = device or settings.stt_device
     target_id = model_id or settings.active_stt_model
+    from .crispasr import is_pinned_stt_model
+
+    if is_pinned_stt_model(target_id):
+        raise HTTPException(status_code=409, detail="This model uses only the local CPU file transcription route.")
     model_arg, compute_type, vram_est = downloader.resolve_stt_load_target(settings, target_id)
 
     existing = supervisor.active_workers.get("stt")
@@ -721,60 +538,18 @@ from .voice_pack_routes import router as voice_pack_router  # noqa: E402
 
 app.include_router(voice_pack_router)
 
+from . import live_routes
 from . import persona_routes
 from . import voice_design_routes
 
+from .routes_history import router as history_router
+from .routes_updates import router as updates_router
+
 app.include_router(persona_routes.router)
 app.include_router(voice_design_routes.router)
-
-
-def _update_http(exc: updates.UpdateError) -> HTTPException:
-    status = 409 if exc.code in {"no-asset", "already-current", "bad-url", "bad-name", "too-large"} else 502
-    return HTTPException(status_code=status, detail=exc.code)
-
-
-@app.get("/api/toasts/pending")
-def pending_toasts():
-    from .toasts import drain
-
-    return {"toasts": drain()}
-
-
-@app.get("/api/updates/latest")
-def updates_latest(current: str = "0.0.0", force: bool = False):
-    try:
-        return updates.check_latest(current, force=force)
-    except updates.UpdateError as exc:
-        raise _update_http(exc) from exc
-
-
-@app.post("/api/updates/open")
-def updates_open(payload: UpdateCurrentRequest, request: Request):
-    _require_bearer_for_non_loopback(request, load_settings())
-    try:
-        url = updates.open_release_page(payload.current)
-    except updates.UpdateError as exc:
-        raise _update_http(exc) from exc
-    return {"ok": True, "url": url}
-
-
-@app.post("/api/updates/install")
-def updates_install(payload: UpdateCurrentRequest, request: Request):
-    _require_bearer_for_non_loopback(request, load_settings())
-    try:
-        return updates.install_latest(payload.current)
-    except updates.UpdateError as exc:
-        raise _update_http(exc) from exc
-
-
-@app.get("/api/updates/progress")
-def update_progress():
-    return updates.download_progress()
-
-
-@app.post("/api/updates/cancel")
-def cancel_update():
-    return updates.cancel_download()
+app.include_router(live_routes.router)
+app.include_router(updates_router)
+app.include_router(history_router)
 
 
 @app.get("/health")
@@ -801,7 +576,13 @@ def get_settings():
 
 @app.put("/api/settings")
 def update_settings(payload: AppSettings):
-    saved = save_settings(payload)
+    enabled = load_settings().windows_sapi5_enabled
+    if not enabled and (
+        payload.active_tts_model.strip() == "windows-sapi5"
+        or payload.active_tts_model.strip().startswith("windows-sapi5-")
+    ):
+        raise HTTPException(status_code=409, detail="Windows SAPI 5 is disabled in Speech Studio.")
+    saved = save_settings(payload.model_copy(update={"windows_sapi5_enabled": enabled}))
     return {
         "settings": saved.model_dump(),
         "resolved_models_dir": str(resolved_models_dir(saved)),
@@ -823,6 +604,19 @@ def load_qwen_worker(req: LoadQwenRequest):
         force_stop_captions=req.force_stop_captions,
     )
     return supervisor.status_snapshot()
+
+
+@app.put("/api/models/windows-sapi5/availability")
+def set_windows_sapi5_availability(payload: WindowsSapiAvailability):
+    settings = load_settings()
+    updates: dict[str, object] = {"windows_sapi5_enabled": payload.enabled}
+    if not payload.enabled and (
+        settings.active_tts_model.strip() == "windows-sapi5"
+        or settings.active_tts_model.strip().startswith("windows-sapi5-")
+    ):
+        updates["active_tts_model"] = ""
+    saved = save_settings(settings.model_copy(update=updates))
+    return {"enabled": saved.windows_sapi5_enabled, "active_tts_model": saved.active_tts_model}
 
 
 @app.get("/api/models/catalog")
@@ -879,11 +673,17 @@ def install_hf_model(req: HfInstallRequest):
 
 @app.get("/api/models/hub/search")
 def search_models_hub(
-    kind: Literal["tts", "stt"] = "tts",
+    kind: ModelKind = "tts",
     q: str = "",
     page: int = 1,
     page_size: int = 6,
     ready_only: bool = True,
+    format: Optional[str] = None,
+    language: Optional[str] = None,
+    license: Optional[str] = None,
+    library: Optional[str] = None,
+    sort: str = "downloads",
+    gpu_order: bool = False,
 ):
     try:
         return downloader.search_hf_hub(
@@ -892,7 +692,13 @@ def search_models_hub(
             page=page,
             page_size=page_size,
             ready_only=ready_only,
+            format=format, language=language, license=license, library=library, sort=sort,
+            gpu_order=gpu_order,
+            gpu_catalog=tuple(downloader.build_catalog(load_settings())) if gpu_order else (),
+            gpu_memory=query_nvidia_vram() if gpu_order else (0, 0),
         ).model_dump()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Hub search failed: {exc}")
 
@@ -910,7 +716,13 @@ def install_url_model(req: UrlInstallRequest):
     if not req.files:
         raise HTTPException(status_code=400, detail="Select at least one model file to download.")
     has_gguf = any(f.lower().endswith(".gguf") for f in req.files)
-    if not req.crispasr_ready and not has_gguf and not (req.convert_to_gguf and req.convert_script):
+    if req.kind in ("live", "llm"):
+        if not has_gguf:
+            raise HTTPException(
+                status_code=400,
+                detail="Select at least one .gguf weight file for Live or LLM models.",
+            )
+    elif not req.crispasr_ready and not has_gguf and not (req.convert_to_gguf and req.convert_script):
         raise HTTPException(
             status_code=400,
             detail=(
@@ -919,18 +731,21 @@ def install_url_model(req: UrlInstallRequest):
             ),
         )
     s = load_settings()
-    job = download_manager.start_url_download(
-        s,
-        source=req.source,
-        repo_id=req.repo_id,
-        name=req.name,
-        kind=req.kind,
-        selected_files=req.files,
-        direct_urls=req.direct_urls,
-        crispasr_backend=req.crispasr_backend,
-        convert_to_gguf=req.convert_to_gguf,
-        convert_script=req.convert_script,
-    )
+    try:
+        job = download_manager.start_url_download(
+            s,
+            source=req.source,
+            repo_id=req.repo_id,
+            name=req.name,
+            kind=req.kind,
+            selected_files=req.files,
+            direct_urls=req.direct_urls,
+            crispasr_backend=req.crispasr_backend,
+            convert_to_gguf=req.convert_to_gguf,
+            convert_script=req.convert_script,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {"job": job.model_dump()}
 
 
@@ -990,17 +805,26 @@ def delete_installed_model(model_id: str, quant_id: Optional[str] = None):
             download_manager.cancel_job(job.job_id)
             time.sleep(0.2)
 
-    # Eject loaded worker if it matches this model before unlinking files on Windows
-    qwen_w = supervisor.active_workers.get("qwen")
-    if qwen_w and qwen_w.model_id.startswith(model_id):
-        supervisor.eject("qwen")
-    xtts_w = supervisor.active_workers.get("xtts")
-    if xtts_w and xtts_w.model_id.startswith(model_id):
-        supervisor.eject("xtts")
+    # Eject any loaded worker/runtime matching this model before unlinking files on Windows
+    for fam in ("qwen", "xtts", "f5", "fish", "kitten"):
+        w = supervisor.active_workers.get(fam)
+        if w and (w.model_id == model_id or w.model_id.startswith(model_id + "-")):
+            supervisor.eject(fam)
     stt_w = supervisor.active_workers.get("stt")
-    if stt_w and stt_w.model_id == model_id:
+    if stt_w and (stt_w.model_id == model_id or stt_w.model_id.startswith(model_id + "-")):
         supervisor.eject("stt")
         supervisor.live_captions_active = False
+    try:
+        from .runtimes import llama_cpp_manager, speech_cpp_manager
+
+        sc_st = speech_cpp_manager.status()
+        if sc_st.get("running") and str(sc_st.get("model_id") or "").startswith(model_id):
+            speech_cpp_manager.eject()
+        lc_st = llama_cpp_manager.status()
+        if lc_st.get("running") and str(lc_st.get("model_id") or "").startswith(model_id):
+            llama_cpp_manager.eject()
+    except Exception:
+        pass
 
     target = next((entry for entry in downloader.build_catalog(s) if entry.id == model_id), None)
     if target and target.kind == "tts" and target.install_dir:
@@ -1019,14 +843,6 @@ def delete_installed_model(model_id: str, quant_id: Optional[str] = None):
         raise HTTPException(status_code=409, detail=str(exc))
 
 
-class UninstallLanguageRequest(BaseModel):
-    family_id: str
-    language: str
-    install_mode: Literal["shared_weights", "per_language_checkpoint", "voices_pack"] = (
-        "per_language_checkpoint"
-    )
-
-
 @app.post("/api/models/uninstall-language")
 def uninstall_language_pack(req: UninstallLanguageRequest):
     from .catalog_capabilities import uninstall_language_pack as _uninstall
@@ -1039,13 +855,16 @@ def uninstall_language_pack(req: UninstallLanguageRequest):
             detail="shared_weights has no per-language uninstall; remove the whole model instead.",
         )
     s = load_settings()
-    deleted = _uninstall(
-        models_root=resolved_models_dir(s),
-        install_mode=req.install_mode,
-        family_id=req.family_id,
-        language=req.language,
-        catalog_specs=BUILTIN_MODELS,
-    )
+    try:
+        deleted = _uninstall(
+            models_root=resolved_models_dir(s),
+            install_mode=req.install_mode,
+            family_id=req.family_id,
+            language=req.language,
+            catalog_specs=BUILTIN_MODELS,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     langs = dict(s.installed_languages)
     ready = [x for x in langs.get(req.family_id, []) if x != req.language]
     if ready:
@@ -1102,6 +921,15 @@ def load_stt_worker(req: LoadSttRequest):
             ),
             None,
         )
+    if crispasr.is_pinned_stt_model(target_id):
+        if entry is None:
+            raise HTTPException(status_code=400, detail="Unsupported pinned STT quantization.")
+        if not entry.runtime_supported:
+            raise HTTPException(status_code=501, detail="This model requires CrispASR CPU 0.8.40 or newer.")
+        variant = target_id.removeprefix(entry.id + "-") if target_id != entry.id else entry.installed_quant
+        if not entry.installed or variant not in entry.installed_quants:
+            raise HTTPException(status_code=404, detail="Install the exact requested STT variant first.")
+        return supervisor.status_snapshot()
     backend_key = entry.id if entry is not None else target_id
     if crispasr.is_available() and (
         crispasr.stt_backend_for_model(backend_key) or crispasr.stt_backend_for_model(target_id)
@@ -1129,6 +957,12 @@ def eject_worker_group(group: str):
         targets = ("qwen", "xtts", "f5", "fish", "kitten", "crispasr")
     elif group == "stt":
         targets = ("stt",)
+    elif group == "live":
+        targets = ("speech_cpp",)
+    elif group == "llm":
+        targets = ("llama_cpp",)
+    elif group == "all":
+        targets = ("qwen", "xtts", "f5", "fish", "kitten", "crispasr", "stt", "speech_cpp", "llama_cpp")
     else:
         raise HTTPException(status_code=404, detail=f"Unknown worker group: {group}")
     ejected = [fam for fam in targets if supervisor.eject(fam)]
@@ -1139,7 +973,7 @@ def eject_worker_group(group: str):
 
 @app.post("/api/workers/{family}/eject")
 def eject_worker(family: str):
-    if family not in ("qwen", "stt", "xtts", "f5", "fish", "kitten", "crispasr"):
+    if family not in ("qwen", "stt", "xtts", "f5", "fish", "kitten", "crispasr", "speech_cpp", "llama_cpp"):
         raise HTTPException(status_code=404, detail=f"Unknown worker family: {family}")
     stopped = supervisor.eject(family)
     if family == "stt" and stopped:
@@ -1242,7 +1076,7 @@ def build_profile_route(profile_id: str, force_stop_captions: bool = False):
     prof = profiles.get_profile(profile_id)
     if prof is None:
         raise HTTPException(status_code=404, detail="Profile not found.")
-    if prof.engine in ("xtts", "f5", "f5-tts", "fish", "fish-audio", "chatterbox", "chatterbox-turbo", "cosyvoice3-tts", "indextts", "orpheus"):
+    if prof.engine in ("xtts", "f5", "f5-tts", "fish", "fish-audio", "chatterbox", "chatterbox-turbo", "cosyvoice3-tts", "indextts", "orpheus", "omnivoice", "voxcpm2-tts"):
         if not prof.ref_audio_path or not Path(prof.ref_audio_path).exists():
             raise HTTPException(status_code=400, detail="Profile needs a valid reference audio file.")
         updated = profiles.update_profile(prof.id, ready=True)
@@ -1359,11 +1193,15 @@ def _active_tts_catalog_entry(settings) -> Optional[downloader.CatalogModelEntry
     tts_entries = [entry for entry in downloader.build_catalog(settings) if entry.kind == "tts"]
     for entry in tts_entries:
         if entry.id == mid:
+            if entry.app_disabled:
+                raise HTTPException(status_code=409, detail="Windows SAPI 5 is disabled in Speech Studio.")
             return entry
     # Quantified ids such as "qwen3-1.7b-base-q4" still need a family match.
     # Exact id wins above so "fish-speech-1.5" cannot bind to a shorter sibling.
     for entry in tts_entries:
         if entry.id.startswith(mid) or mid.startswith(entry.id + "-"):
+            if entry.app_disabled:
+                raise HTTPException(status_code=409, detail="Windows SAPI 5 is disabled in Speech Studio.")
             return entry
     return None
 
@@ -1453,7 +1291,7 @@ def _run_crispasr_tts(
         )
         if selected_quant and selected_quant.files:
             selected_model_path = model_dir / selected_quant.files[0]
-            if engine in ("chatterbox", "chatterbox-turbo", "indextts", "cosyvoice3-tts") and len(selected_quant.files) > 1:
+            if engine in ("chatterbox", "chatterbox-turbo", "indextts", "cosyvoice3-tts", "omnivoice") and len(selected_quant.files) > 1:
                 selected_codec_path = model_dir / selected_quant.files[1]
             if not selected_model_path.is_file() or (
                 selected_codec_path is not None and not selected_codec_path.is_file()
@@ -1646,6 +1484,8 @@ def _run_tts(
     from . import crispasr
 
     entry = _active_tts_catalog_entry(settings)
+    if entry is not None and entry.download_only:
+        raise HTTPException(status_code=501, detail="Weights are downloadable, but this model has no compatible local synthesis runtime.")
     tts_dev = "cpu" if settings.tts_device == "cpu" else "gpu"
     if entry is not None:
         if entry.engine == "sapi5":
@@ -1680,6 +1520,58 @@ def _run_tts(
             except Exception as exc:
                 raise HTTPException(status_code=500, detail=f"eSpeak NG failed: {exc}")
 
+        if entry.engine == "phonon-40m-es":
+            from . import phonon_engine
+
+            if not entry.installed or not entry.install_dir:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Phonon 40M ES weights are not installed. Download them from Models first.",
+                )
+            try:
+                res = phonon_engine.synthesize_tts(
+                    text=text,
+                    out_path=out_path,
+                    model_dir=Path(entry.install_dir),
+                    voice=voice,
+                )
+                return res, entry.name
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=503, detail=str(exc))
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"Phonon synthesis failed: {exc}")
+
+        if entry.engine == "fish-s2-pro-gguf":
+            from . import fish_s2cpp_engine
+
+            if not entry.installed or not entry.install_dir:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Fish S2 Pro GGUF weights are not installed. Download them from Models first.",
+                )
+            if tts_dev == "gpu":
+                total_mib, free_mib = query_nvidia_vram()
+                supervisor.ensure_vram_or_evict(
+                    target_family="fish-s2-pro-gguf",
+                    device="gpu",
+                    vram_est_mib=entry.vram_mib or 7372,
+                    free_vram_mib=free_mib,
+                    total_vram_mib=total_mib,
+                    force_stop_captions=force_stop_captions,
+                )
+            try:
+                res = fish_s2cpp_engine.synthesize_tts(
+                    text=text,
+                    out_path=out_path,
+                    model_dir=Path(entry.install_dir),
+                    device=tts_dev,
+                )
+                return res, entry.name
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=503, detail=str(exc))
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"Fish S2 Pro synthesis failed: {exc}")
+
         entry, preferred_quant = _resolve_execution_tts_entry(settings, entry)
         model_dir = Path(entry.install_dir) if entry.install_dir else None
         voice_mode = entry.capabilities.voice_mode if entry.capabilities else "clone_profile"
@@ -1709,6 +1601,8 @@ def _run_tts(
                 )
             if voice_mode == "builtin_voices" or (
                 entry.engine in ("f5", "f5-tts") and "gguf" in entry.id.lower() and prof is None
+            ) or (
+                entry.engine in ("omnivoice", "voxcpm2-tts") and prof is None
             ):
                 return _run_crispasr_tts(
                     entry=entry,
@@ -1897,6 +1791,15 @@ def list_tts_builtin_voices(model_id: Optional[str] = None, language: Optional[s
         iso = _lang_iso(language or "Spanish")
         items = VOICES_BY_LANG.get(iso) or VOICES_BY_LANG["en"]
         return {"voices": [{"id": v, "label": f"{v.capitalize()} ({iso})"} for v in items]}
+    if entry.engine == "phonon-40m-es":
+        from . import phonon_engine
+
+        model_dir = Path(entry.install_dir) if entry.install_dir else None
+        return {"voices": phonon_engine.list_voices(model_dir)}
+    if entry.engine == "fish-s2-pro-gguf":
+        return {
+            "voices": [{"id": "default", "label": "Default (Fish S2 Pro)"}] if entry.installed else []
+        }
     model_dir = Path(entry.install_dir) if entry.install_dir else None
     return {
         "voices": crispasr.list_builtin_voices(
@@ -1914,11 +1817,6 @@ def refresh_sapi5_voices():
         "voices": sapi5_engine.list_voices("all"),
         "languages": sapi5_engine.installed_languages(),
     }
-
-
-class LoquendoInstallRequest(BaseModel):
-    source_path: str
-    license_confirmed: bool = False
 
 
 @app.post("/api/tts/loquendo/install")
@@ -1950,10 +1848,13 @@ def _supports_profileless_tts(entry, device: str = "gpu") -> bool:
         return False
     if entry.engine in ("kitten", "espeak", "sapi5"):
         return True
+    if entry.engine in ("phonon-40m-es", "fish-s2-pro-gguf"):
+        return bool(entry.runtime_supported)
     model_dir = Path(entry.install_dir) if entry.install_dir else None
     return crispasr.supports_engine(entry.engine, model_dir=model_dir, device=device) and (
         (entry.capabilities.voice_mode if entry.capabilities else "") == "builtin_voices"
         or (entry.engine in ("f5", "f5-tts") and "gguf" in entry.id.lower())
+        or entry.engine in ("omnivoice", "voxcpm2-tts")
     )
 
 
@@ -2018,12 +1919,6 @@ def _concat_wav_files(chunk_paths: list[Path], out_path: Path) -> tuple[float, i
                 total_frames += src.getnframes()
     sr = params[2] if params else 24000
     return (total_frames / float(sr)) if sr > 0 else 0.0, sr
-
-
-class TtsPlanRequest(BaseModel):
-    text: str
-    max_chars: Optional[int] = None
-    enabled: Optional[bool] = None
 
 
 @app.post("/api/tts/plan")
@@ -2297,47 +2192,6 @@ def tts_synthesize(req: SynthesizeRequest):
     }
 
 
-@app.get("/api/tts/tmp/{filename}")
-def get_tmp_wav(filename: str):
-    if not re.fullmatch(r"preview_[a-f0-9]+\.wav", filename):
-        raise HTTPException(status_code=400, detail="Invalid filename.")
-    fp = DEFAULT_TMP_DIR / filename
-    if not fp.exists():
-        raise HTTPException(status_code=404, detail="Temporary audio expired.")
-    return FileResponse(fp, media_type="audio/wav", filename=filename)
-
-
-@app.get("/api/tts/history")
-def get_history():
-    return {"history": [r.model_dump() for r in history.list_history()]}
-
-
-@app.get("/api/tts/history/{rec_id}/audio")
-def get_history_audio(rec_id: str):
-    rec = history.get_record(rec_id)
-    if rec is None:
-        raise HTTPException(status_code=404, detail="History record not found.")
-    fp = Path(rec.saved_path) if rec.saved_path and Path(rec.saved_path).exists() else Path(rec.file_path)
-    if not fp.exists():
-        raise HTTPException(status_code=404, detail="Audio file missing on disk.")
-    return FileResponse(fp, media_type="audio/wav", filename=fp.name)
-
-
-@app.post("/api/tts/history/{rec_id}/save_as")
-def save_history_as(rec_id: str, req: SaveAsRequest):
-    updated = history.set_saved_path(rec_id, req.dest_path)
-    if updated is None:
-        raise HTTPException(status_code=404, detail="History record not found.")
-    return {"record": updated.model_dump()}
-
-
-@app.delete("/api/tts/history/{rec_id}")
-def delete_history_item(rec_id: str):
-    if not history.delete_record(rec_id):
-        raise HTTPException(status_code=404, detail="History record not found.")
-    return {"deleted": True, "id": rec_id}
-
-
 # --- STT File Transcription ---
 
 
@@ -2353,11 +2207,19 @@ def normalize_stt_language(language: Optional[str]) -> Optional[str]:
     return crispasr.language_code(raw)
 
 
-def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optional[str] = None) -> dict:
+def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optional[str] = None, *, continuity: bool = False) -> dict:
     if not audio_path.exists():
         raise HTTPException(status_code=404, detail=f"Audio file not found: {audio_path}")
     settings = load_settings()
     stt_lang = normalize_stt_language(language)
+    from . import crispasr
+
+    if continuity and settings.stt_source == "endpoint":
+        raise HTTPException(status_code=409, detail="Local transcription disabled")
+
+    target_id = (model_id or settings.active_stt_model or "").strip()
+    if crispasr.is_pinned_stt_model(target_id) and settings.stt_source == "endpoint":
+        raise HTTPException(status_code=409, detail="Local transcription disabled")
     if settings.stt_source == "endpoint":
         ep = _find_endpoint(settings, settings.active_stt_endpoint_id)
         try:
@@ -2366,10 +2228,7 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"External STT error ({ep.name}): {exc}")
 
-    target_id = (model_id or settings.active_stt_model or "").strip()
-    from . import crispasr
-
-    stt_dev = "cpu" if settings.stt_device == "cpu" else "gpu"
+    stt_dev = "cpu" if continuity or settings.stt_device == "cpu" else "gpu"
     stt_catalog = [m for m in downloader.build_catalog(settings) if m.kind == "stt"]
     stt_entry = next((m for m in stt_catalog if m.id == target_id), None)
     if stt_entry is None:
@@ -2380,6 +2239,8 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
             ),
             None,
         )
+    if stt_entry is None and any(target_id.lower().startswith(engine + "-") for engine in crispasr.PINNED_STT_ENGINES):
+        raise HTTPException(status_code=400, detail="This pinned STT variant is not supported by the bundled runtime.")
     if stt_entry is not None and not stt_entry.runtime_supported:
         raise HTTPException(
             status_code=501,
@@ -2390,6 +2251,28 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
     # registry `-m auto` is the reliable path for Parakeet/Moonshine.
     if stt_dir is not None and not str(stt_dir).isascii():
         stt_dir = None
+    offline_file = None
+    pinned_stt = bool(stt_entry and stt_entry.engine in crispasr.PINNED_STT_ENGINES)
+    if pinned_stt:
+        stt_dev = "cpu"
+        if stt_entry.engine == "phonon2":
+            if stt_lang not in (None, "", "auto", "en"):
+                raise HTTPException(status_code=400, detail="Phonon-2 supports English only.")
+            stt_lang = "en"
+    if continuity or pinned_stt:
+        if not stt_entry or not stt_entry.installed or not stt_dir:
+            raise HTTPException(status_code=409, detail="Install a local CrispASR model before using continuity transcription.")
+        selected = (target_id[len(stt_entry.id) + 1:]
+                    if target_id.startswith(stt_entry.id + "-") else stt_entry.installed_quant)
+        quant = next((q for q in stt_entry.quants if q.id == selected), None)
+        root = stt_dir.resolve()
+        files = [root / f for f in (quant.files if quant else ()) if f.lower().endswith(".gguf")]
+        if len(files) == 1:
+            candidate = files[0].resolve()
+            if candidate.is_relative_to(root) and candidate.is_file() and str(candidate).isascii():
+                offline_file = candidate
+        if offline_file is None:
+            raise HTTPException(status_code=409, detail="The selected model has no explicit local GGUF for continuity transcription.")
     stt_key = (stt_entry.engine if stt_entry else target_id) or target_id
     if (crispasr.stt_backend_for_model(stt_key) or crispasr.stt_backend_for_model(target_id)) and crispasr.is_available(device=stt_dev):
         try:
@@ -2399,6 +2282,8 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
                 language=stt_lang,
                 model_dir=stt_dir,
                 device=stt_dev,
+                **({"auto_download": False, "timeout_s": 12 if continuity else 300, "model_file": offline_file}
+                   if continuity or pinned_stt else {}),
             )
             return {**res, "source": "local", "model": target_id}
         except InterruptedError as exc:
@@ -2406,6 +2291,8 @@ def _run_stt(audio_path: Path, language: Optional[str] = None, model_id: Optiona
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"CrispASR STT failed: {exc}")
 
+    if continuity or pinned_stt:
+        raise HTTPException(status_code=409, detail="Local CPU transcription unavailable")
     handle = ensure_stt_loaded(model_id=model_id)
     with httpx.Client(timeout=300.0) as client:
         resp = client.post(
@@ -2469,6 +2356,7 @@ def openai_speech(request: Request, req: SpeechRequest):
             out_path=tmp_wav,
             seed=req.seed,
             force_stop_captions=False,
+            voice=(req.voice if prof is None and req.voice else None),
         )
         return Response(content=tmp_wav.read_bytes(), media_type="audio/wav")
     finally:
@@ -2488,8 +2376,19 @@ async def openai_transcriptions(
     DEFAULT_TMP_DIR.mkdir(parents=True, exist_ok=True)
     suffix = Path(file.filename or "audio.wav").suffix or ".wav"
     tmp_in = DEFAULT_TMP_DIR / f"stt_api_{uuid.uuid4().hex[:10]}{suffix}"
+    max_bytes = 100 * 1024 * 1024
     try:
-        tmp_in.write_bytes(await file.read())
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            piece = await file.read(1024 * 1024)
+            if not piece:
+                break
+            total += len(piece)
+            if total > max_bytes:
+                raise HTTPException(status_code=413, detail="Audio upload exceeds 100 MiB limit.")
+            chunks.append(piece)
+        await asyncio.to_thread(tmp_in.write_bytes, b"".join(chunks))
         known_stt_ids = {
             m_id
             for m_id, entry in downloader.BUILTIN_BY_ID.items()
@@ -2500,7 +2399,7 @@ async def openai_transcriptions(
             if c.get("kind") == "stt"
         }
         target_model = model if model in known_stt_ids else None
-        return _run_stt(tmp_in, language=language, model_id=target_model)
+        return await asyncio.to_thread(_run_stt, tmp_in, language=language, model_id=target_model)
     finally:
         tmp_in.unlink(missing_ok=True)
 
