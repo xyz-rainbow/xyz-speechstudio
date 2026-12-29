@@ -2858,29 +2858,6 @@ dependencies = [
 
 [[package]]
 name = "rfd"
-version = "0.17.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220"
-dependencies = [
- "block2",
- "dispatch2",
- "js-sys",
- "libc",
- "log",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-foundation",
- "percent-encoding",
- "raw-window-handle",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "rfd"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93"
@@ -3271,7 +3248,7 @@ dependencies = [
  "mac-notification-sys",
  "nvml-wrapper",
  "png",
- "rfd 0.17.2",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",
@@ -3637,7 +3614,7 @@ checksum = "96f4dcf1a6c6009f4a58928e8a523b95465e982d12c58db054a1ea7c6c8e1a0f"
 dependencies = [
  "log",
  "raw-window-handle",
- "rfd 0.18.0",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",
