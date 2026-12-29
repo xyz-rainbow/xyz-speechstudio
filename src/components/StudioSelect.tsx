@@ -295,7 +295,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
                     setHighlighted(0);
                   }}
                   placeholder={searchPlaceholder}
-                  className="w-full bg-transparent text-xs outline-none placeholder:opacity-45"
+                  className="w-full bg-transparent text-xs outline-hidden placeholder:opacity-45"
                   style={{ color: "var(--text-primary)" }}
                 />
               </div>

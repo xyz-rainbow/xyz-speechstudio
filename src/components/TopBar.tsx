@@ -92,7 +92,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const { t } = useI18n();
   const pct = vram.total_mib > 0 ? Math.min(100, Math.round((vram.used_mib / vram.total_mib) * 100)) : 0;
   const barColor =
-    pct >= 88 ? "bg-rose-500" : pct >= 70 ? "bg-amber-400" : "bg-gradient-to-r from-purple-500 to-cyan-400";
+    pct >= 88 ? "bg-rose-500" : pct >= 70 ? "bg-amber-400" : "bg-linear-to-r from-purple-500 to-cyan-400";
 
   return (
     <header

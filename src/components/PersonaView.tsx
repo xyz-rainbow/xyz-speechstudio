@@ -739,7 +739,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                   value={urlDraft}
                   onChange={(e) => setUrlDraft(e.target.value)}
                   placeholder="https://huggingface.co/datasets/owner/personas"
-                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -754,7 +754,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                   value={authDraft}
                   onChange={(e) => setAuthDraft(e.target.value)}
                   placeholder="Bearer ... (optional)"
-                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -814,7 +814,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("persona.searchPlaceholder")}
-              className="w-full rounded-xl border pl-8 pr-8 py-1.5 text-xs outline-none"
+              className="w-full rounded-xl border pl-8 pr-8 py-1.5 text-xs outline-hidden"
               style={{
                 backgroundColor: "var(--bg-input)",
                 borderColor: "var(--border-glass)",
@@ -836,7 +836,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
             <select
               value={languageFilter}
               onChange={(e) => setLanguageFilter(e.target.value)}
-              className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
+              className="rounded-xl border px-2.5 py-1.5 text-xs outline-hidden"
               style={{
                 backgroundColor: "var(--bg-input)",
                 borderColor: "var(--border-glass)",
@@ -1178,7 +1178,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
 
       {/* Detail modal */}
       {detailPersona && detailCompat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
           <GlassCard className="w-full max-w-2xl max-h-[88vh] overflow-y-auto p-5 flex flex-col gap-3">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -1385,7 +1385,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
 
       {/* Share / Publish Own Profile modal */}
       {publishOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
           <GlassCard className="w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-3">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -1419,7 +1419,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                     const prof = profiles.find((p) => p.id === e.target.value);
                     if (prof) prefillFromVoiceProfile(prof);
                   }}
-                  className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
+                  className="rounded-xl border px-2.5 py-1.5 text-xs outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1441,21 +1441,21 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 value={publishDraft.name}
                 onChange={(e) => setPublishDraft({ ...publishDraft, name: e.target.value })}
                 placeholder={t("persona.publishNamePlaceholder")}
-                className="rounded-xl border px-3 py-2 text-xs outline-none"
+                className="rounded-xl border px-3 py-2 text-xs outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
               <input
                 value={publishDraft.language}
                 onChange={(e) => setPublishDraft({ ...publishDraft, language: e.target.value })}
                 placeholder={t("persona.publishLanguagePlaceholder")}
-                className="rounded-xl border px-3 py-2 text-xs outline-none"
+                className="rounded-xl border px-3 py-2 text-xs outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
               <input
                 value={publishDraft.locale}
                 onChange={(e) => setPublishDraft({ ...publishDraft, locale: e.target.value })}
                 placeholder="es-ES / en-US"
-                className="rounded-xl border px-3 py-2 text-xs font-mono outline-none"
+                className="rounded-xl border px-3 py-2 text-xs font-mono outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
             </div>
@@ -1467,7 +1467,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 setPublishDraft({ ...publishDraft, description: e.target.value })
               }
               placeholder={t("persona.publishDescriptionPlaceholder")}
-              className="w-full rounded-xl border p-2.5 text-xs outline-none"
+              className="w-full rounded-xl border p-2.5 text-xs outline-hidden"
               style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
             />
 
@@ -1478,7 +1478,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                   setPublishDraft({ ...publishDraft, ref_audio_path: e.target.value })
                 }
                 placeholder={t("profiles.refAudio")}
-                className="flex-1 rounded-xl border px-3 py-2 text-xs font-mono outline-none"
+                className="flex-1 rounded-xl border px-3 py-2 text-xs font-mono outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
               {publishDraft.ref_audio_path && baseUrl && (
@@ -1524,7 +1524,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
               value={publishDraft.ref_text}
               onChange={(e) => setPublishDraft({ ...publishDraft, ref_text: e.target.value })}
               placeholder={t("profiles.refTextPlaceholder")}
-              className="w-full rounded-xl border p-2.5 text-xs outline-none"
+              className="w-full rounded-xl border p-2.5 text-xs outline-hidden"
               style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
             />
 
@@ -1537,7 +1537,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                     provenance_type: e.target.value as PersonaProvenanceType,
                   })
                 }
-                className="rounded-xl border px-2.5 py-2 text-xs outline-none"
+                className="rounded-xl border px-2.5 py-2 text-xs outline-hidden"
                 style={{
                   backgroundColor: "var(--bg-input)",
                   borderColor: "var(--border-glass)",
@@ -1558,7 +1558,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                     license: e.target.value as PersonaLicenseKind,
                   })
                 }
-                className="rounded-xl border px-2.5 py-2 text-xs outline-none"
+                className="rounded-xl border px-2.5 py-2 text-xs outline-hidden"
                 style={{
                   backgroundColor: "var(--bg-input)",
                   borderColor: "var(--border-glass)",
@@ -1576,7 +1576,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
                 placeholder={t("persona.tagsPlaceholder")}
-                className="rounded-xl border px-3 py-2 text-xs outline-none"
+                className="rounded-xl border px-3 py-2 text-xs outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
             </div>
@@ -1588,7 +1588,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                   setPublishDraft({ ...publishDraft, attribution: e.target.value })
                 }
                 placeholder={t("persona.attributionPlaceholder")}
-                className="rounded-xl border px-3 py-2 text-xs outline-none"
+                className="rounded-xl border px-3 py-2 text-xs outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
               <input
@@ -1597,7 +1597,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                   setPublishDraft({ ...publishDraft, provenance_note: e.target.value })
                 }
                 placeholder={t("persona.provenanceNotePlaceholder")}
-                className="rounded-xl border px-3 py-2 text-xs outline-none"
+                className="rounded-xl border px-3 py-2 text-xs outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
             </div>

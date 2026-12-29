@@ -324,7 +324,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <select
               value={draft.language}
               onChange={(e) => commit({ ...draft, language: e.target.value as LanguageCode })}
-              className="rounded-xl border px-3 py-1.5 text-xs outline-none"
+              className="rounded-xl border px-3 py-1.5 text-xs outline-hidden"
               style={{
                 backgroundColor: "var(--bg-input)",
                 borderColor: "var(--border-glass)",
@@ -389,7 +389,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <select
               value={draft.close_behavior || "ask"}
               onChange={(e) => commit({ ...draft, close_behavior: e.target.value as CloseBehavior })}
-              className="rounded-xl border px-3 py-1.5 text-xs outline-none"
+              className="rounded-xl border px-3 py-1.5 text-xs outline-hidden"
               style={{
                 backgroundColor: "var(--bg-input)",
                 borderColor: "var(--border-glass)",
@@ -505,7 +505,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <input
                   readOnly
                   value={draft[row.key] || t("settings.defaultPath")}
-                  className="flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-mono outline-none"
+                  className="flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-mono outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -676,7 +676,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 })
               }
               onBlur={() => commit(draft)}
-              className="w-20 rounded-xl border px-2.5 py-1 text-xs font-mono text-right outline-none"
+              className="w-20 rounded-xl border px-2.5 py-1 text-xs font-mono text-right outline-hidden"
               style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
             />
           </div>
@@ -839,7 +839,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         api_bind_host: e.target.value as "127.0.0.1" | "0.0.0.0",
                       })
                     }
-                    className="rounded-xl border px-2.5 py-1.5 text-xs font-mono outline-none"
+                    className="rounded-xl border px-2.5 py-1.5 text-xs font-mono outline-hidden"
                     style={{
                       backgroundColor: "var(--bg-input)",
                       borderColor: "var(--border-glass)",
@@ -867,7 +867,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           api_fixed_port: Math.max(0, Math.min(65535, Number(e.target.value) || 0)),
                         })
                       }
-                      className="w-28 rounded-xl border px-2.5 py-1.5 text-xs font-mono outline-none"
+                      className="w-28 rounded-xl border px-2.5 py-1.5 text-xs font-mono outline-hidden"
                       style={{
                         backgroundColor: "var(--bg-input)",
                         borderColor: "var(--border-glass)",
@@ -890,7 +890,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onChange={(e) => setDraft({ ...draft, api_bearer_token: e.target.value })}
                       onBlur={() => commit(draft)}
                       placeholder={t("settings.apiBearerPlaceholder")}
-                      className="flex-1 min-w-0 rounded-xl border px-2.5 py-1.5 text-xs font-mono outline-none"
+                      className="flex-1 min-w-0 rounded-xl border px-2.5 py-1.5 text-xs font-mono outline-hidden"
                       style={{
                         backgroundColor: "var(--bg-input)",
                         borderColor: "var(--border-glass)",
@@ -977,7 +977,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => copyText(item.url)}
-                        className="shrink-0 p-1 rounded hover:bg-white/10"
+                        className="shrink-0 p-1 rounded-sm hover:bg-white/10"
                       >
                         {copiedKey === item.url ? (
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -1196,7 +1196,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <input
                               value={ep.name}
                               onChange={(e) => updateEndpoint(ep.id, { name: e.target.value })}
-                              className="rounded-xl border px-3 py-1.5 text-xs outline-none"
+                              className="rounded-xl border px-3 py-1.5 text-xs outline-hidden"
                               style={{
                                 backgroundColor: "var(--bg-elevated)",
                                 borderColor: "var(--border-glass)",
@@ -1215,7 +1215,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                   protocol: e.target.value as EndpointProtocol,
                                 })
                               }
-                              className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
+                              className="rounded-xl border px-2.5 py-1.5 text-xs outline-hidden"
                               style={{
                                 backgroundColor: "var(--bg-elevated)",
                                 borderColor: "var(--border-glass)",
@@ -1239,7 +1239,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <input
                               value={ep.base_url}
                               onChange={(e) => updateEndpoint(ep.id, { base_url: e.target.value })}
-                              className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                              className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                               style={{
                                 backgroundColor: "var(--bg-elevated)",
                                 borderColor: "var(--border-glass)",
@@ -1258,7 +1258,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 onChange={(e) =>
                                   updateEndpoint(ep.id, { api_key: e.target.value })
                                 }
-                                className="flex-1 rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                                className="flex-1 rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                                 style={{
                                   backgroundColor: "var(--bg-elevated)",
                                   borderColor: "var(--border-glass)",
@@ -1296,7 +1296,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <input
                               value={ep.model}
                               onChange={(e) => updateEndpoint(ep.id, { model: e.target.value })}
-                              className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                              className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                               style={{
                                 backgroundColor: "var(--bg-elevated)",
                                 borderColor: "var(--border-glass)",
@@ -1312,7 +1312,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               <input
                                 value={ep.voice}
                                 onChange={(e) => updateEndpoint(ep.id, { voice: e.target.value })}
-                                className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                                className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                                 style={{
                                   backgroundColor: "var(--bg-elevated)",
                                   borderColor: "var(--border-glass)",

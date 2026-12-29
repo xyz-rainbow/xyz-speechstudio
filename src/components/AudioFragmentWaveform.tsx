@@ -505,7 +505,7 @@ export const AudioFragmentWaveform: React.FC<AudioFragmentWaveformProps> = ({
     <div
       ref={wrapRef}
       className={clsx(
-        "relative w-full select-none touch-none rounded-xl overflow-hidden border cursor-ew-resize outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/50",
+        "relative w-full select-none touch-none rounded-xl overflow-hidden border cursor-ew-resize outline-hidden focus-visible:ring-1 focus-visible:ring-cyan-400/50",
         className,
       )}
       style={{ borderColor: "var(--border-glass)", height }}

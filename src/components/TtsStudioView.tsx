@@ -1063,7 +1063,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
 
           <label className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs" style={{borderColor:"var(--border-glass)",backgroundColor:"var(--bg-input)"}}>
             <Search aria-hidden="true" className="h-4 w-4 text-cyan-400"/>
-            <input aria-label={t("synthesize.searchHistory")} value={historyQuery} onChange={event=>setHistoryQuery(event.target.value)} placeholder={t("synthesize.searchHistory")} className="w-full min-w-0 bg-transparent outline-none"/>
+            <input aria-label={t("synthesize.searchHistory")} value={historyQuery} onChange={event=>setHistoryQuery(event.target.value)} placeholder={t("synthesize.searchHistory")} className="w-full min-w-0 bg-transparent outline-hidden"/>
           </label>
           <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2" aria-live="polite">
             {items.length === 0 ? (
@@ -1199,7 +1199,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                   >
                   <label className="flex items-center gap-2 rounded-lg px-2 py-1.5" style={{backgroundColor:"var(--bg-input)"}}>
                     <Search aria-hidden="true" className="h-3.5 w-3.5 opacity-60"/>
-                    <input autoFocus aria-label={t("synthesize.searchModel")} placeholder={t("synthesize.searchModel")} className="min-w-0 w-full bg-transparent text-xs outline-none" value={modelQuery} onChange={e=>setModelQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Escape")setMenuOpen(false);}}/>
+                    <input autoFocus aria-label={t("synthesize.searchModel")} placeholder={t("synthesize.searchModel")} className="min-w-0 w-full bg-transparent text-xs outline-hidden" value={modelQuery} onChange={e=>setModelQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Escape")setMenuOpen(false);}}/>
                   </label>
                   <span
                     className="px-2.5 pt-1 pb-0.5 text-[10px] font-mono uppercase tracking-wider"
@@ -1290,7 +1290,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                 type="button"
                 onClick={() => setLangMenuOpen((o) => !o)}
                 disabled={availableLanguages.length === 0 && !isEndpointMode}
-                className="rounded-xl border px-2.5 py-1.5 text-xs outline-none flex items-center gap-1 min-w-[5.5rem] max-w-[130px]"
+                className="rounded-xl border px-2.5 py-1.5 text-xs outline-hidden flex items-center gap-1 min-w-[5.5rem] max-w-[130px]"
                 style={{
                   backgroundColor: "var(--bg-input)",
                   borderColor: "var(--border-glass)",
@@ -1320,7 +1320,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                   >
                   <label className="flex items-center gap-2 rounded-lg px-2 py-1.5" style={{backgroundColor:"var(--bg-input)"}}>
                     <Search aria-hidden="true" className="h-3.5 w-3.5 opacity-60"/>
-                    <input autoFocus aria-label={t("synthesize.searchLanguage")} placeholder={t("synthesize.searchLanguage")} className="min-w-0 w-full bg-transparent text-xs outline-none" value={languageQuery} onChange={e=>setLanguageQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Escape")setLangMenuOpen(false);}}/>
+                    <input autoFocus aria-label={t("synthesize.searchLanguage")} placeholder={t("synthesize.searchLanguage")} className="min-w-0 w-full bg-transparent text-xs outline-hidden" value={languageQuery} onChange={e=>setLanguageQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Escape")setLangMenuOpen(false);}}/>
                   </label>
                   {languageQuery.trim() && !availableLanguages.some(l=>l.toLocaleLowerCase().includes(languageQuery.trim().toLocaleLowerCase())) && <p className="px-2 py-1 text-xs opacity-65">{t("synthesize.noSearchResults")}</p>}
                   {availableLanguages.filter(l=>l.toLocaleLowerCase().includes(languageQuery.trim().toLocaleLowerCase())).map((l) => {
@@ -1421,7 +1421,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                 <select
                   value={selectedProfile?.id || ""}
                   onChange={(e) => onSelectProfileId(e.target.value)}
-                  className="synth-voice min-w-0 max-w-[11rem] truncate rounded-xl border px-2 py-1.5 text-xs font-medium outline-none"
+                  className="synth-voice min-w-0 max-w-[11rem] truncate rounded-xl border px-2 py-1.5 text-xs font-medium outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1464,7 +1464,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                 <select
                   value={selectedBuiltinVoice}
                   onChange={(e) => setSelectedBuiltinVoice(e.target.value)}
-                  className="synth-voice min-w-0 max-w-[11rem] truncate rounded-xl border px-2.5 py-1.5 text-xs font-medium outline-none"
+                  className="synth-voice min-w-0 max-w-[11rem] truncate rounded-xl border px-2.5 py-1.5 text-xs font-medium outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1504,7 +1504,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={t("synthesize.inputPlaceholder")}
-          className="flex-1 min-h-[120px] w-full rounded-2xl border p-3.5 text-sm outline-none resize-none"
+          className="flex-1 min-h-[120px] w-full rounded-2xl border p-3.5 text-sm outline-hidden resize-none"
           style={{
             backgroundColor: "var(--bg-input)",
             borderColor: "var(--border-glass)",
@@ -1578,7 +1578,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
             return (
               <div className="flex flex-col gap-1 shrink-0 py-1">
                 <div className="h-1.5 w-full rounded-full overflow-hidden bg-white/10">
-                  <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-purple-500 via-cyan-400 to-purple-500 animate-pulse" />
+                  <div className="h-full w-2/3 rounded-full bg-linear-to-r from-purple-500 via-cyan-400 to-purple-500 animate-pulse" />
                 </div>
                 <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
                   {t("synthesize.generating")}

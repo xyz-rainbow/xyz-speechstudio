@@ -1158,7 +1158,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
       <div className="flex h-[clamp(3.5rem,22cqw,6rem)] min-w-0 items-center justify-center">
         <button type="button" disabled={presetLocked} onClick={() => browseToPreset(preset, direction)}
           aria-label={preset.name} title={preset.name} data-live-profile-slot={direction === "previous" ? "left" : "right"}
-          className="flex size-[clamp(1.75rem,9cqw,3rem)] shrink-0 items-center justify-center overflow-hidden rounded-full border text-[10px] font-semibold text-white shadow-sm hover:ring-2 hover:ring-white/30 disabled:opacity-40"
+          className="flex size-[clamp(1.75rem,9cqw,3rem)] shrink-0 items-center justify-center overflow-hidden rounded-full border text-[10px] font-semibold text-white shadow-xs hover:ring-2 hover:ring-white/30 disabled:opacity-40"
           style={{ backgroundColor: accent, borderColor: accent }}>
           {preset.avatar_ext ? <img alt="" className="h-full w-full object-cover"
             src={getLivePresetAvatarUrl(baseUrl, preset.id, preset.updated_at)} />
@@ -1367,7 +1367,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             <button
               type="button"
               onClick={() => avatarInputRef.current?.click()}
-              className="relative w-[148px] h-[148px] rounded-full overflow-hidden border-2 border-white/20 shadow-2xl flex items-center justify-center bg-gradient-to-br from-purple-600/50 to-cyan-600/50"
+              className="relative w-[148px] h-[148px] rounded-full overflow-hidden border-2 border-white/20 shadow-2xl flex items-center justify-center bg-linear-to-br from-purple-600/50 to-cyan-600/50"
             >
               {avatarUrl ? (
                 <img src={avatarUrl} alt="" className="w-full h-full object-cover" />
@@ -1501,7 +1501,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                     }
                   }}
                   placeholder={t("live.messagePlaceholder")}
-                  className="flex-1 h-9 rounded-full border px-3 text-xs outline-none"
+                  className="flex-1 h-9 rounded-full border px-3 text-xs outline-hidden"
                   style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
                 />
                 <button
@@ -1684,7 +1684,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             className={clsx(
               "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 sm:px-4 text-xs font-semibold transition-all",
               mode === "live_call"
-                ? "bg-gradient-to-r from-purple-500/30 to-cyan-500/25 text-[var(--text-primary)] border border-purple-400/50"
+                ? "bg-linear-to-r from-purple-500/30 to-cyan-500/25 text-[var(--text-primary)] border border-purple-400/50"
                 : "border border-transparent opacity-65 hover:opacity-100"
             )}
           >
@@ -1698,7 +1698,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             className={clsx(
               "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 sm:px-4 text-xs font-semibold transition-all",
               mode === "session"
-                ? "bg-gradient-to-r from-cyan-500/30 to-purple-500/25 text-[var(--text-primary)] border border-cyan-400/50"
+                ? "bg-linear-to-r from-cyan-500/30 to-purple-500/25 text-[var(--text-primary)] border border-cyan-400/50"
                 : "border border-transparent opacity-65 hover:opacity-100"
             )}
           >
@@ -1745,7 +1745,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             value={contactName}
             onChange={(e) => setContactName(e.target.value)}
             placeholder={t("live.contactNamePlaceholder")}
-            className="text-center text-lg font-semibold bg-transparent outline-none border-b border-transparent focus:border-purple-400/50 w-full min-w-0 px-2 py-0.5 [text-shadow:0_1px_2px_rgba(0,0,0,0.18)]"
+            className="text-center text-lg font-semibold bg-transparent outline-hidden border-b border-transparent focus:border-purple-400/50 w-full min-w-0 px-2 py-0.5 [text-shadow:0_1px_2px_rgba(0,0,0,0.18)]"
           />
           <p className="w-full truncate text-center text-xs text-[var(--text-secondary)]" title={[activeModelLabel, activeVoiceLabel].filter(Boolean).join(" · ")}>
             {[activeModelLabel, activeVoiceLabel].filter(Boolean).join(" · ")}
@@ -2033,7 +2033,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             <div className="space-y-3 border-t border-white/10 p-3 sm:p-4">
             <label className="block space-y-1.5 text-[var(--text-primary)]">
               <span className="block font-medium">{t("live.callerName")}</span>
-              <input className="w-full min-w-0 rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+              <input className="w-full min-w-0 rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-500/60"
                 value={memory.name} maxLength={48} placeholder={t("live.askName")}
                 onChange={e => saveMemory({ ...memory, name: e.target.value })} />
             </label>
@@ -2050,7 +2050,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
             <label className="block space-y-1.5 text-[var(--text-primary)]">
               <span className="block font-medium">{t("live.memoryNotes")}</span>
               <textarea rows={3} maxLength={320}
-                className="w-full resize-y rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+                className="w-full resize-y rounded-lg border border-white/15 bg-transparent px-3 py-2 text-[var(--text-primary)] outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-500/60"
                 value={memory.notes} onChange={e => saveMemory({ ...memory, notes: e.target.value })} />
             </label>
             <div className="flex justify-end border-t border-white/10 pt-2">
@@ -2134,7 +2134,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                   </div>
                   <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-purple-500 to-cyan-400 transition-all duration-200"
+                      className="h-full bg-linear-to-r from-purple-500 to-cyan-400 transition-all duration-200"
                       style={{ width: `${activeLiveDownload.progress}%` }}
                     />
                   </div>
@@ -2152,7 +2152,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                   </div>
                   <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-purple-500 to-cyan-400 transition-all duration-200"
+                      className="h-full bg-linear-to-r from-purple-500 to-cyan-400 transition-all duration-200"
                       style={{ width: `${speechInstallJob.progress}%` }}
                     />
                   </div>
@@ -2224,7 +2224,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 </div>
                 <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-purple-500 to-cyan-400 transition-all duration-200"
+                    className="h-full bg-linear-to-r from-purple-500 to-cyan-400 transition-all duration-200"
                     style={{ width: `${llamaInstallJob.progress}%` }}
                   />
                 </div>
@@ -2297,7 +2297,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
 
       {confirmCaptions && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
         >

@@ -42,7 +42,7 @@ export const BorderBeamButton: React.FC<BorderBeamButtonProps> = ({
     >
       <span
         className={clsx(
-          "absolute inset-0 rounded-full bg-gradient-to-r opacity-75 blur-[1px] transition-opacity duration-300",
+          "absolute inset-0 rounded-full bg-linear-to-r opacity-75 blur-[1px] transition-opacity duration-300",
           GRADIENTS[variant],
           activeBeam ? "opacity-90" : "opacity-40 group-hover:opacity-95"
         )}

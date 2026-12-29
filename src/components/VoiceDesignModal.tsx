@@ -140,7 +140,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
       aria-label={t("voiceDesign.title")}
@@ -204,7 +204,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             placeholder={t("voiceDesign.instructionsPlaceholder")}
-            className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+            className="w-full rounded-xl border px-3 py-2 text-xs outline-hidden"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
         </div>
@@ -217,7 +217,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             <select
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
-              className="rounded-xl border px-3 py-2 text-xs outline-none"
+              className="rounded-xl border px-3 py-2 text-xs outline-hidden"
               style={{
                 backgroundColor: "var(--bg-input)",
                 borderColor: "var(--border-glass)",
@@ -239,7 +239,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
               value={voiceName}
               onChange={(e) => setVoiceName(e.target.value)}
               placeholder={t("voiceDesign.namePlaceholder")}
-              className="rounded-xl border px-3 py-2 text-xs outline-none"
+              className="rounded-xl border px-3 py-2 text-xs outline-hidden"
               style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
             />
           </div>
@@ -254,7 +254,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             value={sampleText}
             onChange={(e) => setSampleText(e.target.value)}
             placeholder={t("voiceDesign.sampleTextPlaceholder")}
-            className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+            className="w-full rounded-xl border px-3 py-2 text-xs outline-hidden"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
         </div>

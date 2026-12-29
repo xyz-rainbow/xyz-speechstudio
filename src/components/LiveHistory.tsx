@@ -336,7 +336,7 @@ export function LiveHistory({
       </div>
       {!takes.length && (
         <div className="flex flex-1 items-center justify-center">
-          <div className="w-full max-w-sm rounded-[1.75rem] border border-violet-300/25 bg-gradient-to-br from-violet-500/10 to-cyan-400/5 px-6 py-8 text-center shadow-xl shadow-violet-950/10">
+          <div className="w-full max-w-sm rounded-[1.75rem] border border-violet-300/25 bg-linear-to-br from-violet-500/10 to-cyan-400/5 px-6 py-8 text-center shadow-xl shadow-violet-950/10">
             <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-violet-300/30 bg-violet-400/15 text-violet-500 dark:text-violet-200">
               <Archive className="h-5 w-5" aria-hidden="true" />
             </div>
