@@ -1,0 +1,10 @@
+.settings-lane{container-type:inline-size}
+.settings-lane .settings-island{background-color:color-mix(in srgb,var(--bg-surface) 62%,transparent)}
+.settings-lane .settings-island>:first-child{padding-bottom:.5rem;border-bottom:1px solid var(--border-glass)}
+.settings-lane .settings-path-row input{min-width:0}
+.settings-lane :is(input,button,select,textarea):focus-visible{outline:2px solid var(--accent-secondary);outline-offset:1px}
+@container(max-width:460px){
+  .settings-lane .settings-control-row,.settings-lane .settings-path-row{flex-wrap:wrap;row-gap:.375rem}
+  .settings-lane .settings-path-row input{flex-basis:10rem}
+  .settings-lane :is(input,select,textarea){max-width:100%}
+}

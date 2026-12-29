@@ -8,7 +8,15 @@ $ErrorActionPreference = "Stop"
 $patterns = @(
     "speech-studio",
     "crispasr",
-    "Speech Studio"
+    "Speech Studio",
+    "llama-server"
+)
+$exactNames = @(
+    "speech.exe",
+    "llama-server.exe",
+    "ptts.exe",
+    "s2.exe",
+    "s2-cli.exe"
 )
 
 # Ignore tools whose command line merely mentions the product path (e.g. git in this repo).
@@ -17,6 +25,7 @@ $ignoreNames = @("git.exe", "git", "rg.exe", "rg", "cursor.exe", "Code.exe")
 $hits = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
     $name = $_.Name
     if ($name -and ($ignoreNames -contains $name)) { return $false }
+    if ($name -and ($exactNames -contains $name.ToLowerInvariant())) { return $true }
     $cmd = $_.CommandLine
     foreach ($p in $patterns) {
         if ($name -like "*$p*" -or ($cmd -and $cmd -like "*$p*")) { return $true }

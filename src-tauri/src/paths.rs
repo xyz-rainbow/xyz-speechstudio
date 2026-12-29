@@ -10,7 +10,7 @@ pub fn cache_dir(app_root: &Path) -> PathBuf {
 
 pub fn ensure_user_dirs(data: &Path, cache: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(data)?;
-    for name in ["models", "profiles", "outputs", "tmp", "cache", "updates"] {
+    for name in ["models", "profiles", "outputs", "tmp", "cache", "updates", "runtimes", "live_presets"] {
         std::fs::create_dir_all(data.join(name))?;
     }
     if cache != data.join("cache") {

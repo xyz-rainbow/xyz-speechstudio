@@ -87,6 +87,10 @@ pub fn start_live_captions(
     ws_url: String,
     language: String,
 ) -> Result<(), String> {
+    let trimmed = ws_url.trim();
+    if !(trimmed.starts_with("ws://127.0.0.1:") || trimmed.starts_with("ws://localhost:")) {
+        return Err("Live captions WebSocket must target local backend".into());
+    }
     #[cfg(windows)]
     {
         let _ = stream_index;
