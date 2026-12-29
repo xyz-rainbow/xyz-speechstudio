@@ -268,7 +268,7 @@ fn capture_loop(
             "{{\"type\":\"start\",\"language\":{}}}",
             serde_json::to_string(&language).unwrap_or_else(|_| "\"auto\"".into())
         );
-        if let Err(e) = socket.send(Message::Text(start)) {
+        if let Err(e) = socket.send(Message::Text(start.into())) {
             let _ = child.kill();
             let _ = child.wait();
             return Err(e.to_string());
@@ -315,7 +315,7 @@ fn capture_loop(
                         let Ok(mut sock) = socket.try_lock() else {
                             continue;
                         };
-                        if sock.send(Message::Binary(frame)).is_err() {
+                        if sock.send(Message::Binary(frame.into())).is_err() {
                             stop.store(true, Ordering::SeqCst);
                             break;
                         }

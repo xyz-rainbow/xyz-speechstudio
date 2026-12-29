@@ -1038,10 +1038,13 @@ fn capture_stream_loop<S: std::io::Read + std::io::Write + Send + 'static>(
     stop: Arc<AtomicBool>,
 ) -> Result<(), String> {
     socket
-        .send(Message::Text(format!(
-            "{{\"type\":\"start\",\"language\":{}}}",
-            serde_json::to_string(&language).unwrap_or_else(|_| "\"auto\"".into())
-        )))
+        .send(Message::Text(
+            format!(
+                "{{\"type\":\"start\",\"language\":{}}}",
+                serde_json::to_string(&language).unwrap_or_else(|_| "\"auto\"".into())
+            )
+            .into(),
+        ))
         .map_err(|e| e.to_string())?;
     // UI waits for this before marking the session active (avoids false "running" on start failure).
     emit_json(&app, r#"{"type":"status","text":"started"}"#);
@@ -1140,7 +1143,7 @@ fn capture_stream_loop<S: std::io::Read + std::io::Write + Send + 'static>(
             let Ok(mut sock) = socket.try_lock() else {
                 continue;
             };
-            if sock.send(Message::Binary(frame)).is_err() {
+            if sock.send(Message::Binary(frame.into())).is_err() {
                 stop.store(true, Ordering::SeqCst);
                 break;
             }
