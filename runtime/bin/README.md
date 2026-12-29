@@ -29,3 +29,15 @@ runtime\bin\cpu\crispasr.exe  --backend piper -m auto --tts "Hello CPU" --tts-ou
 ```
 
 The Inno payload copies `cuda/` and `cpu/` when present (`installer/windows/build.ps1`).
+
+## Models not bundled in the installer
+
+Weights stay out of `Setup.exe` (size + license). After install, Model Hub downloads:
+
+| Family | Notes |
+| --- | --- |
+| Kokoro 82M GGUF + voice packs | Downloaded/packed on demand (`kokoro-voice-*.gguf`); not pre-seeded in Inno |
+| Parakeet / Moonshine STT | Catalog still `runtime_supported: false` (ONNX). Enable only after CrispASR GGUF entries land |
+| Qwen / Chatterbox / etc. | Catalog download into user `models/` |
+
+Vulkan fetch (`scripts/fetch-crispasr.ps1 -Variant vulkan`) is optional and not the default Inno path.

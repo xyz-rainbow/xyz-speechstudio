@@ -62,6 +62,7 @@ pub fn audio_apps_from_inputs(inputs: &[SinkInput]) -> Vec<AudioApp> {
                 name,
                 app_name: Some(input.name.clone()),
                 stream_index: Some(input.index),
+                hwnd: None,
                 thumbnail: None,
                 icon: None,
                 has_audio: true,

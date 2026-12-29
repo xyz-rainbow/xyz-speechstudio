@@ -9,6 +9,8 @@ pydantic>=2.9.0,<2.11.0
 numpy>=1.26.4,<2.0.0
 pyarrow>=15.0.0,<19.0.0
 six==1.17.0
+# transformers 5.x breaks XTTS gpt_inference (past_key_values / get_seq_length)
+transformers==4.46.3
 soundfile>=0.12.1
 onnxruntime>=1.19.0
 phonemizer>=3.3.0

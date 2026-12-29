@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Parakeet Redux and Phonon-2 are available in the STT catalogue for local CPU file transcription. Phonon-2 is English-only; these models do not provide Live Captions.
+- Call History and Records use collapsible cards. Saved tracks can be transcribed on request with an installed compatible local model.
+- Models lists Ollama Cloud entries separately from local downloads and lets you select a Cloud model explicitly.
+
+### Changed
+
+- Refined Synthesize, Profiles, Persona, Transcriber, Subtitles, Models, Settings, and Updates with a consistent compact layout.
+- The sidebar folds automatically in narrow windows and keeps Updates accessible. Synthesize's floating player only appears during playback and can be dismissed without stopping audio.
+- Clara uses a reusable default preset. Personal call history, recordings, and local preferences are not release assets.
+
+### Fixed
+
+- Session captions keep the most recent wrapped lines visible, and hanging up blocks stale microphone requests.
+- Call reconnect readiness tracks playback instead of treating silence as queued audio.
+- The updater requires a verified SHA-256 checksum before handing an installer to the operating system.
+
+## [0.2.4] - 2026-12-01
+
+### Fixed
+
+- Live Captions: free overlay drag (no 500 ms re-snap), WASAPI session PID capture, Stop→Start overlay restore without focus steal.
+- Captions text path: faster-whisper `/stream` no longer blocks PCM drain (TCP/mutex deadlock); Parakeet/Moonshine use CrispASR `-m auto` + Whisper LID; soft RMS gate aligned with loopback.
+- Captions routing never substitutes a requested faster-whisper model with Parakeet; refining partials (~0.7 s) with session language lock after stable auto-detect.
+
+### Changed
+
+- Parakeet/Moonshine catalog points at CrispASR-compatible `cstr/*-GGUF` registries (not Hub “transcribe.cpp” packs).
+
+## [0.2.3] - 2026-12-01
+
+### Added
+
+- Live Captions overlay Start/Stop lifecycle with HWND anchoring (multi-monitor clamp) and Windows real-audio smoke notes.
+- Soft SpeakerProfile fields (`assets[]`, `ready_for`) with identity profiles that do not require a TTS engine up front.
+- Cross-process JSON file locks for profiles, history, and settings; legacy data migration report on orchestrator startup.
+- VoiceDesign Personalizada profiles (`source` + `design_instruct`), lazy multi-engine ref adapt, and Persona k3s deploy/consent checklist.
+
+### Fixed
+
+- Read-selection hotkey prefers `ShortcutState::Released`, restores last text HWND, and retries UIA after Alt menu focus steal.
+- XTTS/pytts pin `transformers==4.46.3` alongside `six==1.17.0` to avoid gpt_inference breakage.
+
+### Changed
+
+- Docs: Fish Speech catalog `runtime_supported: true`; Parakeet/Moonshine remain blocked until CrispASR GGUF entries.
+
 ## [0.2.1] - 2026-11-27
 
 ### Added
