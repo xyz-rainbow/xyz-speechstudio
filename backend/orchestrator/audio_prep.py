@@ -200,7 +200,9 @@ def cleanup_ss_slices(*, max_age_s: float = 3600.0, keep: Optional[Path] = None)
             if keep_resolved is not None and path.resolve() == keep_resolved:
                 continue
             age = now - path.stat().st_mtime
-            if age >= max_age_s:
+            # Windows can report an mtime slightly ahead of the current clock;
+            # a non-positive age means "remove regardless of age".
+            if max_age_s <= 0 or age >= max_age_s:
                 path.unlink(missing_ok=True)
                 removed += 1
         except OSError:
