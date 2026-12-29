@@ -91,6 +91,8 @@ export interface VramStatus {
 
 export interface BackendInfo {
   running: boolean;
+  starting: boolean;
+  error: string | null;
   port: number;
   pid: number;
   base_url: string;

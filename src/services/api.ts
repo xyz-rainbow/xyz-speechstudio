@@ -91,6 +91,8 @@ export async function getBackendInfo(): Promise<BackendInfo> {
   if (!isTauri()) {
     return {
       running: true,
+      starting: false,
+      error: null,
       port: 8765,
       pid: 0,
       base_url: "http://127.0.0.1:8765",
