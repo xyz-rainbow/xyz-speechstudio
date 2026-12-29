@@ -83,7 +83,6 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("Speech Studio")
         .menu(&menu)
         .show_menu_on_left_click(menu_on_left_click)
-        .icon_as_template(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
             "show_hide" => toggle_main_window(app),
@@ -120,7 +119,14 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         });
 
     if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+        #[cfg(target_os = "macos")]
+        {
+            builder = builder.icon_templated(icon.clone());
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            builder = builder.icon(icon.clone());
+        }
     }
     builder.build(app)?;
     Ok(())
