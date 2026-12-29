@@ -1,18 +1,23 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AppWindow, Captions, ChevronDown, Monitor, RefreshCw, X } from "lucide-react";
+import { isTauri } from "../services/api";
+import { AppWindow, Captions, ChevronDown, Copy, Monitor, RefreshCw, X } from "lucide-react";
 import { clsx } from "clsx";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
 import { SttModelSelector } from "./SttModelSelector";
+import "./subtitlesStudio.css";
 import { WindowPickerModal } from "./WindowPickerModal";
 import { useI18n } from "../i18n";
 import {
+  ejectWorkerGroup,
   fetchModelsCatalog,
   listAudioApps,
   loadSttWorker,
   notify,
   setCaptionsLock,
+  hideOverlayWindow,
+  positionOverlayWindow,
   showOverlayWindow,
   startLiveCaptions,
   stopLiveCaptions,
@@ -20,6 +25,7 @@ import {
   type AudioAppRow,
 } from "../services/api";
 import type { AppSettings, CatalogModelEntry } from "../types";
+import { buildLocalSttOptions } from "../utils/sttOptions";
 
 interface CaptionEvent {
   type: "partial" | "final" | "error" | "status";
@@ -29,6 +35,61 @@ interface CaptionEvent {
 function rowKey(row: AudioAppRow): string {
   if (!row.pid) return "";
   return row.stream_index == null ? String(row.pid) : `${row.pid}:${row.stream_index}`;
+}
+
+/** Arm the caption start gate only after the Tauri listener is attached (avoids missing `started`). */
+async function armCaptionStartGate(timeoutMs: number): Promise<{
+  wait: Promise<void>;
+  cancel: () => void;
+}> {
+  let settled = false;
+  let unlisten: (() => void) | undefined;
+  let resolveWait: () => void = () => {};
+  let rejectWait: (err: Error) => void = () => {};
+  const wait = new Promise<void>((resolve, reject) => {
+    resolveWait = resolve;
+    rejectWait = reject;
+  });
+
+  const timer = window.setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    unlisten?.();
+    rejectWait(new Error("Live captions start timed out waiting for capture."));
+  }, timeoutMs);
+
+  unlisten = await listen<string>("caption", (ev) => {
+    if (settled) return;
+    let body: CaptionEvent;
+    try {
+      body = JSON.parse(ev.payload) as CaptionEvent;
+    } catch {
+      return;
+    }
+    if (body.type === "status" && (body.text === "started" || body.text === "ready")) {
+      settled = true;
+      window.clearTimeout(timer);
+      unlisten?.();
+      resolveWait();
+      return;
+    }
+    if (body.type === "error") {
+      settled = true;
+      window.clearTimeout(timer);
+      unlisten?.();
+      rejectWait(new Error(body.text || "Live captions failed to start."));
+    }
+  });
+
+  return {
+    wait,
+    cancel: () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      unlisten?.();
+    },
+  };
 }
 
 interface SubtitlesViewProps {
@@ -58,8 +119,63 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
   const [live, setLive] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const runningRef = useRef(false);
+  runningRef.current = running;
+  const stoppingRef = useRef(false);
+  const hwndRef = useRef<number | null>(null);
+  /** Overlay was shown by Iniciar — Detener must hide it. */
+  const startedViaStartRef = useRef(false);
+  /** STT id actually loaded for the active captions session (may differ from settings). */
+  const sessionSttModelRef = useRef<string>("");
+  const anchorGenRef = useRef(0);
+  /** After the user drags the overlay, do not force bottom-center until Start / window change. */
+  const userPlacedOverlayRef = useRef(false);
+
+  const selectedRow = apps.find((item) => rowKey(item) === selected) || null;
+  hwndRef.current = selectedRow?.hwnd ?? null;
+
+  const stopSession = useCallback(
+    async (opts?: { ejectStt?: boolean; notifyOff?: boolean }) => {
+      if (stoppingRef.current) return;
+      stoppingRef.current = true;
+      // Stop re-anchor immediately so position_overlay cannot fight hide.
+      anchorGenRef.current += 1;
+      runningRef.current = false;
+      setRunning(false);
+      setBusy(true);
+      const mustHideOverlay = startedViaStartRef.current;
+      startedViaStartRef.current = false;
+      try {
+        await stopLiveCaptions().catch(() => {});
+        // Iniciar owns the overlay: Detener / overlay-closed / error must hide it.
+        if (mustHideOverlay) {
+          await hideOverlayWindow().catch(() => {});
+        }
+        if (baseUrl) {
+          await setCaptionsLock(baseUrl, false).catch(() => {});
+          if (opts?.ejectStt) {
+            await ejectWorkerGroup(baseUrl, "stt").catch(() => {});
+          }
+        }
+        onAfterGpuAction();
+        if (opts?.notifyOff !== false) {
+          void notify(settings.notifications_enabled, t("toast.title"), t("toast.captionsOff"));
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        void notify(settings.notifications_enabled, t("toast.title"), t("toast.failed"));
+      } finally {
+        setBusy(false);
+        stoppingRef.current = false;
+      }
+    },
+    [baseUrl, onAfterGpuAction, settings.notifications_enabled, t]
+  );
 
   useEffect(() => {
+    if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
     let disposed = false;
     listen<string>("caption", (ev) => {
@@ -71,10 +187,13 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       }
       if (body.type === "error") {
         setError(body.text);
-        setRunning(false);
-        if (baseUrl) {
-          void setCaptionsLock(baseUrl, false).catch(() => {});
+        if (runningRef.current) {
+          void stopSession({ ejectStt: true, notifyOff: false });
         }
+        return;
+      }
+      if (body.type === "status" && body.text === "no_audio") {
+        setError(t("subtitles.noAudio"));
         return;
       }
       if (body.type === "partial") {
@@ -83,9 +202,11 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
         return;
       }
       if (body.type === "final" && body.text.trim()) {
+        const line = body.text.trim();
         setLive("");
         setHistory((prev) => {
-          const next = [...prev, body.text.trim()];
+          if (prev[prev.length - 1] === line) return prev;
+          const next = [...prev, line];
           const cap = settings.captions_max_history || 20;
           return next.slice(-cap);
         });
@@ -98,7 +219,32 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       disposed = true;
       unlisten?.();
     };
-  }, [baseUrl, settings.captions_max_history]);
+  }, [settings.captions_max_history, stopSession, t]);
+
+  // Overlay X / Overlay toggle-off → stop captions and eject STT.
+  useEffect(() => {
+    if (!liveCaptionsSupported) return;
+    let unlisten: (() => void) | undefined;
+    listen("overlay-closed", () => {
+      if (!runningRef.current) return;
+      void stopSession({ ejectStt: true });
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, [liveCaptionsSupported, stopSession]);
+
+  // User dragged the overlay → keep that screen position (stop fighting with re-anchor).
+  useEffect(() => {
+    if (!liveCaptionsSupported) return;
+    let unlisten: (() => void) | undefined;
+    listen("overlay-user-moved", () => {
+      userPlacedOverlayRef.current = true;
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, [liveCaptionsSupported]);
 
   const refreshApps = async () => {
     setError("");
@@ -123,41 +269,73 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
     }
   }, [liveCaptionsSupported]);
 
-  const selectedRow = apps.find((item) => rowKey(item) === selected) || null;
-
   const start = async () => {
     if (!baseUrl || !selectedRow) return;
     setBusy(true);
     setError("");
+    setRunning(false);
+    let armed = false;
+    let gate: { wait: Promise<void>; cancel: () => void } | null = null;
     try {
       let chosenModelId = settings.active_stt_model;
       if (settings.stt_source === "local") {
         const cat = await fetchModelsCatalog(baseUrl);
-        const runnable = cat.models.filter(
-          (m) => m.kind === "stt" && m.installed && m.runtime_supported
-        );
-        if (runnable.length === 0) {
+        const options = buildLocalSttOptions(cat.models);
+        if (options.length === 0) {
           throw new Error(t("subtitles.noSttInstalled"));
         }
-        chosenModelId =
-          runnable.find((m) => m.id === settings.active_stt_model)?.id || runnable[0].id;
+        const activeOpt =
+          options.find((m) => m.id === settings.active_stt_model) ||
+          options.find((m) => m.baseId === settings.active_stt_model) ||
+          options.find(
+            (m) =>
+              settings.active_stt_model.startsWith(`${m.baseId}-`) ||
+              m.id.startsWith(`${settings.active_stt_model}-`)
+          ) ||
+          options[0];
+        chosenModelId = activeOpt.id;
+        sessionSttModelRef.current = chosenModelId;
+        if (chosenModelId !== settings.active_stt_model) {
+          // Persist a runnable selection so Hub/Transcriber/captions stay aligned.
+          await onSaveSettings({ ...settings, active_stt_model: chosenModelId });
+        }
         await loadSttWorker(baseUrl, chosenModelId, settings.stt_device);
         onAfterGpuAction();
+      } else {
+        sessionSttModelRef.current = "";
       }
       const query =
         settings.stt_source === "local" && chosenModelId
           ? `?model_id=${encodeURIComponent(chosenModelId)}`
           : "";
       const wsUrl = baseUrl.replace(/^http/i, "ws") + `/api/captions/stream${query}`;
-      await showOverlayWindow();
-      await setCaptionsLock(baseUrl, true);
-      setRunning(true);
+
+      // Listener must be attached before native capture can emit `started`.
+      gate = await armCaptionStartGate(12_000);
+      // Fresh session: snap once to the target window; user can drag freely afterwards.
+      userPlacedOverlayRef.current = false;
+      await showOverlayWindow(selectedRow.hwnd ?? null);
       await startLiveCaptions(selectedRow.pid, wsUrl, "auto", selectedRow.stream_index);
+      await gate.wait;
+      // Only re-show if still at the default anchor (do not yank a drag that happened during start).
+      if (!userPlacedOverlayRef.current) {
+        await showOverlayWindow(selectedRow.hwnd ?? null);
+      }
+      await setCaptionsLock(baseUrl, true);
+      armed = true;
+      startedViaStartRef.current = true;
+      setRunning(true);
       void notify(settings.notifications_enabled, t("toast.title"), t("toast.captionsOn"));
     } catch (err) {
+      gate?.cancel();
+      startedViaStartRef.current = false;
       setError(err instanceof Error ? err.message : String(err));
       setRunning(false);
-      await setCaptionsLock(baseUrl, false).catch(() => {});
+      await stopLiveCaptions().catch(() => {});
+      await hideOverlayWindow().catch(() => {});
+      if (armed || baseUrl) {
+        await setCaptionsLock(baseUrl, false).catch(() => {});
+      }
       void notify(settings.notifications_enabled, t("toast.title"), t("toast.failed"));
     } finally {
       setBusy(false);
@@ -165,26 +343,93 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
   };
 
   const stop = async () => {
-    setBusy(true);
+    // Detener after Iniciar: always hide the captions overlay.
+    startedViaStartRef.current = true;
+    await stopSession({ ejectStt: true });
+  };
+
+  const snapOverlayToSelection = useCallback(async (hwnd?: number | null) => {
+    if (hwnd == null || !Number.isFinite(hwnd) || hwnd === 0) return;
+    // Explicit snap (Start / window change) resets free-drag placement.
+    userPlacedOverlayRef.current = false;
+    await showOverlayWindow(hwnd).catch(() => {});
+  }, []);
+
+  const onSelectWindow = useCallback(
+    (row: AudioAppRow) => {
+      const key = rowKey(row);
+      const prev = apps.find((item) => rowKey(item) === selected) || null;
+      setSelected(key);
+      // Keep the clicked row (incl. hwnd/capture pid) even if a later refresh reshuffles apps[].
+      setApps((list) => {
+        const idx = list.findIndex((item) => rowKey(item) === key);
+        if (idx < 0) return [row, ...list];
+        const next = list.slice();
+        next[idx] = { ...next[idx], ...row };
+        return next;
+      });
+      const hwnd = row.hwnd ?? null;
+      const windowChanged = !prev || rowKey(prev) !== key || prev.pid !== row.pid;
+      if (hwnd != null && windowChanged) {
+        // Changing the source window re-snaps once; afterwards the user may drag again.
+        if (runningRef.current || startedViaStartRef.current) {
+          void snapOverlayToSelection(hwnd);
+        } else {
+          userPlacedOverlayRef.current = false;
+          void positionOverlayWindow(hwnd);
+        }
+      }
+      // Hot-swap capture when the selected process changes mid-session.
+      // Overlay-only moves left audio stuck on the previous PID (Edge siblings).
+      if (runningRef.current && baseUrl && row.pid && row.pid !== prev?.pid) {
+        void (async () => {
+          try {
+            const sessionModel =
+              sessionSttModelRef.current || settings.active_stt_model || "";
+            let modelQuery = "";
+            if (settings.stt_source === "local" && sessionModel) {
+              modelQuery = `?model_id=${encodeURIComponent(sessionModel)}`;
+            }
+            const wsUrl = baseUrl.replace(/^http/i, "ws") + `/api/captions/stream${modelQuery}`;
+            await stopLiveCaptions().catch(() => {});
+            await startLiveCaptions(row.pid, wsUrl, "auto", row.stream_index);
+            if (hwnd != null) await snapOverlayToSelection(hwnd);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          }
+        })();
+      }
+    },
+    [apps, baseUrl, selected, settings.active_stt_model, settings.stt_source, snapOverlayToSelection]
+  );
+
+  // Do NOT re-anchor on an interval: that fights free drag every ~500ms.
+  // Snap only on Start and when the selected window changes (see onSelectWindow).
+  useEffect(() => {
+    if (!running || selectedRow?.hwnd == null) return;
+    if (userPlacedOverlayRef.current) return;
+    void positionOverlayWindow(selectedRow.hwnd);
+  }, [running, selectedRow?.hwnd]);
+
+  const sessionText = [...history, live.trim()].filter(Boolean).join("\n");
+
+  const copySession = async () => {
+    const text = sessionText.trim();
+    if (!text) return;
     try {
-      await stopLiveCaptions();
-      if (baseUrl) await setCaptionsLock(baseUrl, false);
-      onAfterGpuAction();
-      void notify(settings.notifications_enabled, t("toast.title"), t("toast.captionsOff"));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      void notify(settings.notifications_enabled, t("toast.title"), t("toast.failed"));
-    } finally {
-      setRunning(false);
-      setBusy(false);
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setError(t("toast.failed"));
     }
   };
 
   return (
     <>
-      <GlassCard className="p-5 flex flex-col gap-3">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <GlassCard translucent className="subtitles-studio flex min-w-0 flex-col gap-2.5 p-3">
+      <div className="subtitles-toolbar flex items-center justify-between flex-wrap gap-2">
+        <div className="subtitles-model flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
             {t("subtitles.activeStt")}
           </span>
@@ -195,7 +440,9 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
             disabled={running || busy}
           />
         </div>
-        <BorderBeamButton onClick={() => toggleOverlayWindow()}>
+        <BorderBeamButton
+          onClick={() => void toggleOverlayWindow(selectedRow?.hwnd ?? null)}
+        >
           <Captions className="w-4 h-4" />
           {t("subtitles.overlay")}
         </BorderBeamButton>
@@ -208,7 +455,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
       )}
 
       {/* Discord-style Selected Source Trigger + Preview Strip */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="subtitles-sources flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -216,7 +463,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
             setPickerOpen(true);
           }}
           disabled={!liveCaptionsSupported}
-          className="flex-1 min-w-[240px] flex items-center gap-2.5 rounded-2xl border px-3 py-2 text-left hover:border-cyan-400/60 transition-colors disabled:opacity-50"
+          className="subtitles-source flex min-w-0 grow basis-56 items-center gap-2 rounded-2xl border px-3 py-2 text-left hover:border-cyan-400/60 transition-colors disabled:opacity-50"
           style={{
             backgroundColor: "var(--bg-input)",
             borderColor: "var(--border-glass)",
@@ -249,7 +496,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
             </span>
           </div>
 
-          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono border border-cyan-400/35 text-cyan-300 shrink-0">
+          <span className="subtitles-source-label inline-flex max-w-[45%] items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono border border-cyan-400/35 text-cyan-300">
             {t("subtitles.chooseWindow")}
             <ChevronDown className="w-3 h-3" />
           </span>
@@ -291,26 +538,15 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
             {busy ? t("subtitles.working") : t("subtitles.start")}
           </BorderBeamButton>
         )}
-
-        <button
-          type="button"
-          onClick={() => {
-            setHistory([]);
-            setLive("");
-          }}
-          className="text-xs px-2"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          {t("subtitles.clear")}
-        </button>
       </div>
 
       <div
-        className="rounded-2xl border p-3.5 text-sm min-h-[48px]"
+        className="subtitles-output min-h-[48px] min-w-0 break-words rounded-2xl border p-3 text-sm select-text cursor-text"
         style={{
           borderColor: "var(--border-glass)",
           backgroundColor: "var(--bg-input)",
           color: "var(--text-primary)",
+          userSelect: "text",
         }}
       >
         {live || t("subtitles.waiting")}
@@ -321,13 +557,51 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
           <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
             {t("subtitles.history")}
           </span>
-          {history.map((line, index) => (
-            <p key={`${index}-${line.slice(0, 12)}`} className="text-xs leading-snug">
-              {line}
-            </p>
-          ))}
+          <div
+            className="rounded-2xl border p-3 flex flex-col gap-1.5 max-h-[220px] overflow-y-auto select-text cursor-text"
+            style={{
+              borderColor: "var(--border-glass)",
+              backgroundColor: "var(--bg-input)",
+              userSelect: "text",
+            }}
+          >
+            {history.map((line, index) => (
+              <p
+                key={`${index}-${line.slice(0, 12)}`}
+                className="min-w-0 break-words text-xs leading-snug select-text"
+                style={{ color: "var(--text-primary)", userSelect: "text" }}
+              >
+                {line}
+              </p>
+            ))}
+          </div>
         </div>
       )}
+
+      <div className="subtitles-session-actions flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => void copySession()}
+          disabled={!sessionText.trim()}
+          className="inline-flex items-center gap-1 rounded-full border border-[var(--border-glass)] bg-[var(--bg-surface-strong)] px-3 py-1.5 text-xs disabled:opacity-40 hover:border-cyan-400/50"
+          style={{ color: "var(--text-secondary)" }}
+          title={t("subtitles.copySession")}
+        >
+          <Copy className="w-3.5 h-3.5" />
+          {copied ? t("subtitles.copied") : t("subtitles.copySession")}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setHistory([]);
+            setLive("");
+          }}
+          className="rounded-full border border-[var(--border-glass)] bg-[var(--bg-surface-strong)] px-3 py-1.5 text-xs hover:border-rose-400/50"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          {t("subtitles.clear")}
+        </button>
+      </div>
 
       {error && <p className="text-xs text-rose-300">{error}</p>}
       </GlassCard>
@@ -339,7 +613,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
         loading={loadingApps}
         rowKeyFn={rowKey}
         onRefresh={() => void refreshApps()}
-        onSelect={setSelected}
+        onSelect={onSelectWindow}
         onClose={() => setPickerOpen(false)}
       />
     </>

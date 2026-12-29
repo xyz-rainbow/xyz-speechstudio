@@ -22,7 +22,7 @@ interface WindowPickerModalProps {
   loading: boolean;
   rowKeyFn: (row: AudioAppRow) => string;
   onRefresh: () => void;
-  onSelect: (key: string) => void;
+  onSelect: (row: AudioAppRow) => void;
   onClose: () => void;
 }
 
@@ -42,10 +42,16 @@ export const WindowPickerModal: React.FC<WindowPickerModalProps> = ({
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
 
+  // Reset paging only when the modal opens — not on parent re-renders.
+  // App refreshSystem (~2.5s) recreates onClose and was bouncing users to page 1.
   useEffect(() => {
     if (!open) return;
     setPage(1);
     setQuery("");
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -187,7 +193,8 @@ export const WindowPickerModal: React.FC<WindowPickerModalProps> = ({
                     key={key}
                     type="button"
                     onClick={() => {
-                      onSelect(key);
+                      // Pass the row (with hwnd) directly — avoid stale apps[] lookup.
+                      onSelect(app);
                       onClose();
                     }}
                     className={clsx(

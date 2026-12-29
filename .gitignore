@@ -24,6 +24,8 @@ runtime/bin/*.dylib
 runtime/bin/cuda/
 runtime/bin/cpu/
 runtime/bin/vulkan/
+runtime/bin/speech.cpp/
+runtime/bin/llama.cpp/
 .venv/
 venv/
 __pycache__/
@@ -33,6 +35,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+tmp_pytest_basetemp/
 
 # node / vite
 node_modules/
@@ -84,3 +87,17 @@ installer/Output/
 /runtime/bin/metal/
 /runtime/bin/*.staging-*/
 /runtime/bin/*.previous-*/
+
+# Local full xyz-Ioquendo draft manifest (excluded from public repo/release)
+packs/xyz-ioquendo/manifest.full.v1.json
+
+# Keep private Live data and local QA output out of Git.
+/history/
+/records/
+/recordings/
+/call-recordings/
+/call-history/
+/history-exports/
+/live_history/
+/live_presets/
+/.local-*/

@@ -10,6 +10,24 @@ pub fn initialize() {
     windows::ensure_focus_hook();
 }
 
+/// On Windows, snapshot the foreground HWND when the accelerator is pressed.
+pub fn capture_foreground_for_hotkey() {
+    #[cfg(windows)]
+    windows::capture_foreground_for_hotkey();
+}
+
+/// Debounce duplicate Released events from modifier chords.
+pub fn try_begin_read() -> bool {
+    #[cfg(windows)]
+    {
+        windows::try_begin_read()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 /// `code` is `text`, `empty`, or `unavailable`.
 /// `unavailable` means the Linux primary-selection tools are missing.
 /// It does not mean the clipboard was read.
@@ -28,6 +46,7 @@ impl SelectionPayload {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn empty() -> Self {
         Self {
             text: String::new(),
@@ -41,6 +60,15 @@ impl SelectionPayload {
         Self {
             text: String::new(),
             code: "unavailable".into(),
+        }
+    }
+
+    /// macOS (and other platforms) without a selection backend.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn unsupported() -> Self {
+        Self {
+            text: String::new(),
+            code: "unsupported".into(),
         }
     }
 }
@@ -57,7 +85,12 @@ pub fn read_selection() -> SelectionPayload {
     {
         linux::read_primary_selection()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        // No Accessibility selection reader yet — distinct from Linux missing tools.
+        SelectionPayload::unsupported()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         SelectionPayload::empty()
     }

@@ -4,17 +4,25 @@
 
 Las decisiones posteriores del usuario establecen una reorganización profunda, núcleo Rust, CrispASR principal, Python opcional autocontenido e instaladores multiplataforma que funcionen sin Python instalado. El diseño y los criterios de aceptación están en [la especificación de arquitectura](specs/2026-11-27-desktop-runtime-architecture.md).
 
-Actualizado el 27 de noviembre de 2026. Las secciones posteriores conservan el historial anterior a v0.2.1. Este plan define el trabajo pendiente y sus criterios de aceptación.
+Actualizado el 28 de noviembre de 2026. El estado de implementación de esta sesión está detallado en [continuidad-qwen.md](roadmap/continuidad-qwen.md); las secciones posteriores a «Historial anterior a v0.2.1» son archivo histórico y no describen necesariamente el código actual.
+
+## Prioridad actual
+
+1. Model Hub, variantes y unificación GGUF: Qwen, Chatterbox, IndexTTS, CosyVoice3, Orpheus, Kokoro (`cstr/kokoro-82m-GGUF`) y Piper (`LocalAI-Community/piper-voices-GGUF`) unificados y cubiertos por pruebas automatizadas multi-variante y borrado seguro sin romper archivos compartidos; `compute_type` de Faster-Whisper seleccionable en selector y tarjetas; `post_quantize` (Fish int8/int4), Parakeet/Moonshine ONNX y F5 no-GGUF bloqueados honestamente hasta soporte real de runtime.
+2. `xyz-Ioquendo`, VoiceDesign y Perfiles: pack `xyz-ioquendo` desacoplado de pesos Qwen, voces por locale y síntesis real verificada con CrispASR `qwen3-tts` (Álvaro en CPU); recorte de perfiles a 12 s con alineación de texto por palabras y conservación de `ref_original_text` + `ref_original_path`; Qwen VoiceDesign (`--instruct`, preview y guardado en Perfiles) implementado y probado; [GPT-SoVITS](app/gpt-sovits.md) documentado solo como diseño.
+3. Persona (UI, instalación verificada con SHA-256, adaptación por motor y servicio `services/persona/` para k3s) integrado en el orquestador (`persona_routes.py`) con suite completa en verde; pendiente únicamente desplegar en k3s y publicar audios con consentimiento.
+4. Reproducción larga por tramos, STT y accesibilidad: aborto al cambiar voz/modelo, tests reales de sesión multi-tramo + WAV concatenado, `/api/stt/cancel`, `role="dialog"` / `aria-modal` / `aria-label` y paridad `en`/`es` completos; pendiente escucha prolongada en WebView empaquetado, Live Captions y hotkey por sistema.
+5. Empaquetado e instaladores multiplataforma: gestionado en paralelo por el agente de plataforma ([platform-delivery-matrix.md](roadmap/platform-delivery-matrix.md)).
 
 | Fase | Etapas | Criterio de cierre | Estado |
 | --- | --- | --- | --- |
-| 1. Referencia de Windows | Comparar instalador local y publicado. Abrir sin Vite. Probar TTS, STT, guardar y reabrir. | Instalador identificado por SHA-256 y recorrido completo reproducido desde instalación limpia. | Huella y tamaño coinciden con GitHub. Puerto 1420 libre. Validación visual pendiente por fallo de inicialización del control de Windows. |
-| 2. Fiabilidad y API | Actualizar pruebas del catálogo y CrispASR. Proteger rutas internas HTTP/WebSocket. Compilar producción en CI de Windows. | Pruebas correctas en Python 3.12, TypeScript y Rust. Clientes LAN solo acceden a API pública autenticada. | En ejecución. |
-| 3. Subtítulos y atajo | Corregir carrera de inicio y liberación de listeners. Diagnosticar captura, PCM, WebSocket, STT y eventos. Iniciar seguimiento de foco con la aplicación. | Voz conocida produce texto en vista y overlay. Parar y reiniciar funciona. Atajo verificado en primer uso y tras cambiar de ventana. | Corrección de inicio en ejecución. Prueba real pendiente. |
-| 4. Datos y recuperación | Escrituras atómicas. Serializar cambios de historial y perfiles. Separar recursos, datos y caché por usuario. Migrar instalaciones existentes y conservar modo portable. | Interrupciones y operaciones concurrentes preservan datos. Arranque desde ubicación de solo lectura en cada sistema. | Pendiente. |
-| 5. Núcleo multiplataforma | Instalación reproducible de Python y motores en Linux/macOS. Preparar paquetes con backend y recursos. Declarar capacidades según sistema y hardware. | Instalación limpia en Windows, Ubuntu 24.04 y macOS permite TTS, STT, guardar y reabrir. | Pendiente de implementación y equipos de validación. |
-| 6. Interfaz y experiencia | Redimensionado y escalado. Teclado y foco. Estados de carga, cancelación y errores recuperables. Coherencia de inglés/español. Fuente real de audio visible en macOS. | Recorridos principales verificados con teclado y escalado. Errores indican una acción concreta y permiten reintentar. | Pendiente. |
-| 7. Distribución | Matriz CI de tres sistemas. Artefactos de prueba. Actualización conservando datos. Notas y documentación alineadas con capacidades verificadas. | Paquetes instalados y probados por sistema. Evidencias de actualización y cierre de procesos. Aprobación de publicación. | Pendiente. |
+| 1. Referencia de Windows (`0.2.3`) | Compilar ejecutable y Setup `0.2.3`. Instalar limpio sin Python/Vite, probar TTS, Save, reinicio y salto real desde `0.2.1` y `0.2.2`. | Setup `0.2.3` identificado por SHA-256; instalación limpia portable y upgrades conservan ajustes y perfiles. | **Recompilado `0.2.3`** (`SpeechStudio_0.2.3_Setup.exe` sha256 `8e1ec34d…d0f7`; `speech-studio.exe` `66890420…7a2a`). Salto real `0.2.1 -> 0.2.3` y `0.2.2 -> 0.2.3` + portable verificado en build anterior `fa4e3482…9a88`; falta repetir smoke portable/UAC sobre `8e1ec34d…d0f7` y STT tras instalar modelo en equipo limpio. |
+| 2. Fiabilidad y API | Actualizar pruebas del catálogo y CrispASR. Proteger rutas internas HTTP/WebSocket. Compilar producción Windows `0.2.3`. | Pruebas correctas en Python 3.12, TypeScript, Node y Rust; nombres de archivo sanitizados al guardar WAV. | Verificado localmente tras los últimos arreglos (`py`, Node, `tsc`, Vite, Rust). |
+| 3. Subtítulos y atajo | Corregir carrera de inicio y liberación de listeners. Diagnosticar captura, PCM, WebSocket, STT y eventos. Iniciar seguimiento de foco con la aplicación. | Voz conocida produce texto en vista y overlay. Parar y reiniciar funciona. Atajo verificado en primer uso y tras cambiar de ventana. | Código y diagnóstico en árbol; validación visual/audio interactiva pendiente por plataforma. |
+| 4. Datos y recuperación | Escrituras atómicas. Serializar cambios de historial y perfiles. Separar recursos, datos y caché por usuario. Sanitizar nombres de archivo de salida. | Interrupciones y operaciones concurrentes preservan datos. Arranque portable verificado; sanitización en Windows verificada. | Implementado guardado atómico, sanitización de `pid_tag` y separación portable/`%LOCALAPPDATA%`; bloqueo multiproceso pendiente. |
+| 5. Núcleo multiplataforma | Empaquetar runtime interno y motores en Windows/Linux/macOS. Preparar paquetes con backend y recursos. Declarar capacidades según sistema y hardware. | Instalación limpia en Windows, Ubuntu 24.04 y macOS permite TTS, STT, guardar y reabrir sin Python instalado. | Windows portable `0.2.3` **verificado**; Linux `.deb` (`v0.2.2` subido como `Speech.Studio.0.2.2_amd64.deb`) y macOS `.dmg` pendientes en equipos limpios (bloqueo firma Apple). |
+| 6. Interfaz y experiencia | Model Hub, Persona, reproducción TTS por tramos, teclado, foco y estados recuperables. | Paginación Hub estable, cartas compactas, autoplay continuo en Play, `xyz-Ioquendo` separado en Synthesize, Persona operativo local + k3s. | Implementado y probado en backend/Node/build `0.2.3`; falta escucha prolongada interactiva en WebView2 y despliegue k3s real. |
+| 7. Distribución | Matriz CI de tres sistemas. Artefactos de prueba. Actualización conservando datos. Notas y documentación alineadas con capacidades verificadas. | Paquetes instalados y probados por sistema. Evidencias de actualización y cierre de procesos. Aprobación de publicación. | Windows `0.2.3` validado localmente; pendiente publicar tag `v0.2.3`, alinear nombre `.deb` y aportar `.dmg` (firma/notarización macOS pendiente). |
 
 La validación de GPU incluye Fish y XTTS en rutas con espacios, Unicode y corchetes. La precarga de cuDNN se ampliará cuando una reproducción identifique el proceso afectado. Los tiempos de carga se medirán por motor en frío y en caliente.
 
@@ -82,7 +90,7 @@ Graba la tecla física (`Alt+Shift+Digit7`, `Super+Slash`), sin traducirla al ca
 
 ### Catálogo de modelos
 
-La pestaña Models descarga desde el catálogo y Hugging Face, con cuantización, progreso y borrado. Qwen y faster-whisper se cargan hoy; Piper/F5 GGUF si hay CrispASR. XTTS tiene worker; Parakeet, Moonshine y Fish siguen con `runtime_supported: false` hasta runtime.
+La pestaña Models descarga desde el catálogo y Hugging Face, con cuantización, progreso y borrado. Qwen y faster-whisper se cargan hoy; Piper/F5 GGUF si hay CrispASR. XTTS y Fish Speech 1.5 tienen workers Python (`pytts`, `runtime_supported: true`); Parakeet/Moonshine siguen en `false` (ONNX) hasta entradas GGUF CrispASR.
 
 ### Overlay
 
@@ -90,13 +98,13 @@ La pestaña Subtitles elige la app, manda el audio al STT elegido y el overlay e
 
 ## Pendiente
 
-1. **Live Captions.** Confirmar con Edge o Discord que el PCM llega y el texto sale en el overlay. En Linux cada sink-input es una fila y el paro señala `parec` en cuanto publica su pid; una sesión PipeWire o Pulse no se ha oído. Parakeet, Moonshine y Fish Audio siguen con `runtime_supported: false`.
+1. **Live Captions.** Windows WASAPI con Edge/Discord ya verificado; overlay anclado a HWND multi-monitor. En Linux cada sink-input es una fila; sesión PipeWire/Pulse y macOS BlackHole siguen pendientes. Parakeet/Moonshine siguen con `runtime_supported: false` hasta GGUF.
 2. **XTTS v2.** `.venvs/xtts` (`coqui-tts==0.28.0` + PyTorch) ya está creado, `xtts_worker.py` está en el árbol y los pesos del checkpoint están en disco. No van en el repo (Coqui Public Model License). Una carga falló una vez porque faltaba `six`, hasta `pip install six`. `six==1.17.0` queda fijado en `requirements-xtts.txt`. Una síntesis real puede seguir en validación.
-3. **Parakeet, Moonshine y Fish Audio.** Hace falta cargarlos. Hoy el worker STT solo acepta faster-whisper y el catálogo los marca con `runtime_supported: false`. XTTS no se apaga: sigue en `true`.
+3. **Parakeet y Moonshine.** Catálogo ONNX bloqueado a propósito; habilitar vía CrispASR GGUF + tests. Fish Speech 1.5 ya está en worker Python (`runtime_supported: true`); falta smoke GPU E2E.
 4. **Idiomas.** Hay inglés y español. Faltan italiano, francés, alemán, ruso, chino simplificado, portugués, japonés, coreano, árabe con RTL e hindi.
 5. **Instalador.** `SpeechStudio_0.1.0_Setup.exe` (Inno Setup) existe. El 24 de noviembre de 2026 se ejecutó en silencio y quedó en `C:\Program Files (x86)\XYZ-Productions\Speech Studio`. `setup-env.ps1` salió con código 0 y creó `.venvs/core`, `qwen`, `stt` y `xtts`. `/DIR` en silencio ignoró la ruta pedida. El MSI y el NSIS de `tauri build` no instalan Python. Ver [docs/app/instalador.md](app/instalador.md).
 6. **macOS y Linux.** CI enlaza el shell de Linux y hace check en macOS. Falta el paquete (AppImage, `.deb`, bundle de macOS) porque los sidecars de Python no van dentro. El icono de bandeja y los toasts ya están escritos. Esas sesiones de escritorio no se han probado. Ver [docs/app/instalador.md](app/instalador.md).
 
 ## Por dónde seguir
 
-Lo siguiente es oír una captura WASAPI real y validar una síntesis real de XTTS (el worker, `.venvs/xtts` y los pesos ya están). Parakeet, Moonshine y Fish Audio siguen con `runtime_supported: false`.
+Lo siguiente es validar síntesis real XTTS/Fish en `pytts` (pin `transformers==4.46.3`) y habilitar Parakeet/Moonshine vía GGUF. Captura WASAPI Windows ya OK.

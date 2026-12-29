@@ -1,15 +1,18 @@
 import React, { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Eye, Pin, PinOff, Type, X } from "lucide-react";
 import { clsx } from "clsx";
 import { isTauri, setOverlayPinned } from "../services/api";
+import { useI18n } from "../i18n";
 
 export const CaptionOverlay: React.FC = () => {
+  const { t } = useI18n();
   const [pinned, setPinned] = useState(true);
   const [opacity, setOpacity] = useState(0.84);
   const [fontSize, setFontSize] = useState(16);
   const [line, setLine] = useState("");
+  const [kind, setKind] = useState<"idle" | "partial" | "final" | "error">("idle");
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -17,9 +20,23 @@ export const CaptionOverlay: React.FC = () => {
     listen<string>("caption", (ev) => {
       try {
         const body = JSON.parse(ev.payload) as { type?: string; text?: string };
-        if (body.type === "partial" || body.type === "final" || body.type === "error") {
+        if (body.type === "partial") {
+          setKind("partial");
+          setLine(body.text || "");
+          return;
+        }
+        if (body.type === "final") {
+          const text = (body.text || "").trim();
+          if (!text) return;
+          setKind("final");
+          setLine(text);
+          return;
+        }
+        if (body.type === "error") {
+          setKind("error");
           setLine(body.text || "");
         }
+        // status events are for session lifecycle in SubtitlesView, not overlay text
       } catch {
         /* ignore malformed events */
       }
@@ -38,6 +55,29 @@ export const CaptionOverlay: React.FC = () => {
     document.body.classList.add("app-overlay");
   }, []);
 
+  // Tell the main Subtitles UI the user repositioned the overlay so it stops re-snapping.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    let lastEmit = 0;
+    getCurrentWindow()
+      .onMoved(() => {
+        const now = Date.now();
+        if (now - lastEmit < 120) return;
+        lastEmit = now;
+        void emit("overlay-user-moved");
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   const togglePin = async () => {
     const next = !pinned;
     setPinned(next);
@@ -53,9 +93,10 @@ export const CaptionOverlay: React.FC = () => {
   };
 
   const hideWindow = async () => {
-    if (isTauri()) {
-      await getCurrentWindow().hide();
-    }
+    if (!isTauri()) return;
+    // Notify main UI so Live Captions stop and STT is ejected.
+    await emit("overlay-closed").catch(() => {});
+    await getCurrentWindow().hide();
   };
 
   return (
@@ -70,9 +111,13 @@ export const CaptionOverlay: React.FC = () => {
         }}
       >
         <p
-          data-tauri-drag-region
-          className="w-full text-center font-medium leading-snug line-clamp-3 text-slate-100 pointer-events-none"
-          style={{ fontSize: `${fontSize}px` }}
+          className={clsx(
+            "w-full text-center font-medium leading-snug line-clamp-3 select-text cursor-text",
+            kind === "error" && "text-rose-300",
+            kind === "partial" && "text-slate-300/90 italic",
+            (kind === "final" || kind === "idle") && "text-slate-100",
+          )}
+          style={{ fontSize: `${fontSize}px`, userSelect: "text" }}
         >
           {line || "—"}
         </p>
@@ -81,7 +126,8 @@ export const CaptionOverlay: React.FC = () => {
           <button
             type="button"
             onClick={togglePin}
-            title="Pin on top"
+            title={t("overlay.pinOnTop")}
+            aria-label={t("overlay.pinOnTop")}
             className={clsx("p-1 rounded-full hover:bg-white/10", pinned ? "text-cyan-400" : "text-slate-400")}
           >
             {pinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
@@ -89,7 +135,8 @@ export const CaptionOverlay: React.FC = () => {
           <button
             type="button"
             onClick={cycleOpacity}
-            title="Opacity"
+            title={t("overlay.opacity")}
+            aria-label={t("overlay.opacity")}
             className="p-1 rounded-full hover:bg-white/10 text-slate-300"
           >
             <Eye className="w-3.5 h-3.5" />
@@ -97,7 +144,8 @@ export const CaptionOverlay: React.FC = () => {
           <button
             type="button"
             onClick={cycleFont}
-            title="Font Size"
+            title={t("overlay.fontSize")}
+            aria-label={t("overlay.fontSize")}
             className="p-1 rounded-full hover:bg-white/10 text-slate-300"
           >
             <Type className="w-3.5 h-3.5" />
@@ -105,7 +153,8 @@ export const CaptionOverlay: React.FC = () => {
           <button
             type="button"
             onClick={hideWindow}
-            title="Close"
+            title={t("overlay.close")}
+            aria-label={t("overlay.close")}
             className="p-1 rounded-full hover:bg-rose-500/30 text-rose-300"
           >
             <X className="w-3.5 h-3.5" />

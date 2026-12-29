@@ -10,6 +10,9 @@ pub struct AudioApp {
     /// Sink-input index on Linux. Absent on Windows/macOS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_index: Option<u32>,
+    /// Top-level HWND for overlay anchoring (Windows). Absent on Linux/macOS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hwnd: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -84,6 +87,10 @@ pub fn start_live_captions(
     ws_url: String,
     language: String,
 ) -> Result<(), String> {
+    let trimmed = ws_url.trim();
+    if !(trimmed.starts_with("ws://127.0.0.1:") || trimmed.starts_with("ws://localhost:")) {
+        return Err("Live captions WebSocket must target local backend".into());
+    }
     #[cfg(windows)]
     {
         let _ = stream_index;
