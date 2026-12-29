@@ -44,9 +44,16 @@ jobs:
       - name: Typecheck and Vite build
         run: npm run build
 
+      - name: Run Node frontend tests
+        run: node --test tests/*.mjs
+
   python:
     name: Python lint and test
-    runs-on: ${{ inputs.use_github_hosted && 'ubuntu-24.04' || 'arc-xyz-speechstudio' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.use_github_hosted && '["linux","windows","macos"]' || '["linux","macos"]') }}
+    runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || matrix.platform == 'macos' && (inputs.use_github_hosted && 'macos-latest' || fromJSON('["self-hosted","macOS","k3s"]')) || (inputs.use_github_hosted && 'ubuntu-24.04' || 'arc-xyz-speechstudio') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -59,13 +66,61 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pydantic fastapi httpx huggingface_hub pytest
+          python -m pip install -r installer/requirements-core.txt pytest numpy==2.5.5
+
+      - name: Ensure FFmpeg for Linux audio tests
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            if [ "$(id -u)" = 0 ]; then
+              apt-get update
+              apt-get install -y --no-install-recommends ffmpeg
+            else
+              sudo -n apt-get update
+              sudo -n apt-get install -y --no-install-recommends ffmpeg
+            fi
+          fi
+          ffmpeg -version
+
+      - name: Ensure FFmpeg for macOS and Windows audio tests
+        if: runner.os != 'Linux'
+        shell: python
+        run: |
+          import os, shutil, subprocess, sys
+          from pathlib import Path
+
+          ffmpeg = shutil.which("ffmpeg")
+          if ffmpeg is None:
+              subprocess.run(
+                  [sys.executable, "-m", "pip", "install", "--only-binary=:all:", "imageio-ffmpeg==0.6.0"],
+                  check=True,
+              )
+              import imageio_ffmpeg
+
+              target_dir = Path(os.environ["RUNNER_TEMP"]) / "speechstudio-test-ffmpeg"
+              target_dir.mkdir(exist_ok=True)
+              target = target_dir / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+              shutil.copy2(imageio_ffmpeg.get_ffmpeg_exe(), target)
+              if os.name != "nt":
+                  target.chmod(0o755)
+              with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as out:
+                  print(target_dir, file=out)
+              ffmpeg = str(target)
+          subprocess.run([ffmpeg, "-version"], check=True)
 
       - name: Compile backend
         run: python -m compileall -q backend
 
+      - name: Verify version sync
+        run: python scripts/sync_version.py --check
+
       - name: Pytest
-        run: pytest -q
+        run: python -m pytest -q
+
+      - name: Check Unix launchers
+        if: runner.os != 'Windows'
+        run: bash -n installer/setup-env.sh scripts/speechstudio
 
   rust-linux:
     name: Rust check and build (Linux)
@@ -87,7 +142,7 @@ jobs:
               libxdo-dev \
               libssl-dev \
               libayatana-appindicator3-dev \
-              librsvg2-dev || true
+              librsvg2-dev
           fi
 
       - name: Setup Rust
@@ -111,6 +166,10 @@ jobs:
       - name: Cargo build
         working-directory: src-tauri
         run: cargo build --locked
+
+      - name: Cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
 
   rust-macos:
     name: Rust check (macOS)
@@ -137,9 +196,13 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      - name: Cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
   rust-windows:
-    name: Rust check (Windows)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.use_github_hosted }}
+    name: Production build and Rust tests (Windows)
+    if: ${{ inputs.use_github_hosted }}
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -147,6 +210,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -156,3 +221,23 @@ jobs:
       - name: Cargo check
         working-directory: src-tauri
         run: cargo check --locked
+
+      - name: Cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Production build
+        run: npx tauri build --no-bundle
+
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test --locked

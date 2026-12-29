@@ -15,12 +15,17 @@ ci/k3s/ssh-homelab.conf
 # python
 .venvs/
 runtime/envs/
-# CrispASR binary (fetched locally; keep README/.gitkeep)
+# CrispASR binaries (fetched locally; keep README/.gitkeep)
 runtime/bin/crispasr
 runtime/bin/crispasr.exe
 runtime/bin/*.dll
 runtime/bin/*.so
 runtime/bin/*.dylib
+runtime/bin/cuda/
+runtime/bin/cpu/
+runtime/bin/vulkan/
+runtime/bin/speech.cpp/
+runtime/bin/llama.cpp/
 .venv/
 venv/
 __pycache__/
@@ -30,6 +35,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+tmp_pytest_basetemp/
 
 # node / vite
 node_modules/
@@ -59,6 +65,7 @@ Desktop.ini
 
 # editors
 .idea/
+.cursor
 .vscode/
 *.swp
 
@@ -68,3 +75,29 @@ Desktop.ini
 installer/windows/app_payload/**
 !installer/windows/app_payload/.gitkeep
 installer/Output/
+
+# Local clean-install validation copies
+/_clean_install_test/
+/_clean_install_from_setup/
+
+# Downloaded optional runtime packages
+/runtime/packages/
+/runtime/python/
+/.packaging/
+/runtime/bin/metal/
+/runtime/bin/*.staging-*/
+/runtime/bin/*.previous-*/
+
+# Local full xyz-Ioquendo draft manifest (excluded from public repo/release)
+packs/xyz-ioquendo/manifest.full.v1.json
+
+# Keep private Live data and local QA output out of Git.
+/history/
+/records/
+/recordings/
+/call-recordings/
+/call-history/
+/history-exports/
+/live_history/
+/live_presets/
+/.local-*/

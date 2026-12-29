@@ -10,6 +10,9 @@ pub struct AudioApp {
     /// Sink-input index on Linux. Absent on Windows/macOS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_index: Option<u32>,
+    /// Top-level HWND for overlay anchoring (Windows). Absent on Linux/macOS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hwnd: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,15 +64,19 @@ mod windows;
 const UNSUPPORTED: &str = "Live captions are not supported on this platform";
 
 #[tauri::command]
-pub fn list_audio_apps() -> Result<Vec<AudioApp>, String> {
-    #[cfg(windows)]
-    return windows::list_audio_apps();
-    #[cfg(target_os = "linux")]
-    return linux::list_audio_apps();
-    #[cfg(target_os = "macos")]
-    return macos::list_audio_apps();
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-    Err(UNSUPPORTED.into())
+pub async fn list_audio_apps() -> Result<Vec<AudioApp>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(windows)]
+        return windows::list_audio_apps();
+        #[cfg(target_os = "linux")]
+        return linux::list_audio_apps();
+        #[cfg(target_os = "macos")]
+        return macos::list_audio_apps();
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        Err(UNSUPPORTED.into())
+    })
+    .await
+    .map_err(|e| format!("Window scan task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -80,6 +87,10 @@ pub fn start_live_captions(
     ws_url: String,
     language: String,
 ) -> Result<(), String> {
+    let trimmed = ws_url.trim();
+    if !(trimmed.starts_with("ws://127.0.0.1:") || trimmed.starts_with("ws://localhost:")) {
+        return Err("Live captions WebSocket must target local backend".into());
+    }
     #[cfg(windows)]
     {
         let _ = stream_index;

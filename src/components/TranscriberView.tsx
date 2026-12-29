@@ -1,28 +1,34 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
-  ChevronDown,
   Copy,
   Eraser,
   FileAudio,
   Loader2,
   Sparkles,
+  X,
 } from "lucide-react";
-import { clsx } from "clsx";
 import { useI18n } from "../i18n";
-import { notify, transcribeAudioFile } from "../services/api";
+import { cancelSttTranscription, notify, transcribeAudioFile, transcribeLiveCallAudio } from "../services/api";
+import { microphoneConstraints } from "../lib/microphoneAudio";
+import { encodeMonoFloat32Wav } from "../lib/wav";
+import { SpeechSegments } from "../lib/speechSegments";
+import { playInterfaceSound } from "../lib/interfaceSounds";
 import { pickFile } from "../services/fileDialog";
 import type { AppSettings, CatalogModelEntry, TranscriptSegment } from "../types";
-import { endpointProviderSubtitle } from "../utils/endpointPresets";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
+import { SttModelSelector } from "./SttModelSelector";
+import "./transcriberStudio.css";
 
 interface TranscriberViewProps {
+  active: boolean;
   baseUrl: string;
   catalog: CatalogModelEntry[];
   settings: AppSettings;
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onAfterGpuAction: () => void;
+  onSendToSynthesize: (text: string) => void;
 }
 
 const STT_LANGS = [
@@ -40,11 +46,13 @@ const STT_LANGS = [
 ];
 
 export const TranscriberView: React.FC<TranscriberViewProps> = ({
+  active,
   baseUrl,
   catalog,
   settings,
   onSaveSettings,
   onAfterGpuAction,
+  onSendToSynthesize,
 }) => {
   const { t } = useI18n();
   const [audioPath, setAudioPath] = useState("");
@@ -55,65 +63,86 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const localModels = React.useMemo(
-    () => catalog.filter((m) => m.kind === "stt" && m.installed && m.runtime_supported),
-    [catalog]
-  );
-
+  const abortRef = useRef<AbortController | null>(null);
+  const [inputMode, setInputMode] = useState<"file" | "mic">("file");
+  const [recording, setRecording] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [pending, setPending] = useState(0);
+  const [micId, setMicId] = useState("");
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  const stopRef = useRef<(() => void) | null>(null);
+  const mountedRef = useRef(true);
+  const generationRef = useRef(0);
   useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (ev: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(ev.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    return () => window.removeEventListener("mousedown", onPointerDown);
-  }, [menuOpen]);
+    if (active) return;
+    if (stopRef.current) stopRef.current();
+    generationRef.current++;
+    setPending(0);
+    setStarting(false);
+  }, [active]);
+  useEffect(() => {
+    if (inputMode !== "mic" || !navigator.mediaDevices?.enumerateDevices) return;
+    let active = true;
+    const refresh = () => void navigator.mediaDevices.enumerateDevices().then(devices => {
+      if (active) setMicDevices(devices.filter(d => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default"));
+    }).catch(() => {});
+    refresh(); navigator.mediaDevices.addEventListener("devicechange", refresh);
+    return () => { active = false; navigator.mediaDevices.removeEventListener("devicechange", refresh); };
+  }, [inputMode, recording]);
+  useEffect(() => { mountedRef.current = true; return () => {
+    mountedRef.current = false;
+    generationRef.current++;
+    stopRef.current?.();
+    abortRef.current?.abort();
+  }; }, []);
 
-  const sttEndpoints = settings.external_endpoints.filter((e) => e.kind === "stt");
-  const activeEp = sttEndpoints.find((e) => e.id === settings.active_stt_endpoint_id);
-  const isEndpointMode = settings.stt_source === "endpoint";
-
-  const localOptions: { id: string; name: string; subtitle: string }[] = React.useMemo(
-    () =>
-      localModels.map((m) => ({
-        id: m.id,
-        name: m.name,
-        subtitle: `${m.installed_quant || m.engine} · ~${m.vram_mib} MB`,
-      })),
-    [localModels]
-  );
-
-  const activeLocal =
-    localOptions.find((m) => m.id === settings.active_stt_model) || localOptions[0];
-  const sourceLabel = isEndpointMode
-    ? `${t("models.externalGroup")} · ${activeEp ? activeEp.name : t("transcriber.unconfigured")}`
-    : activeLocal
-      ? `${t("models.local")} · ${activeLocal.name} (${settings.stt_device.toUpperCase()})`
-      : `${t("models.local")} · ${t("models.noLocalInstalled")}`;
-
-  const selectLocalModel = async (id: string) => {
-    setMenuOpen(false);
-    if (settings.stt_source === "local" && id === settings.active_stt_model) return;
-    await onSaveSettings({
-      ...settings,
-      stt_source: "local",
-      active_stt_model: id,
-    });
-  };
-
-  const selectEndpoint = async (id: string) => {
-    setMenuOpen(false);
-    if (settings.stt_source === "endpoint" && id === settings.active_stt_endpoint_id) return;
-    await onSaveSettings({
-      ...settings,
-      stt_source: "endpoint",
-      active_stt_endpoint_id: id,
-    });
+  const startMic = async () => {
+    if (starting || recording || pending || !baseUrl) return;
+    setStarting(true);
+    setError(null);
+    const generation = ++generationRef.current;
+    let stream: MediaStream | undefined;
+    let context: AudioContext | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(micId) });
+      if (!mountedRef.current || generation !== generationRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
+      context = new AudioContext({ sampleRate: 16000 });
+      await context.resume();
+      if (!mountedRef.current || generation !== generationRef.current) { stream.getTracks().forEach(track => track.stop()); await context.close(); return; }
+      const source = context.createMediaStreamSource(stream);
+      const processor = context.createScriptProcessor(2048, 1, 1);
+      const sink = context.createGain(); sink.gain.value = 0;
+      source.connect(processor); processor.connect(sink); sink.connect(context.destination);
+      const rate = context.sampleRate;
+      let queue = Promise.resolve();
+      const segmenter = new SpeechSegments(rate, batch => {
+        const wav = encodeMonoFloat32Wav(batch, rate);
+        if (mountedRef.current) setPending(n => n + 1);
+        queue = queue.then(async () => {
+          if (!mountedRef.current || generation !== generationRef.current) return;
+          const result = await transcribeLiveCallAudio(baseUrl, wav, language, settings.active_stt_model || "");
+          if (mountedRef.current && generation === generationRef.current && result.text.trim())
+            setOutputText(previous => [previous.trim(), result.text.trim()].filter(Boolean).join(" "));
+        }).catch(err => {
+          if (mountedRef.current && generation === generationRef.current) setError(err instanceof Error ? err.message : String(err));
+        }).finally(() => { if (mountedRef.current && generation === generationRef.current) setPending(n => Math.max(0, n - 1)); });
+      });
+      processor.onaudioprocess = ev => {
+        segmenter.push(ev.inputBuffer.getChannelData(0));
+      };
+      stopRef.current = () => {
+        processor.onaudioprocess = null; segmenter.flush(); processor.disconnect(); source.disconnect(); sink.disconnect();
+        stream?.getTracks().forEach(track => track.stop()); void context?.close().catch(() => {});
+        stopRef.current = null;
+        if (mountedRef.current) { setRecording(false); onAfterGpuAction(); }
+      };
+      setRecording(true);
+    } catch (err) {
+      stream?.getTracks().forEach(track => track.stop()); if (context) void context.close().catch(() => {});
+      if (mountedRef.current) setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (mountedRef.current) setStarting(false);
+    }
   };
 
   const pickAudio = async () => {
@@ -133,24 +162,43 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
 
   const handleTranscribe = async () => {
     if (!baseUrl || !audioPath.trim()) return;
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
     setBusy(true);
     setError(null);
     try {
-      const res = await transcribeAudioFile(baseUrl, {
-        audio_path: audioPath.trim(),
-        language: language === "auto" ? undefined : language,
-      });
+      const res = await transcribeAudioFile(
+        baseUrl,
+        {
+          audio_path: audioPath.trim(),
+          language: language === "auto" ? undefined : language,
+        },
+        abort.signal
+      );
       setOutputText(res.text);
       setSegments(res.segments || []);
       setStats(`${res.language} · ${res.duration_s.toFixed(1)}s in ${res.elapsed_s.toFixed(2)}s`);
+      playInterfaceSound("success");
       onAfterGpuAction();
       void notify(settings.notifications_enabled, t("toast.title"), t("toast.transcribed"));
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setError(t("transcriber.cancelled"));
+        return;
+      }
       setError(err instanceof Error ? err.message : String(err));
+      playInterfaceSound("error");
       void notify(settings.notifications_enabled, t("toast.title"), t("toast.failed"));
     } finally {
+      if (abortRef.current === abort) abortRef.current = null;
       setBusy(false);
     }
+  };
+
+  const handleCancel = () => {
+    abortRef.current?.abort();
+    if (baseUrl) void cancelSttTranscription(baseUrl);
   };
 
   const handleCopy = async () => {
@@ -161,136 +209,67 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
-      <GlassCard className="flex-1 min-h-0 p-4 flex flex-col gap-2.5 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div>
-            <h1 className="text-lg font-semibold leading-tight">{t("transcriber.title")}</h1>
-            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              {t("transcriber.subtitle")}
-            </p>
-          </div>
-
-          <div className="relative" ref={menuRef}>
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              title={t("transcriber.selectModelHint")}
-              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-mono border transition-colors hover:brightness-110"
+    <div className="transcriber-studio flex-1 min-h-0 flex flex-col">
+      <GlassCard translucent className="transcriber-shell flex-1 min-h-0 p-3 flex flex-col gap-2 overflow-hidden">
+        <div className="transcriber-toolbar flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="transcriber-options flex min-w-0 flex-wrap items-center gap-1.5">
+            <div className="transcriber-model min-w-0">
+              <SttModelSelector
+                catalog={catalog}
+                settings={settings}
+                onSaveSettings={onSaveSettings}
+                disabled={busy || recording || starting || pending > 0}
+              />
+            </div>
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              disabled={inputMode === "mic" && (recording || pending > 0)}
+              aria-label={t("synthesize.language")}
+              className="transcriber-language h-9 min-w-0 max-w-full rounded-xl border px-2.5 py-1.5 text-xs disabled:opacity-40"
               style={{
                 backgroundColor: "var(--bg-input)",
-                borderColor: isEndpointMode
-                  ? "rgba(16,185,129,0.45)"
-                  : "rgba(6,182,212,0.45)",
-                color: isEndpointMode ? "#34d399" : "#67e8f9",
+                borderColor: "var(--border-glass)",
+                color: "var(--text-primary)",
               }}
             >
-              <span>{sourceLabel}</span>
-              <ChevronDown
-                className={clsx("w-3.5 h-3.5 transition-transform", menuOpen && "rotate-180")}
-              />
-            </button>
-
-            {menuOpen && (
-              <div
-                className="absolute right-0 mt-1.5 z-40 min-w-[245px] max-w-[300px] max-h-[320px] overflow-y-auto rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl flex flex-col gap-0.5"
-                style={{
-                  backgroundColor: "var(--bg-elevated)",
-                  borderColor: "var(--border-glass)",
-                }}
-              >
-                <span
-                  className="px-2.5 pt-1 pb-0.5 text-[10px] font-mono uppercase tracking-wider"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  {t("models.local")}
-                </span>
-
-                {localOptions.length > 0 ? (
-                  localOptions.map((m) => {
-                    const active = !isEndpointMode && m.id === activeLocal?.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => selectLocalModel(m.id)}
-                        className={clsx(
-                          "w-full text-left rounded-xl px-2.5 py-1.5 text-xs flex items-center justify-between gap-2 hover:bg-white/10",
-                          active && "bg-cyan-500/15 text-cyan-200"
-                        )}
-                      >
-                        <div className="min-w-0">
-                          <div className="font-medium truncate">{m.name}</div>
-                          <div className="text-[10px] font-mono opacity-65 truncate">
-                            {m.subtitle}
-                          </div>
-                        </div>
-                        {active && <Check className="w-3.5 h-3.5 shrink-0 text-cyan-400" />}
-                      </button>
-                    );
-                  })
-                ) : (
-                  <div
-                    className="px-2.5 py-1.5 text-[11px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    {t("models.noLocalInstalled")}
-                  </div>
-                )}
-
-                <div className="my-1 h-px bg-white/10" />
-
-                <span
-                  className="px-2.5 pt-0.5 pb-0.5 text-[10px] font-mono uppercase tracking-wider"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  {t("models.externalGroup")}
-                </span>
-
-                {sttEndpoints.length > 0 ? (
-                  sttEndpoints.map((ep) => {
-                    const active = isEndpointMode && ep.id === settings.active_stt_endpoint_id;
-                    return (
-                      <button
-                        key={ep.id}
-                        type="button"
-                        onClick={() => selectEndpoint(ep.id)}
-                        className={clsx(
-                          "w-full text-left rounded-xl px-2.5 py-1.5 text-xs flex items-center justify-between gap-2 hover:bg-white/10",
-                          active && "bg-emerald-500/15 text-emerald-300"
-                        )}
-                      >
-                        <div className="min-w-0">
-                          <div className="font-medium truncate">{ep.name}</div>
-                          <div className="text-[10px] font-mono opacity-70 truncate">
-                            {endpointProviderSubtitle(ep)}
-                          </div>
-                        </div>
-                        {active && <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />}
-                      </button>
-                    );
-                  })
-                ) : (
-                  <div
-                    className="px-2.5 py-1.5 text-[11px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    {t("models.noExternalConfigured")}
-                  </div>
-                )}
-              </div>
-            )}
+              {STT_LANGS.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.code === "auto" ? t("transcriber.autoLang") : l.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="transcriber-mode inline-flex shrink-0 rounded-full border border-[var(--border-glass)] bg-[var(--bg-input)] p-0.5" role="group" aria-label={t("transcriber.inputMode")}>
+            {(["file", "mic"] as const).map(mode => <button key={mode} type="button" disabled={busy || recording || starting || pending > 0}
+              onClick={() => setInputMode(mode)} aria-pressed={inputMode === mode}
+              className={`rounded-full px-3 py-1.5 text-xs ${inputMode === mode ? "bg-cyan-500/25 text-cyan-100" : "opacity-70"} disabled:opacity-40`}>
+              {t(mode === "file" ? "transcriber.modeFile" : "transcriber.modeMic")}
+            </button>)}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {inputMode === "file" ? <div className="flex flex-wrap items-center gap-2 shrink-0">
           <input
             value={audioPath}
             onChange={(e) => setAudioPath(e.target.value)}
             placeholder={t("transcriber.audioPlaceholder")}
-            className="flex-1 min-w-[200px] rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+            className="min-w-0 grow basis-40 rounded-xl border px-3 py-1.5 text-xs font-mono"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
+          {audioPath && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setAudioPath("")}
+              title={t("transcriber.clearAudio")}
+              aria-label={t("transcriber.clearAudio")}
+              className="p-1.5 rounded-xl border hover:border-rose-400/50 text-rose-300 disabled:opacity-40"
+              style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={pickAudio}
@@ -300,23 +279,19 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
             <FileAudio className="w-3.5 h-3.5" />
             {t("transcriber.selectAudio")}
           </button>
-          <select
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
-            style={{
-              backgroundColor: "var(--bg-input)",
-              borderColor: "var(--border-glass)",
-              color: "var(--text-primary)",
-            }}
-          >
-            {STT_LANGS.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.code === "auto" ? t("transcriber.autoLang") : l.label}
-              </option>
-            ))}
+        </div> : <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
+          <select value={micId} onChange={e => setMicId(e.target.value)} disabled={recording || starting || pending > 0}
+            aria-label={t("transcriber.micDevice")} className="min-w-0 w-full sm:w-auto sm:max-w-[240px] rounded-xl border px-2 py-1.5"
+            style={{backgroundColor:"var(--bg-input)",color:"var(--text-primary)"}}>
+            <option value="">{t("transcriber.defaultMic")}</option>
+            {micDevices.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Mic ${i + 1}`}</option>)}
           </select>
-        </div>
+          <button type="button" disabled={starting || (!recording && pending > 0) || !baseUrl} onClick={() => recording ? stopRef.current?.() : void startMic()}
+            className="shrink-0 rounded-full border border-cyan-400/40 px-3 py-2">
+            {t(recording ? "transcriber.stopMic" : "transcriber.startMic")}
+          </button>
+          <span role="status" className="min-w-0 flex-1 opacity-70">{t(pending ? "transcriber.micProcessing" : "transcriber.micHint")}</span>
+        </div>}
 
         {error && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300 shrink-0">
@@ -327,8 +302,9 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
         <textarea
           value={outputText}
           onChange={(e) => setOutputText(e.target.value)}
+          aria-label={t("transcriber.outputPlaceholder")}
           placeholder={t("transcriber.outputPlaceholder")}
-          className="flex-1 min-h-[110px] w-full rounded-2xl border p-3 text-sm outline-none resize-none"
+          className="transcriber-output flex-1 min-h-[110px] w-full rounded-2xl border p-3 text-sm resize-none"
           style={{
             backgroundColor: "var(--bg-input)",
             borderColor: "var(--border-glass)",
@@ -338,7 +314,7 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
 
         {segments.length > 0 && (
           <div
-            className="max-h-[110px] overflow-y-auto rounded-xl border p-2.5 flex flex-col gap-1 text-xs shrink-0"
+            className="transcriber-segments max-h-[110px] overflow-y-auto rounded-xl border p-2.5 flex flex-col gap-1 text-xs shrink-0"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           >
             <span className="text-[10px] font-mono uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
@@ -349,19 +325,39 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
                 <span className="font-mono text-[11px] text-cyan-400 shrink-0">
                   [{s.start.toFixed(1)}s–{s.end.toFixed(1)}s]
                 </span>
-                <span style={{ color: "var(--text-secondary)" }}>{s.text}</span>
+                <span className="min-w-0 break-words" style={{ color: "var(--text-secondary)" }}>{s.text}</span>
               </div>
             ))}
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2">
-            <BorderBeamButton disabled={busy || !audioPath.trim()} onClick={handleTranscribe}>
+        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {inputMode === "file" && <BorderBeamButton disabled={busy || !audioPath.trim()} onClick={handleTranscribe}>
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               {busy ? t("transcriber.transcribing") : t("transcriber.transcribe")}
-            </BorderBeamButton>
+            </BorderBeamButton>}
 
+            <button type="button" disabled={!outputText.trim() || recording || starting || pending > 0}
+              onClick={() => onSendToSynthesize(outputText)}
+              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium disabled:opacity-40 hover:border-cyan-400/50"
+              style={{ backgroundColor: "var(--bg-surface-strong)", borderColor: "var(--border-glass)" }}>
+              <Sparkles className="w-3.5 h-3.5" /> {t("transcriber.sendSynthesize")}
+            </button>
+
+            {busy && (
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/45 bg-rose-500/15 px-3.5 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/25"
+              >
+                <X className="w-3.5 h-3.5" />
+                {t("transcriber.cancel")}
+              </button>
+            )}
+
+          </div>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               disabled={!outputText}
@@ -394,7 +390,7 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
           </div>
 
           {stats && (
-            <span className="text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
+            <span className="basis-full text-right text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
               {stats}
             </span>
           )}

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,12 +62,9 @@ class WorkerSupervisor:
     live_captions_active: bool = False
 
     def venv_python(self, family: str) -> Path:
-        from .catalog_capabilities import resolve_runtime_envs_root
+        from .catalog_capabilities import resolve_runtime_python
 
-        base = resolve_runtime_envs_root(APP_ROOT) / family
-        if sys.platform == "win32":
-            return base / "Scripts" / "python.exe"
-        return base / "bin" / "python"
+        return resolve_runtime_python(APP_ROOT, family, windows=sys.platform == "win32")
 
     def worker_script(self, family: str) -> Path:
         return APP_ROOT / "backend" / "workers" / f"{family}_worker.py"
@@ -77,7 +75,7 @@ class WorkerSupervisor:
             self.active_workers.pop(k, None)
 
         families = {}
-        for fam in ("qwen", "stt", "xtts"):
+        for fam in ("qwen", "stt", "xtts", "f5", "fish", "kitten"):
             py = self.venv_python(fam)
             w = self.active_workers.get(fam)
             families[fam] = {
@@ -92,6 +90,19 @@ class WorkerSupervisor:
                 "vram_est_mib": w.vram_est_mib if w else 0,
                 "started_at": w.started_at if w else None,
             }
+        try:
+            from .crispasr import server_manager
+
+            families["crispasr"] = server_manager.status()
+        except Exception:
+            pass
+        try:
+            from .runtimes import llama_cpp_manager, speech_cpp_manager
+
+            families["speech_cpp"] = speech_cpp_manager.status()
+            families["llama_cpp"] = llama_cpp_manager.status()
+        except Exception:
+            pass
         return {
             "workers": families,
             "live_captions_active": self.live_captions_active,
@@ -111,10 +122,40 @@ class WorkerSupervisor:
         if device == "cpu":
             return evicted
 
-        if total_vram_mib > 0 and vram_est_mib > total_vram_mib - 256:
-            raise InsufficientVramError(
-                f"Model requires ~{vram_est_mib} MiB, exceeding detected GPU VRAM ({total_vram_mib} MiB)."
-            )
+        if total_mib := total_vram_mib:
+            if vram_est_mib > total_mib - 256:
+                raise InsufficientVramError(
+                    f"Model requires ~{vram_est_mib} MiB, exceeding detected GPU VRAM ({total_mib} MiB)."
+                )
+
+        try:
+            from .crispasr import server_manager
+
+            st = server_manager.status()
+            if st.get("running") and st.get("device") == "gpu" and target_family != "crispasr":
+                server_manager.eject()
+                evicted.append("crispasr")
+                _, free_vram_mib = query_nvidia_vram()
+        except Exception:
+            pass
+
+        try:
+            from .runtimes import llama_cpp_manager, speech_cpp_manager
+
+            if target_family != "speech_cpp":
+                sc_st = speech_cpp_manager.status()
+                if sc_st.get("running") and sc_st.get("device") == "gpu":
+                    speech_cpp_manager.eject()
+                    evicted.append("speech_cpp")
+                    _, free_vram_mib = query_nvidia_vram()
+            if target_family == "speech_cpp":
+                lc_st = llama_cpp_manager.status()
+                if lc_st.get("running") and lc_st.get("device") == "gpu":
+                    llama_cpp_manager.eject()
+                    evicted.append("llama_cpp")
+                    _, free_vram_mib = query_nvidia_vram()
+        except Exception:
+            pass
 
         if free_vram_mib >= vram_est_mib + 300:
             return evicted
@@ -133,6 +174,15 @@ class WorkerSupervisor:
 
         return evicted
 
+    def ensure_venv(self, family: str) -> Path:
+        py_exe = self.venv_python(family)
+        if py_exe.exists():
+            return py_exe
+        raise FileNotFoundError(
+            f"Python environment for '{family}' not found ({py_exe}). "
+            "Run installer/setup-env.ps1 or install the unified .venvs/pytts environment."
+        )
+
     def spawn_worker(
         self,
         family: str,
@@ -144,7 +194,7 @@ class WorkerSupervisor:
         if family in self.active_workers:
             self.eject(family)
 
-        py_exe = self.venv_python(family)
+        py_exe = self.ensure_venv(family)
         script = self.worker_script(family)
         if not py_exe.exists():
             raise FileNotFoundError(f"Worker venv not found: {py_exe}")
@@ -166,6 +216,8 @@ class WorkerSupervisor:
             stdout=subprocess.PIPE,
             stderr=err_fh,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
             creationflags=creationflags,
         )
@@ -194,6 +246,17 @@ class WorkerSupervisor:
             proc.kill()
             raise TimeoutError(f"Timed out waiting for port handshake from {family}_worker")
 
+        # Keep draining worker stdout in background so logs never fill the pipe buffer and deadlock.
+        if proc.stdout is not None:
+            def _drain(pipe):
+                try:
+                    for _ in pipe:
+                        pass
+                except Exception:
+                    pass
+
+            threading.Thread(target=_drain, args=(proc.stdout,), daemon=True).start()
+
         handle = WorkerHandle(
             family=family,
             pid=proc.pid,
@@ -210,6 +273,18 @@ class WorkerSupervisor:
         return handle
 
     def eject(self, family: str) -> bool:
+        if family == "crispasr":
+            from .crispasr import server_manager
+
+            return server_manager.eject()
+        if family == "speech_cpp":
+            from .runtimes import speech_cpp_manager
+
+            return speech_cpp_manager.eject()
+        if family == "llama_cpp":
+            from .runtimes import llama_cpp_manager
+
+            return llama_cpp_manager.eject()
         handle = self.active_workers.pop(family, None)
         if not handle:
             return False
@@ -227,8 +302,26 @@ class WorkerSupervisor:
             except subprocess.TimeoutExpired:
                 handle.process.kill()
                 handle.process.wait(timeout=4)
+        if handle.process.stdout is not None:
+            try:
+                handle.process.stdout.close()
+            except Exception:
+                pass
         return True
 
     def shutdown_all(self) -> None:
+        try:
+            from .crispasr import server_manager
+
+            server_manager.eject()
+        except Exception:
+            pass
+        try:
+            from .runtimes import llama_cpp_manager, speech_cpp_manager
+
+            speech_cpp_manager.eject()
+            llama_cpp_manager.eject()
+        except Exception:
+            pass
         for fam in list(self.active_workers.keys()):
             self.eject(fam)

@@ -9,6 +9,91 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Parakeet Redux and Phonon-2 are available in the STT catalogue for local CPU file transcription. Phonon-2 is English-only; these models do not provide Live Captions.
+- Call History and Records use collapsible cards. Saved tracks can be transcribed on request with an installed compatible local model.
+- Models lists Ollama Cloud entries separately from local downloads and lets you select a Cloud model explicitly.
+
+### Changed
+
+- Refined Synthesize, Profiles, Persona, Transcriber, Subtitles, Models, Settings, and Updates with a consistent compact layout.
+- The sidebar folds automatically in narrow windows and keeps Updates accessible. Synthesize's floating player only appears during playback and can be dismissed without stopping audio.
+- Clara uses a reusable default preset. Personal call history, recordings, and local preferences are not release assets.
+
+### Fixed
+
+- Session captions keep the most recent wrapped lines visible, and hanging up blocks stale microphone requests.
+- Call reconnect readiness tracks playback instead of treating silence as queued audio.
+- The updater requires a verified SHA-256 checksum before handing an installer to the operating system.
+
+## [0.2.4] - 2026-12-01
+
+### Fixed
+
+- Live Captions: free overlay drag (no 500 ms re-snap), WASAPI session PID capture, Stop→Start overlay restore without focus steal.
+- Captions text path: faster-whisper `/stream` no longer blocks PCM drain (TCP/mutex deadlock); Parakeet/Moonshine use CrispASR `-m auto` + Whisper LID; soft RMS gate aligned with loopback.
+- Captions routing never substitutes a requested faster-whisper model with Parakeet; refining partials (~0.7 s) with session language lock after stable auto-detect.
+
+### Changed
+
+- Parakeet/Moonshine catalog points at CrispASR-compatible `cstr/*-GGUF` registries (not Hub “transcribe.cpp” packs).
+
+## [0.2.3] - 2026-12-01
+
+### Added
+
+- Live Captions overlay Start/Stop lifecycle with HWND anchoring (multi-monitor clamp) and Windows real-audio smoke notes.
+- Soft SpeakerProfile fields (`assets[]`, `ready_for`) with identity profiles that do not require a TTS engine up front.
+- Cross-process JSON file locks for profiles, history, and settings; legacy data migration report on orchestrator startup.
+- VoiceDesign Personalizada profiles (`source` + `design_instruct`), lazy multi-engine ref adapt, and Persona k3s deploy/consent checklist.
+
+### Fixed
+
+- Read-selection hotkey prefers `ShortcutState::Released`, restores last text HWND, and retries UIA after Alt menu focus steal.
+- XTTS/pytts pin `transformers==4.46.3` alongside `six==1.17.0` to avoid gpt_inference breakage.
+
+### Changed
+
+- Docs: Fish Speech catalog `runtime_supported: true`; Parakeet/Moonshine remain blocked until CrispASR GGUF entries.
+
+## [0.2.1] - 2026-11-27
+
+### Added
+
+- Windows SAPI 5 / Loquendo catalog engine (`sapi5_engine.py`) with 32-bit, 64-bit, and OneCore voice discovery, regional dialect labels, and a Models rescan action.
+
+### Fixed
+
+- Fish Speech 1.5 synthesis follows the active model. A Chatterbox-tagged voice profile only provides the reference clip and no longer raises `Engine 'chatterbox' is not connected`.
+- Fish Speech is no longer marked runtime-ready solely because a CrispASR binary exists.
+- Live Captions stream installed CrispASR STT models and pass `model_id` on the captions socket.
+- WASAPI process-loopback capture retries initialization and does not block the UI thread on the websocket connect.
+- Application quit forces process exit if WebView2 teardown stalls. The captions overlay opens at the bottom of the primary monitor. The window picker is portaled above the subtitles card.
+- Chained playback no longer stops after the first Kokoro section, and the gap between Qwen sections is removed by preloading the next chunk.
+- F5-TTS Spanish finishes synthesis. The worker reads the reference clip with soundfile instead of TorchCodec, and preloads the bundled cuDNN so a path that contains brackets does not abort the first convolution.
+- The read-selection hotkey retries UI Automation and keeps the last text window. Alt shortcuts no longer report an empty selection when the target app briefly opens its menu.
+
+## [0.2.0] - 2026-11-26
+
+### Added
+
+- Persistent CrispASR `--server` VRAM manager (`crispasr.py`, `supervisor.py`, `main.py`) keeping C++ TTS models warm in VRAM across Play chunks & requests (`Eject` + mutual GPU eviction + `POST /api/tts/cancel` Stop action + `spoken_disclaimer=false` with `marking_attestation` + CLI `-l <lang>` propagation).
+- Real CPU formant **eSpeak NG** engine (`backend/orchestrator/espeak_engine.py`, `espeakng-loader` in `requirements-core.txt`), automatic GGUF v3 packing for all 54 **Kokoro** voices (`ef_dora`, `em_alex`, `em_santa`, EN US/UK, FR, DE, IT, PT, JA, ZH, HI), **Chatterbox Multilingual** catalog entry, and `KittenTTS 2 Mini` direct ONNX multilingual inference (`voices_<lang>.npz` + `vocab.json`).
+- Unified Python TTS environment (`.venvs/pytts` / `installer/requirements-pytts.txt`) verified with Coqui XTTS v2, F5-TTS Spanish (`F5TTS_Base` + automatic `<=11s` reference clip & transcript matching), Fish Speech 1.5 (`v1.5.1`), and KittenTTS 2 Mini, plus per-model `CrispASR | Python` runtime selector on dual-runtime cards in `ModelsView.tsx`.
+- Reference audio pipeline (`backend/orchestrator/audio_prep.py`): automatic 24 kHz mono conversion for cloning, inline Play/Pause reference audio preview, long-reference warning (>15s) with non-destructive **Trim to 12s** (`POST /api/profiles/{id}/trim`), engine profile counters `(0)/(1)` and automatic `Ready` status on all inline clone engines.
+- Synthesize Play UI polish: shared loading-bar / `<ChunkedAudioPlayer>` slot, red/rose animated **Stop** button cancelling backend generation, continuous breathing glow + 3-bar equalizer in `FloatingPlaybackIsland.tsx`, cleaner card titles without `(CrispASR)`/`(Legacy Python)`, and download toast notifications restricted to start (0%) and completion (100%).
+- Installer rebrand to **Rainbow Technology** (`Program Files\Rainbow Technology\Speech Studio`), hidden PowerShell setup window (`runhidden` + `-WindowStyle Hidden`), and unified `setup-env.ps1` bootstrap (`core` + `pytts`).
+- Sentence- and word-aware TTS section chunking (`backend/orchestrator/chunking.py`) with Settings toggle and numeric slider + compact presets (`180 / 300 / 500` chars), progressive background prefetching on Play, ephemeral `data/tmp/play_session/` temp cleanup, Smart Save concatenation into `outputs_dir`, custom Smoked Glass `ChunkedAudioPlayer.tsx` (timeline buffer, seek, volume/mute, cyclic speed `0.75x–3x`), and lime-green `FloatingPlaybackIsland.tsx` when navigating away from `Synthesize`.
+- Native CrispASR voice-cloning catalog models (`Chatterbox Turbo`, `CosyVoice3 0.5B`, `IndexTTS 1.5`, `Orpheus 3B`), Whisper/Canary/SenseVoice/Qwen3-TTS CrispASR routing (`crispasr.py`), `Ready` / `Not ready` Model Hub detection with default `Ready` filter and optional official CrispASR GGUF conversion hook, plus architecture research in `docs/crispasr-research.md`.
+- Explicit clear (`×`) buttons in `TranscriberView`, `ProfilesView`, and `SubtitlesView`, plus persistent tab state across navigation.
+
+### Changed
+
+- Fixed main window size at `880×580` (`resizable: false`, `maximizable: false`), removed redundant top tab title/subtitle headers, and reordered Settings (`General & System` → `Storage Paths` with `outputs_dir` first → `Split Text into Sections` → `Live Captions` → `Appearance` → `Advanced`).
+
+### Fixed
+
+- Fixed Live Captions (`list_audio_apps`) deadlock and app crash on Windows by moving window scanning onto `tauri::async_runtime::spawn_blocking`, skipping Speech Studio's own PID, and skipping hung windows via `IsHungAppWindow`.
+
 - Redesigned local model manager: `Models` shows only installed local models and active downloads with a unified `(+)` modal featuring three paginated tabs — **Featured** (one grouped card per family with inline variant & quantization selectors), **Explore Hub** (live Hugging Face search with file inspection), and **Import** (Hugging Face / ModelScope / direct URLs plus local folder or file import). Added Fish Audio to the catalog metadata.
 - Global `speechstudio` terminal CLI (`backend/cli/main.py`, `scripts/speechstudio.cmd`, `scripts/speechstudio`): connects to a running Speech Studio backend via `data/runtime.json` or starts a temporary headless orchestrator that cleans up on exit across Windows, Linux, and macOS (`play`, `status`/`inspect`, `models`, `profiles`, `transcribe`, `config`, `endpoints`, shorthands `--models`/`--status`/`--profiles`/`--config`/`--endpoints`, and `--json`).
 - Discord-style paginated 2×2 window picker (`WindowPickerModal.tsx`) for Live Captions with side page arrows, bottom pagination dots, app icons, and live window thumbnail previews across Windows (`PrintWindow`), Linux X11 (`wmctrl` + ImageMagick `import`), and macOS (`CGWindowListCopyWindowInfo` + `screencapture`/`sips`).

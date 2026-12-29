@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import ipaddress
 import json
+import shutil
+import time
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from .external_providers import ExternalEndpointConfig
+from .persistence import json_transaction, write_json_atomic
+from .paths import ensure_user_dirs, migrate_legacy_app_data, resolve_cache_dir, resolve_data_dir
 
-APP_ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = APP_ROOT / "data"
+APP_ROOT = Path(__file__).absolute().parents[2]
+DATA_DIR = resolve_data_dir(APP_ROOT)
+CACHE_DIR = resolve_cache_dir(APP_ROOT, data_dir=DATA_DIR)
 DEFAULT_MODELS_DIR = DATA_DIR / "models"
 DEFAULT_PROFILES_DIR = DATA_DIR / "profiles"
 DEFAULT_OUTPUTS_DIR = DATA_DIR / "outputs"
@@ -19,9 +25,16 @@ RUNTIME_JSON_PATH = DATA_DIR / "runtime.json"
 
 
 def reject_public_bind_without_token(bind_host: str, token: str) -> None:
-    """Listening on every interface without a bearer token is rejected."""
-    if bind_host == "0.0.0.0" and not (token or "").strip():
-        raise ValueError("api_bearer_token is required when api_bind_host is 0.0.0.0")
+    """Listening on any non-loopback interface without a bearer token is rejected."""
+    host = (bind_host or "").strip()
+    is_loopback = host.lower() == "localhost"
+    if not is_loopback:
+        try:
+            is_loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_loopback = False
+    if not is_loopback and not (token or "").strip():
+        raise ValueError(f"api_bearer_token is required when api_bind_host is {host}")
 
 
 def repair_open_lan_bind(raw: dict) -> dict | None:
@@ -44,10 +57,11 @@ class AppSettings(BaseModel):
     sidebar_collapsed: bool = False
     models_dir: str = ""
     outputs_dir: str = ""
-    tts_device: Literal["gpu", "cpu"] = "gpu"
-    stt_device: Literal["gpu", "cpu"] = "gpu"
+    tts_device: Literal["gpu", "cpu"] = "cpu"
+    stt_device: Literal["gpu", "cpu"] = "cpu"
     tts_source: Literal["local", "endpoint"] = "local"
     stt_source: Literal["local", "endpoint"] = "local"
+    windows_sapi5_enabled: bool = True
     active_tts_model: str = "qwen3-1.7b-base-Q8_0"
     active_stt_model: str = "faster-whisper-base"
     active_tts_endpoint_id: str = ""
@@ -60,10 +74,25 @@ class AppSettings(BaseModel):
     api_bearer_token: str = ""
     read_hotkey: str = ""
     close_behavior: Literal["ask", "minimize", "quit"] = "ask"
+    tts_chunk_enabled: bool = True
+    tts_chunk_max_chars: int = Field(default=300, ge=120, le=800)
+    model_runtimes: dict[str, Literal["crispasr", "python"]] = Field(default_factory=dict)
     external_endpoints: list[ExternalEndpointConfig] = Field(default_factory=list)
     # TTS capabilities UX (Fase 1): feature flag + per-family language stock.
     capabilities_v1: bool = True
     installed_languages: dict[str, list[str]] = Field(default_factory=dict)
+    # Live / S2S & LLM modular runtime settings
+    live_device: Literal["gpu", "cpu"] = "gpu"
+    llm_device: Literal["gpu", "cpu"] = "gpu"
+    live_source: Literal["local", "endpoint"] = "local"
+    llm_source: Literal["local", "ollama", "lmstudio", "endpoint"] = "local"
+    active_live_model: str = "haru-4b"
+    active_live_quant: str = "Q4_K"
+    active_llm_model: str = ""
+    active_live_endpoint_id: str = ""
+    active_llm_endpoint_id: str = ""
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    lmstudio_base_url: str = "http://127.0.0.1:1234"
 
     @model_validator(mode="after")
     def lan_bind_requires_bearer_token(self) -> "AppSettings":
@@ -72,8 +101,7 @@ class AppSettings(BaseModel):
 
 
 def ensure_data_dirs() -> None:
-    for d in (DATA_DIR, DEFAULT_MODELS_DIR, DEFAULT_PROFILES_DIR, DEFAULT_OUTPUTS_DIR, DEFAULT_TMP_DIR):
-        d.mkdir(parents=True, exist_ok=True)
+    ensure_user_dirs(DATA_DIR, cache_dir=CACHE_DIR)
 
 
 def load_settings() -> AppSettings:
@@ -96,17 +124,26 @@ def load_settings() -> AppSettings:
                         settings = None
                     else:
                         return save_settings(settings)
+        # Preserve unreadable or invalid user settings before resetting to defaults.
+        try:
+            backup_path = SETTINGS_PATH.with_name(f"settings.json.bak.{int(time.time())}")
+            shutil.copy2(SETTINGS_PATH, backup_path)
+        except OSError:
+            pass
     settings = AppSettings()
     return save_settings(settings)
 
 
+@json_transaction(lock_path=lambda: SETTINGS_PATH)
 def save_settings(settings: AppSettings) -> AppSettings:
     ensure_data_dirs()
-    SETTINGS_PATH.write_text(
-        json.dumps(settings.model_dump(), indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    write_json_atomic(SETTINGS_PATH, settings.model_dump())
     return settings
+
+
+def legacy_data_migration_report() -> dict[str, str]:
+    """Surface portable vs profile-data leftovers for UI/diagnostics."""
+    return migrate_legacy_app_data(APP_ROOT, DATA_DIR)
 
 
 def resolved_models_dir(settings: AppSettings) -> Path:

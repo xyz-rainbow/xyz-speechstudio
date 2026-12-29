@@ -1,6 +1,6 @@
 use std::io::Read;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -15,6 +15,7 @@ const FRAME_BYTES: usize = 3200;
 
 struct Run {
     stop: Arc<AtomicBool>,
+    ffmpeg_pid: Arc<AtomicU32>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -85,7 +86,17 @@ JSON.stringify(out);
         serde_json::from_slice(&output.stdout).unwrap_or_default();
 
     let mut seen = std::collections::HashSet::new();
-    let mut apps = Vec::new();
+    // Shared virtual loopback (BlackHole, etc.) — not per-application isolation.
+    let mut apps = vec![AudioApp {
+        pid: 0,
+        name: "System loopback (shared virtual device)".into(),
+        app_name: Some("System loopback".into()),
+        stream_index: None,
+        hwnd: None,
+        thumbnail: None,
+        icon: None,
+        has_audio: true,
+    }];
     for row in raw_rows {
         if !seen.insert(row.pid) {
             continue;
@@ -101,17 +112,28 @@ JSON.stringify(out);
             name: label,
             app_name: Some(row.owner),
             stream_index: None,
+            hwnd: None,
             thumbnail,
             icon: None,
             has_audio: false,
         });
     }
-    apps.sort_by_key(|a| a.name.to_lowercase());
+    apps[1..].sort_by_key(|a| a.name.to_lowercase());
     Ok(apps)
 }
 
+fn resolve_ffmpeg_bin() -> std::path::PathBuf {
+    for candidate in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"] {
+        let path = std::path::Path::new(candidate);
+        if path.is_file() {
+            return path.to_path_buf();
+        }
+    }
+    std::path::PathBuf::from("ffmpeg")
+}
+
 fn find_macos_loopback_input() -> Result<String, String> {
-    let out = Command::new("ffmpeg")
+    let out = Command::new(resolve_ffmpeg_bin())
         .args(["-f", "avfoundation", "-list_devices", "true", "-i", ""])
         .output()
         .map_err(|e| {
@@ -153,24 +175,33 @@ pub fn start_live_captions(
     ws_url: String,
     language: String,
 ) -> Result<(), String> {
-    if pid == 0 {
-        return Err("Pick an application first".into());
-    }
+    // pid 0 = shared system loopback device (not per-app capture).
+    // Window PIDs are listed for UX context only; capture always uses the virtual device.
+    let _ = pid;
     stop_live_captions()?;
     let stop = Arc::new(AtomicBool::new(false));
+    let ffmpeg_pid = Arc::new(AtomicU32::new(0));
     let thread_stop = stop.clone();
-    let thread = thread::spawn(move || capture_loop(app, ws_url, language, thread_stop));
-    *RUN.lock().unwrap() = Some(Run {
+    let thread_pid = ffmpeg_pid.clone();
+    let thread = thread::spawn(move || capture_loop(app, ws_url, language, thread_stop, thread_pid));
+    *RUN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Run {
         stop,
+        ffmpeg_pid,
         thread: Some(thread),
     });
     Ok(())
 }
 
 pub fn stop_live_captions() -> Result<(), String> {
-    let mut run = RUN.lock().unwrap();
+    let mut run = RUN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(mut current) = run.take() {
         current.stop.store(true, Ordering::SeqCst);
+        let pid = current.ffmpeg_pid.swap(0, Ordering::SeqCst);
+        if pid > 0 {
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+            }
+        }
         if let Some(thread) = current.thread.take() {
             drop(run);
             let _ = thread.join();
@@ -179,10 +210,16 @@ pub fn stop_live_captions() -> Result<(), String> {
     Ok(())
 }
 
-fn capture_loop(app: AppHandle, ws_url: String, language: String, stop: Arc<AtomicBool>) {
+fn capture_loop(
+    app: AppHandle,
+    ws_url: String,
+    language: String,
+    stop: Arc<AtomicBool>,
+    ffmpeg_pid: Arc<AtomicU32>,
+) {
     let result = (|| -> Result<(), String> {
         let input_spec = find_macos_loopback_input()?;
-        let mut child = Command::new("ffmpeg")
+        let mut child = Command::new(resolve_ffmpeg_bin())
             .args([
                 "-nostdin",
                 "-loglevel",
@@ -201,9 +238,16 @@ fn capture_loop(app: AppHandle, ws_url: String, language: String, stop: Arc<Atom
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("Failed starting ffmpeg audio capture: {e}"))?;
+        ffmpeg_pid.store(child.id(), Ordering::SeqCst);
+        if stop.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            ffmpeg_pid.store(0, Ordering::SeqCst);
+            return Ok(());
+        }
 
         let (mut socket, _) = match connect(ws_url.as_str()) {
             Ok(pair) => pair,
@@ -224,11 +268,13 @@ fn capture_loop(app: AppHandle, ws_url: String, language: String, stop: Arc<Atom
             "{{\"type\":\"start\",\"language\":{}}}",
             serde_json::to_string(&language).unwrap_or_else(|_| "\"auto\"".into())
         );
-        if let Err(e) = socket.send(Message::Text(start)) {
+        if let Err(e) = socket.send(Message::Text(start.into())) {
             let _ = child.kill();
             let _ = child.wait();
             return Err(e.to_string());
         }
+        // UI waits for this before marking the session active.
+        emit_json(&app, r#"{"type":"status","text":"started"}"#);
 
         let socket = Arc::new(Mutex::new(socket));
         let reader_stop = stop.clone();
@@ -239,7 +285,7 @@ fn capture_loop(app: AppHandle, ws_url: String, language: String, stop: Arc<Atom
                 break;
             }
             let msg = {
-                let mut sock = reader_socket.lock().unwrap();
+                let mut sock = reader_socket.lock().unwrap_or_else(|e| e.into_inner());
                 sock.read()
             };
             match msg {
@@ -266,8 +312,10 @@ fn capture_loop(app: AppHandle, ws_url: String, language: String, stop: Arc<Atom
                     pending.extend_from_slice(&buf[..n]);
                     while pending.len() >= FRAME_BYTES {
                         let frame: Vec<u8> = pending.drain(..FRAME_BYTES).collect();
-                        let mut sock = socket.lock().unwrap();
-                        if sock.send(Message::Binary(frame)).is_err() {
+                        let Ok(mut sock) = socket.try_lock() else {
+                            continue;
+                        };
+                        if sock.send(Message::Binary(frame.into())).is_err() {
                             stop.store(true, Ordering::SeqCst);
                             break;
                         }
@@ -275,15 +323,18 @@ fn capture_loop(app: AppHandle, ws_url: String, language: String, stop: Arc<Atom
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(err) => {
+                    stop.store(true, Ordering::SeqCst);
+                    let _ = reader.join();
                     let _ = child.kill();
                     let _ = child.wait();
+                    ffmpeg_pid.store(0, Ordering::SeqCst);
                     return Err(err.to_string());
                 }
             }
         }
 
         {
-            let mut sock = socket.lock().unwrap();
+            let mut sock = socket.lock().unwrap_or_else(|e| e.into_inner());
             let _ = sock.send(Message::Text("{\"type\":\"stop\"}".into()));
             let _ = sock.close(None);
         }
@@ -291,6 +342,7 @@ fn capture_loop(app: AppHandle, ws_url: String, language: String, stop: Arc<Atom
         let _ = reader.join();
         let _ = child.kill();
         let _ = child.wait();
+        ffmpeg_pid.store(0, Ordering::SeqCst);
         Ok(())
     })();
 

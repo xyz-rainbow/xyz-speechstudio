@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
@@ -12,19 +13,26 @@ import {
   Loader2,
   Play,
   Save,
+  Search,
+  Sparkles,
   Trash2,
-  Volume2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useI18n } from "../i18n";
 import {
+  cancelTtsSynthesis,
+  clearPlaySession,
   deleteHistoryRecord,
+  fetchBuiltinVoices,
   fetchModelsCatalog,
   isTauri,
   LiveCaptionsConflictError,
   notify,
   revealInExplorer,
   saveHistoryAs,
+  savePlaySession,
+  startPlaySession,
+  synthesizeSessionChunk,
   synthesizeTts,
   uninstallLanguagePack,
 } from "../services/api";
@@ -35,8 +43,28 @@ import type {
   VoiceProfile,
 } from "../types";
 import { endpointProviderSubtitle } from "../utils/endpointPresets";
+import {
+  getEngineAudioRequirement,
+  normalizeEngineKey,
+} from "../utils/personaCompatibility";
 import { BorderBeamButton } from "./BorderBeamButton";
+import {
+  ChunkedAudioPlayer,
+  type AudioChunkItem,
+  type ChunkedAudioPlayerHandle,
+  type PlaybackIslandState,
+} from "./ChunkedAudioPlayer";
 import { GlassCard } from "./GlassCard";
+import "./synthesizeComposer.css";
+import { VoiceDesignModal } from "./VoiceDesignModal";
+import {
+  applyChunkResult,
+  shouldDiscardSynth,
+} from "../lib/chunkedPlayback";
+import {
+  fetchXyzIoquendoVoices,
+  type PackVoiceListItem,
+} from "../lib/xyzIoquendo";
 
 interface TtsStudioViewProps {
   baseUrl: string;
@@ -50,35 +78,141 @@ interface TtsStudioViewProps {
   onHistoryChange: (next: GenerationRecord[]) => void;
   onAfterGpuAction: () => void;
   incomingSpeak?: { text: string; nonce: number } | null;
+  incomingDraft?: { text: string; nonce: number } | null;
   notificationsEnabled: boolean;
   onOpenModels?: () => void;
+  onOpenProfiles?: () => void;
+  onProfilesChange?: (next: VoiceProfile[]) => void;
   onCatalogChange?: (models: CatalogModelEntry[]) => void;
   onInstalledLanguagesChange?: (next: Record<string, string[]>) => void;
+  onPlaybackStateChange?: (state: PlaybackIslandState) => void;
+  playerHandleRef?: React.MutableRefObject<ChunkedAudioPlayerHandle | null>;
 }
 
-/** ISO code → legacy display label still expected by Qwen/XTTS synthesize. */
+/** ISO/BCP-47 code → display label. Includes regional dialects for SAPI 5 / Loquendo. */
 const LANG_CODE_TO_LABEL: Record<string, string> = {
-  es: "Spanish",
-  en: "English",
-  fr: "French",
-  de: "German",
-  it: "Italian",
-  pt: "Portuguese",
-  ja: "Japanese",
-  ko: "Korean",
-  zh: "Chinese",
-  ru: "Russian",
-  hi: "Hindi",
+  all: "All Languages",
+  af: "Afrikaans",
+  am: "Amharic",
   ar: "Arabic",
-  nl: "Dutch",
-  pl: "Polish",
-  tr: "Turkish",
-  da: "Danish",
-  fi: "Finnish",
-  sv: "Swedish",
-  sw: "Swahili",
+  "ar-SA": "Arabic (Saudi Arabia)",
+  az: "Azerbaijani",
+  bg: "Bulgarian",
+  bn: "Bengali",
+  bs: "Bosnian",
+  ca: "Catalan",
+  "ca-ES": "Catalan (Spain)",
+  cmn: "Chinese (Mandarin)",
   cs: "Czech",
+  "cs-CZ": "Czech (Czechia)",
+  cy: "Welsh",
+  da: "Danish",
+  "da-DK": "Danish (Denmark)",
+  de: "German",
+  "de-DE": "German (Germany)",
+  "de-AT": "German (Austria)",
+  "de-CH": "German (Switzerland)",
+  el: "Greek",
+  "el-GR": "Greek (Greece)",
+  en: "English",
+  "en-US": "English (US)",
+  "en-GB": "English (UK)",
+  "en-AU": "English (Australia)",
+  "en-CA": "English (Canada)",
+  "en-IE": "English (Ireland)",
+  es: "Spanish",
+  "es-ES": "Spanish (Spain)",
+  "es-MX": "Spanish (Mexico)",
+  "es-AR": "Spanish (Argentina)",
+  "es-CL": "Spanish (Chile)",
+  "es-CO": "Spanish (Colombia)",
+  "es-US": "Spanish (US)",
+  "es-PE": "Spanish (Peru)",
+  "es-VE": "Spanish (Venezuela)",
+  et: "Estonian",
+  eu: "Basque",
+  "eu-ES": "Basque (Spain)",
+  fa: "Persian",
+  fi: "Finnish",
+  "fi-FI": "Finnish (Finland)",
+  fil: "Filipino",
+  fr: "French",
+  "fr-FR": "French (France)",
+  "fr-CA": "French (Canada)",
+  ga: "Irish",
+  gl: "Galician",
+  "gl-ES": "Galician (Spain)",
+  gu: "Gujarati",
+  he: "Hebrew",
+  hi: "Hindi",
+  "hi-IN": "Hindi (India)",
+  hr: "Croatian",
   hu: "Hungarian",
+  "hu-HU": "Hungarian (Hungary)",
+  hy: "Armenian",
+  id: "Indonesian",
+  is: "Icelandic",
+  it: "Italian",
+  "it-IT": "Italian (Italy)",
+  ja: "Japanese",
+  "ja-JP": "Japanese (Japan)",
+  jv: "Javanese",
+  ka: "Georgian",
+  kk: "Kazakh",
+  km: "Khmer",
+  kn: "Kannada",
+  ko: "Korean",
+  "ko-KR": "Korean (Korea)",
+  lo: "Lao",
+  lt: "Lithuanian",
+  lv: "Latvian",
+  mk: "Macedonian",
+  ml: "Malayalam",
+  mn: "Mongolian",
+  mr: "Marathi",
+  ms: "Malay",
+  mt: "Maltese",
+  my: "Burmese",
+  nb: "Norwegian",
+  "nb-NO": "Norwegian (Norway)",
+  ne: "Nepali",
+  nl: "Dutch",
+  "nl-NL": "Dutch (Netherlands)",
+  pl: "Polish",
+  "pl-PL": "Polish (Poland)",
+  ps: "Pashto",
+  pt: "Portuguese",
+  "pt-BR": "Portuguese (Brazil)",
+  "pt-PT": "Portuguese (Portugal)",
+  ro: "Romanian",
+  "ro-RO": "Romanian (Romania)",
+  ru: "Russian",
+  "ru-RU": "Russian (Russia)",
+  si: "Sinhala",
+  sk: "Slovak",
+  sl: "Slovenian",
+  so: "Somali",
+  sq: "Albanian",
+  sr: "Serbian",
+  su: "Sundanese",
+  sv: "Swedish",
+  "sv-SE": "Swedish (Sweden)",
+  sw: "Swahili",
+  ta: "Tamil",
+  te: "Telugu",
+  th: "Thai",
+  tr: "Turkish",
+  "tr-TR": "Turkish (Turkey)",
+  uk: "Ukrainian",
+  ur: "Urdu",
+  uz: "Uzbek",
+  vi: "Vietnamese",
+  wuu: "Chinese (Wu)",
+  yue: "Chinese (Cantonese)",
+  zh: "Chinese",
+  "zh-CN": "Chinese (Simplified)",
+  "zh-TW": "Chinese (Traditional)",
+  zu: "Zulu",
 };
 
 const LABEL_TO_CODE: Record<string, string> = Object.fromEntries(
@@ -86,6 +220,15 @@ const LABEL_TO_CODE: Record<string, string> = Object.fromEntries(
 );
 
 const FALLBACK_LANGUAGES = Object.values(LANG_CODE_TO_LABEL);
+
+/** Synthesis language labels (Auto = omit language so the backend can decide). */
+const SYNTH_LANGUAGE_AUTO = "Auto";
+
+function synthLanguageParam(label: string): string | undefined {
+  const raw = label.trim();
+  if (!raw || raw.toLowerCase() === "auto") return undefined;
+  return raw;
+}
 
 function normalizeTtsModelId(id: string): string {
   if (id.startsWith("qwen3-1.7b-base")) return "qwen3-1.7b-base";
@@ -111,10 +254,15 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   onHistoryChange,
   onAfterGpuAction,
   incomingSpeak,
+  incomingDraft,
   notificationsEnabled,
   onOpenModels,
+  onOpenProfiles,
+  onProfilesChange,
   onCatalogChange,
   onInstalledLanguagesChange,
+  onPlaybackStateChange,
+  playerHandleRef,
 }) => {
   const { t } = useI18n();
   const [subView, setSubView] = useState<"editor" | "exported">("editor");
@@ -123,16 +271,40 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   const [busyMode, setBusyMode] = useState<"play" | "wav" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingForceMode, setPendingForceMode] = useState<"play" | "wav" | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [lastStats, setLastStats] = useState<{ dur: number; elapsed: number; rtf: number } | null>(
-    null
-  );
+  const [exportedPreviewUrl, setExportedPreviewUrl] = useState<string | null>(null);
+  const [exportedPlayNonce, setExportedPlayNonce] = useState(0);
+  const [playChunks, setPlayChunks] = useState<AudioChunkItem[]>([]);
+  const [isGeneratingSession, setIsGeneratingSession] = useState(false);
+  const [autoPlayNonce, setAutoPlayNonce] = useState(0);
+  const [playbackGeneration, setPlaybackGeneration] = useState(0);
+  const [prefetchWarning, setPrefetchWarning] = useState<string | null>(null);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [modelQuery, setModelQuery] = useState("");
+  const [languageQuery, setLanguageQuery] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [langMenuPos, setLangMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const [langBusy, setLangBusy] = useState(false);
+  const [builtinVoices, setBuiltinVoices] = useState<{ id: string; label: string }[]>([]);
+  const [selectedBuiltinVoice, setSelectedBuiltinVoice] = useState<string>("");
+  const [packVoices, setPackVoices] = useState<PackVoiceListItem[]>([]);
+  const [voiceDesignOpen, setVoiceDesignOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
   const langMenuRef = useRef<HTMLDivElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const langDropdownRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<ChunkedAudioPlayerHandle | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
+  const sessionSigRef = useRef<string>("");
+  const prefetchAbortRef = useRef<AbortController | null>(null);
+  const prefetchPromiseRef = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    if (playerHandleRef) {
+      playerHandleRef.current = playerRef.current;
+    }
+  });
   const catalogTts = React.useMemo(
     () =>
       catalog.filter(
@@ -148,16 +320,70 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     if (!menuOpen && !langMenuOpen) return;
     const onPointerDown = (ev: MouseEvent) => {
       const target = ev.target as Node;
-      if (menuOpen && menuRef.current && !menuRef.current.contains(target)) {
+      if (
+        menuOpen &&
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        !dropdownRef.current?.contains(target)
+      ) {
         setMenuOpen(false);
       }
-      if (langMenuOpen && langMenuRef.current && !langMenuRef.current.contains(target)) {
+      if (
+        langMenuOpen &&
+        langMenuRef.current &&
+        !langMenuRef.current.contains(target) &&
+        !langDropdownRef.current?.contains(target)
+      ) {
         setLangMenuOpen(false);
       }
     };
     window.addEventListener("mousedown", onPointerDown);
     return () => window.removeEventListener("mousedown", onPointerDown);
   }, [menuOpen, langMenuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      setMenuPos(null);
+      return;
+    }
+    const updatePos = () => {
+      const el = menuRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const width = 280;
+      const rawLeft = rect.left + rect.width / 2 - width / 2;
+      const left = Math.max(12, Math.min(window.innerWidth - width - 12, rawLeft));
+      setMenuPos({
+        top: rect.bottom + 6,
+        left,
+        width,
+      });
+    };
+    updatePos();
+    window.addEventListener("resize", updatePos);
+    return () => window.removeEventListener("resize", updatePos);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!langMenuOpen) {
+      setLangMenuPos(null);
+      return;
+    }
+    const updateLangPos = () => {
+      const el = langMenuRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const width = Math.min(184, Math.max(0, window.innerWidth - 24));
+      const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left));
+      setLangMenuPos({ top: rect.bottom + 6, left, width });
+    };
+    updateLangPos();
+    window.addEventListener("resize", updateLangPos);
+    return () => window.removeEventListener("resize", updateLangPos);
+  }, [langMenuOpen]);
+
+  useEffect(() => { if (!menuOpen) setModelQuery(""); }, [menuOpen]);
+  useEffect(() => { if (!langMenuOpen) setLanguageQuery(""); }, [langMenuOpen]);
 
   // Keep TTS catalog fresh while this view stays mounted across tabs.
   useEffect(() => {
@@ -191,10 +417,41 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
 
   const installMode = activeEntry?.capabilities?.install_mode ?? "shared_weights";
   const voiceMode = activeEntry?.capabilities?.voice_mode ?? "clone_profile";
-  const usesCloneProfiles = !isEndpointMode && voiceMode === "clone_profile";
-  const usesBuiltinVoices = !isEndpointMode && voiceMode === "builtin_voices";
+  const isVoiceDesignModel =
+    !isEndpointMode &&
+    ((activeEntry?.id || "").toLowerCase().includes("voicedesign") ||
+      (settings.active_tts_model || "").toLowerCase().includes("voicedesign") ||
+      (activeModelId || "").toLowerCase().includes("voicedesign"));
+  const usesVoiceDesignProfiles = isVoiceDesignModel;
+  const usesCloneProfiles = !isEndpointMode && !isVoiceDesignModel && voiceMode === "clone_profile";
+  const usesBuiltinVoices = !isEndpointMode && !isVoiceDesignModel && voiceMode === "builtin_voices";
+
+  useEffect(() => {
+    if (!baseUrl || !usesBuiltinVoices || !activeEntry?.id) {
+      setBuiltinVoices([]);
+      setSelectedBuiltinVoice("");
+      return;
+    }
+    let cancelled = false;
+    void fetchBuiltinVoices(baseUrl, activeEntry.id, language)
+      .then((list) => {
+        if (cancelled) return;
+        setBuiltinVoices(list);
+        setSelectedBuiltinVoice((cur) =>
+          list.some((v) => v.id === cur) ? cur : list[0]?.id || ""
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setBuiltinVoices([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [baseUrl, usesBuiltinVoices, activeEntry?.id, language]);
+  const isXyzIoquendoModel = !isEndpointMode && activeEntry?.id === "xyz-ioquendo";
   const showLangTrash =
     !isEndpointMode &&
+    activeEntry?.id !== "xyz-ioquendo" &&
     (installMode === "per_language_checkpoint" || installMode === "voices_pack");
 
   const readyLanguageCodes = React.useMemo(() => {
@@ -219,55 +476,168 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   ]);
 
   const availableLanguages = React.useMemo(() => {
-    if (isEndpointMode) return FALLBACK_LANGUAGES;
+    const withAuto = (labels: string[]) =>
+      labels[0] === SYNTH_LANGUAGE_AUTO ? labels : [SYNTH_LANGUAGE_AUTO, ...labels];
+    if (isEndpointMode) return withAuto(FALLBACK_LANGUAGES);
     if (readyLanguageCodes.length > 0) {
-      return readyLanguageCodes.map(labelForCode);
+      const labels = readyLanguageCodes.map(labelForCode);
+      const base = isXyzIoquendoModel ? ["All Languages", ...labels] : labels;
+      return withAuto(base);
     }
     // Shared clone engines without caps metadata: keep legacy list.
     if (installMode === "shared_weights" && usesCloneProfiles) {
-      return FALLBACK_LANGUAGES;
+      return withAuto(FALLBACK_LANGUAGES);
     }
-    return [];
-  }, [isEndpointMode, readyLanguageCodes, installMode, usesCloneProfiles]);
+    return [SYNTH_LANGUAGE_AUTO];
+  }, [isEndpointMode, isXyzIoquendoModel, readyLanguageCodes, installMode, usesCloneProfiles]);
 
   const localOptions: {
     id: string;
+    baseId: string;
     name: string;
     subtitle: string;
     engine: string;
     runtime_supported: boolean;
-  }[] = React.useMemo(
-    () =>
-      catalogTts.map((m) => ({
-        id: m.id,
-        name: m.name,
-        subtitle: `${m.installed_quant || m.quants[0]?.id || m.engine} · ~${(
-          m.vram_mib / 1024
-        ).toFixed(1)} GB${!m.runtime_supported ? " · no runtime" : ""}`,
-        engine: m.engine,
-        runtime_supported: m.runtime_supported,
-      })),
-    [catalogTts]
-  );
+  }[] = React.useMemo(() => {
+    const qwenBaseEntry = catalog.find((c) => c.id === "qwen3-1.7b-base");
+    const qwenBaseReady = Boolean(qwenBaseEntry?.installed && qwenBaseEntry?.runtime_supported);
+    return catalogTts.flatMap((m) => {
+      if (m.id === "xyz-ioquendo") {
+        return [
+          {
+            id: "xyz-ioquendo",
+            baseId: "xyz-ioquendo",
+            name: "xyz-Ioquendo",
+            subtitle: qwenBaseReady
+              ? "Qwen3-TTS Base · voice pack"
+              : "Requiere Qwen3-TTS 1.7B Base Q4_K_M",
+            engine: "qwen",
+            runtime_supported: qwenBaseReady,
+          },
+        ];
+      }
+      if (m.installed_quants.length > 1) {
+        return m.installed_quants.map((qid) => {
+          const q = m.quants.find((opt) => opt.id === qid);
+          return {
+            id: `${m.id}-${qid}`,
+            baseId: m.id,
+            name: `${m.name} · ${qid}`,
+            subtitle: `${q?.label || qid} · ~${((q?.vram_mib ?? m.vram_mib) / 1024).toFixed(1)} GB${!m.runtime_supported ? " · no runtime" : ""}`,
+            engine: m.engine,
+            runtime_supported: m.runtime_supported,
+          };
+        });
+      }
+      const singleQid = m.installed_quant || m.quants[0]?.id || "";
+      return [
+        {
+          id: singleQid && m.installed_quants.includes(singleQid) ? `${m.id}-${singleQid}` : m.id,
+          baseId: m.id,
+          name: singleQid && m.installed ? `${m.name} · ${singleQid}` : m.name,
+          subtitle: `${singleQid || m.engine} · ~${(
+            m.vram_mib / 1024
+          ).toFixed(1)} GB${!m.runtime_supported ? " · no runtime" : ""}`,
+          engine: m.engine,
+          runtime_supported: m.runtime_supported,
+        },
+      ];
+    });
+  }, [catalog, catalogTts]);
 
-  const activeLocal = localOptions.find((m) => m.id === activeEntry?.id) || localOptions[0];
+  const activeLocal =
+    localOptions.find((m) => m.id === settings.active_tts_model) ||
+    localOptions.find((m) => m.baseId === activeEntry?.id) ||
+    localOptions[0];
   const modelFamily = (() => {
     const eng = activeEntry?.engine || activeLocal?.engine || "";
     if (eng === "xtts" || (activeLocal?.id || activeModelId).startsWith("xtts")) return "xtts";
     if (eng === "qwen" || eng.startsWith("qwen")) return "qwen";
+    if (eng === "f5" || eng === "f5-tts") return "f5";
+    if (eng === "fish" || eng === "fish-audio") return "fish";
     return eng || "qwen";
   })();
-  const visibleProfiles = usesCloneProfiles
-    ? profiles.filter((p) => p.engine === modelFamily || (modelFamily === "qwen" && p.engine === "qwen"))
+  // Identity profiles: usable with any clone TTS (legacy `engine` is not a gate).
+  const userCloneProfiles = usesCloneProfiles
+    ? profiles.filter((p) => Boolean((p.ref_audio_path || "").trim()))
     : [];
+  const voiceDesignProfiles = usesVoiceDesignProfiles
+    ? profiles.filter(
+        (p) =>
+          (p.source || "").trim() === "voice_design" &&
+          Boolean((p.design_instruct || "").trim())
+      )
+    : [];
+  const packAsProfiles: VoiceProfile[] = isXyzIoquendoModel
+    ? packVoices.map((v) => ({
+        id: v.id,
+        name: v.label || v.name,
+        language: v.locale,
+        engine: "qwen",
+        ref_audio_path: "",
+        ref_text: "",
+        spk_path: "",
+        rvq_path: "",
+        ready: true,
+        created_at: 0,
+        updated_at: 0,
+      }))
+    : [];
+  const visibleProfiles = usesVoiceDesignProfiles
+    ? voiceDesignProfiles
+    : usesCloneProfiles
+      ? isXyzIoquendoModel
+        ? packAsProfiles
+        : userCloneProfiles
+      : [];
   const selectedProfile =
     visibleProfiles.find((p) => p.id === selectedProfileId) || visibleProfiles[0];
 
+  const activeEngineKey = normalizeEngineKey(
+    activeEntry?.engine || activeLocal?.engine || modelFamily || ""
+  );
+  const activeCloneReq = getEngineAudioRequirement(
+    activeEngineKey || activeEntry?.engine || "",
+    activeEntry?.capabilities
+  );
+  const profileAdaptChip: "ready" | "will_adapt" | "no_cloning" | null = (() => {
+    if (usesVoiceDesignProfiles) return selectedProfile ? "ready" : null;
+    if (usesBuiltinVoices || !activeCloneReq.supports_cloning) return "no_cloning";
+    if (!usesCloneProfiles || !selectedProfile) return null;
+    if (isXyzIoquendoModel) return "ready";
+    const profileKey = normalizeEngineKey(selectedProfile.engine || "");
+    if (profileKey && activeEngineKey && profileKey === activeEngineKey) return "ready";
+    return "will_adapt";
+  })();
+
+  useEffect(() => {
+    if (!baseUrl || !isXyzIoquendoModel) {
+      setPackVoices([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchXyzIoquendoVoices(baseUrl, language)
+      .then((list) => {
+        if (!cancelled) setPackVoices(list);
+      })
+      .catch(() => {
+        // Routes land when main.py includes voice_pack_routes; soft-fail until then.
+        if (!cancelled) setPackVoices([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [baseUrl, isXyzIoquendoModel, language]);
+
+  const filterModels = modelQuery.trim().toLocaleLowerCase();
+  const shownLocalOptions = localOptions.filter(m => (m.name + " " + m.subtitle).toLocaleLowerCase().includes(filterModels));
+  const shownEndpoints = ttsEndpoints.filter(ep => (ep.name + " " + endpointProviderSubtitle(ep)).toLocaleLowerCase().includes(filterModels));
+
   const selectorLabel = isEndpointMode
-    ? `${t("models.externalGroup")} · ${activeEp ? activeEp.name : t("transcriber.unconfigured")}`
+    ? `${activeEp ? activeEp.name : t("transcriber.unconfigured")}`
     : activeLocal
-      ? `${t("models.local")} · ${activeLocal.name}`
-      : `${t("models.local")} · ${t("models.noLocalInstalled")}`;
+      ? activeLocal.name
+      : t("models.noLocalInstalled");
 
   const selectLocalModel = async (id: string) => {
     setMenuOpen(false);
@@ -324,7 +694,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   };
 
   useEffect(() => {
-    if (!usesCloneProfiles) return;
+    if (!usesCloneProfiles && !usesVoiceDesignProfiles) return;
     if (visibleProfiles.some((p) => p.id === selectedProfileId)) return;
     if (visibleProfiles[0]) onSelectProfileId(visibleProfiles[0].id);
   }, [
@@ -334,33 +704,79 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     onSelectProfileId,
     visibleProfiles,
     usesCloneProfiles,
+    usesVoiceDesignProfiles,
   ]);
 
   useEffect(() => {
-    if (usesCloneProfiles && selectedProfile) {
-      const fromProfile = selectedProfile.language || availableLanguages[0] || "Spanish";
-      setLanguage(fromProfile);
-      return;
-    }
+    if (language === SYNTH_LANGUAGE_AUTO) return;
     if (availableLanguages.length > 0 && !availableLanguages.includes(language)) {
-      setLanguage(availableLanguages[0]);
+      const base = language.split("(", 1)[0].trim().toLowerCase();
+      const partial = availableLanguages.find((lbl) => lbl.toLowerCase().startsWith(base));
+      setLanguage(partial || availableLanguages[0] || SYNTH_LANGUAGE_AUTO);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync when catalog readiness or profile changes
-  }, [selectedProfile?.id, usesCloneProfiles, availableLanguages]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only sync when supported language list changes
+  }, [availableLanguages]);
 
   const synthTokenRef = useRef(0);
+  const playbackGenRef = useRef(0);
   const lastSpokenRef = useRef("");
+
+  const beginNewPlaybackGeneration = () => {
+    playbackGenRef.current += 1;
+    setPlaybackGeneration(playbackGenRef.current);
+    return playbackGenRef.current;
+  };
+
+  // Switching model, source, or voice invalidates any live chunked playback/prefetch immediately.
+  useEffect(() => {
+    if (!sessionIdRef.current && !isGeneratingSession) return;
+    synthTokenRef.current += 1;
+    prefetchAbortRef.current?.abort();
+    prefetchAbortRef.current = null;
+    playerRef.current?.pause();
+    sessionIdRef.current = null;
+    sessionSigRef.current = "";
+    setPlayChunks([]);
+    setIsGeneratingSession(false);
+    setPrefetchWarning(null);
+    beginNewPlaybackGeneration();
+    if (baseUrl) {
+      void cancelTtsSynthesis(baseUrl);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when voice/model target changes
+  }, [
+    settings.tts_source,
+    settings.active_tts_model,
+    settings.active_tts_endpoint_id,
+    selectedProfile?.id,
+    selectedBuiltinVoice,
+  ]);
 
   const canSynthesize =
     !busyMode &&
     !!text.trim() &&
     (isEndpointMode
       ? !!activeEp
-      : usesCloneProfiles
+      : usesVoiceDesignProfiles
         ? !!activeLocal?.runtime_supported && !!selectedProfile
-        : usesBuiltinVoices
-          ? !!activeLocal?.runtime_supported && availableLanguages.length > 0
-          : false);
+        : usesCloneProfiles
+          ? !!activeLocal?.runtime_supported && !!selectedProfile
+          : usesBuiltinVoices
+            ? !!activeLocal?.runtime_supported && availableLanguages.length > 0
+            : false);
+
+  const buildSessionSignature = (targetText: string) =>
+    [
+      targetText.trim(),
+      settings.tts_source,
+      settings.active_tts_model,
+      settings.active_tts_endpoint_id,
+      selectedProfile?.id || "",
+      selectedBuiltinVoice,
+      language,
+      settings.tts_chunk_enabled ? "1" : "0",
+      String(settings.tts_chunk_max_chars),
+    ].join("||");
 
   const runSynth = async (
     mode: "play" | "wav",
@@ -369,45 +785,175 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   ) => {
     if (!baseUrl) return;
     if (isEndpointMode && !activeEp) return;
-    if (!isEndpointMode && usesCloneProfiles && !selectedProfile) return;
+    if (!isEndpointMode && (usesCloneProfiles || usesVoiceDesignProfiles) && !selectedProfile) return;
     if (!isEndpointMode && usesBuiltinVoices && !activeLocal?.runtime_supported) return;
-    const myToken = ++synthTokenRef.current;
-    if (mode === "play") lastSpokenRef.current = (textOverride ?? text).trim();
+
+    const targetText = textOverride ?? text;
+    const profileId = selectedProfile?.id || (usesBuiltinVoices ? "builtin" : "mario");
+    const voiceParam = usesBuiltinVoices && selectedBuiltinVoice ? selectedBuiltinVoice : undefined;
+    const sig = buildSessionSignature(targetText);
+    const reusingPlaySession =
+      mode === "wav" && Boolean(sessionIdRef.current) && sessionSigRef.current === sig;
+    const expectedSessionId = reusingPlaySession ? sessionIdRef.current : null;
+    const myToken = reusingPlaySession ? synthTokenRef.current : ++synthTokenRef.current;
+
     setBusyMode(mode);
     setError(null);
     setPendingForceMode(null);
+
     try {
+      if (mode === "play") {
+        lastSpokenRef.current = targetText.trim();
+        prefetchAbortRef.current?.abort();
+        playerRef.current?.pause();
+        const abort = new AbortController();
+        prefetchAbortRef.current = abort;
+        setPrefetchWarning(null);
+
+        // Drop prior server session + UI playlist before starting a new generation.
+        if (baseUrl) void clearPlaySession(baseUrl);
+        sessionIdRef.current = null;
+        sessionSigRef.current = "";
+        setPlayChunks([]);
+        setIsGeneratingSession(false);
+        const gen = beginNewPlaybackGeneration();
+
+        const started = await startPlaySession(baseUrl, {
+          profile_id: profileId,
+          text: targetText,
+          language: synthLanguageParam(language),
+          voice: voiceParam,
+          force_stop_captions: forceStopCaptions,
+        });
+        if (shouldDiscardSynth(myToken, synthTokenRef.current, abort.signal.aborted)) return;
+        if (gen !== playbackGenRef.current) return;
+
+        const initialChunks: AudioChunkItem[] = started.chunks.map((chunkText, idx) => ({
+          index: idx,
+          text: chunkText,
+        }));
+        sessionIdRef.current = started.session_id;
+        sessionSigRef.current = sig;
+        setPlayChunks(initialChunks);
+        setIsGeneratingSession(started.chunks.length > 1);
+
+        // Synthesize first chunk immediately so playback starts fast.
+        const firstRes = await synthesizeSessionChunk(
+          baseUrl,
+          started.session_id,
+          0,
+          forceStopCaptions,
+          abort.signal
+        );
+        if (shouldDiscardSynth(myToken, synthTokenRef.current, abort.signal.aborted)) return;
+        if (gen !== playbackGenRef.current) return;
+
+        setPlayChunks((prev) =>
+          applyChunkResult(
+            prev,
+            0,
+            { audioUrl: `${baseUrl}${firstRes.audio_url}`, durationS: firstRes.duration_s },
+            gen,
+            playbackGenRef.current,
+          ),
+        );
+        setBusyMode(null);
+        setAutoPlayNonce((n) => n + 1);
+        void notify(notificationsEnabled, t("toast.title"), t("toast.playing"));
+
+        if (started.chunks.length > 1) {
+          const prefetchJob = (async () => {
+            for (let i = 1; i < started.chunks.length; i++) {
+              if (shouldDiscardSynth(myToken, synthTokenRef.current, abort.signal.aborted)) return;
+              if (gen !== playbackGenRef.current) return;
+              try {
+                const chunkRes = await synthesizeSessionChunk(
+                  baseUrl,
+                  started.session_id,
+                  i,
+                  forceStopCaptions,
+                  abort.signal
+                );
+                if (shouldDiscardSynth(myToken, synthTokenRef.current, abort.signal.aborted)) return;
+                if (gen !== playbackGenRef.current) return;
+                setPlayChunks((prev) =>
+                  applyChunkResult(
+                    prev,
+                    i,
+                    {
+                      audioUrl: `${baseUrl}${chunkRes.audio_url}`,
+                      durationS: chunkRes.duration_s,
+                    },
+                    gen,
+                    playbackGenRef.current,
+                  ),
+                );
+              } catch (chunkErr) {
+                if (chunkErr instanceof DOMException && chunkErr.name === "AbortError") return;
+                // Keep playing ready prefix; surface a recoverable warning for the rest.
+                const message =
+                  chunkErr instanceof Error ? chunkErr.message : String(chunkErr);
+                if (gen === playbackGenRef.current && myToken === synthTokenRef.current) {
+                  setPrefetchWarning(message);
+                }
+                return;
+              }
+            }
+          })()
+            .catch(() => {
+              // Aborted outer promise.
+            })
+            .finally(() => {
+              if (myToken === synthTokenRef.current && gen === playbackGenRef.current) {
+                setIsGeneratingSession(false);
+                onAfterGpuAction();
+              }
+            });
+          prefetchPromiseRef.current = prefetchJob;
+        } else {
+          setIsGeneratingSession(false);
+          onAfterGpuAction();
+        }
+        return;
+      }
+
+      // Smart Save ("wav"): reuse existing generated session chunks if signature matches;
+      // otherwise synthesize full text directly as a single file in outputs_dir.
+      if (reusingPlaySession && expectedSessionId) {
+        if (prefetchPromiseRef.current) {
+          await prefetchPromiseRef.current;
+        }
+        if (
+          myToken !== synthTokenRef.current ||
+          sessionIdRef.current !== expectedSessionId ||
+          sessionSigRef.current !== sig
+        ) {
+          return;
+        }
+        const saved = await savePlaySession(baseUrl, expectedSessionId, forceStopCaptions);
+        if (myToken !== synthTokenRef.current) return;
+        onHistoryChange([saved.record, ...history]);
+        void notify(notificationsEnabled, t("toast.title"), t("toast.saved"));
+        onAfterGpuAction();
+        return;
+      }
+
       const res = await synthesizeTts(baseUrl, {
-        profile_id: selectedProfile?.id || (usesBuiltinVoices ? "builtin" : "mario"),
-        text: textOverride ?? text,
-        language,
-        mode,
+        profile_id: profileId,
+        text: targetText,
+        language: synthLanguageParam(language),
+        voice: voiceParam,
+        mode: "wav",
         force_stop_captions: forceStopCaptions,
       });
       if (myToken !== synthTokenRef.current) return;
-      const fullAudioUrl = `${baseUrl}${res.audio_url}`;
-      setPreviewUrl(fullAudioUrl);
-
-      if (mode === "wav" && res.record) {
+      if (res.record) {
         onHistoryChange([res.record, ...history]);
-        setLastStats({
-          dur: res.record.duration_s,
-          elapsed: res.record.elapsed_s,
-          rtf: res.record.rtf,
-        });
-      } else {
-        void notify(notificationsEnabled, t("toast.title"), t("toast.playing"));
-        setLastStats({
-          dur: res.duration_s ?? 0,
-          elapsed: res.elapsed_s ?? 0,
-          rtf: res.rtf ?? 0,
-        });
-        setTimeout(() => {
-          audioRef.current?.play().catch(() => {});
-        }, 60);
       }
+      void notify(notificationsEnabled, t("toast.title"), t("toast.saved"));
       onAfterGpuAction();
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       if (err instanceof LiveCaptionsConflictError) {
         setPendingForceMode(mode);
       } else {
@@ -420,22 +966,26 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!incomingDraft) return;
+    setSubView("editor");
+    setText(incomingDraft.text);
+  }, [incomingDraft?.nonce]);
+
   // Global hotkey "read selection": toggle pause/resume on same text, otherwise stop and play the new text.
   useEffect(() => {
     if (!incomingSpeak) return;
     const incoming = incomingSpeak.text.trim();
-    const audio = audioRef.current;
-    const isPlaying = !!audio && !audio.paused && !audio.ended;
-    const isPaused =
-      !!audio && audio.paused && !audio.ended && audio.currentTime > 0 && !!previewUrl;
+    const isPlaying = playerRef.current?.isPlaying() ?? false;
+    const isPaused = playerRef.current?.isPausedMidway() ?? false;
     const sameText = incoming === "" || incoming === lastSpokenRef.current;
 
     if (sameText && isPlaying) {
-      audio!.pause();
+      playerRef.current?.pause();
       return;
     }
     if (sameText && isPaused) {
-      audio!.play().catch(() => {});
+      playerRef.current?.togglePlay();
       void notify(notificationsEnabled, t("toast.title"), t("toast.playing"));
       return;
     }
@@ -446,7 +996,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
       return;
     }
 
-    audio?.pause();
+    playerRef.current?.pause();
     void notify(notificationsEnabled, t("toast.title"), t("hotkey.processing"));
     setSubView("editor");
     setText(incoming);
@@ -479,9 +1029,10 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   };
 
   if (subView === "exported") {
+    const items = history.filter(rec => [rec.profile_name, rec.text, rec.language].some(value => value.toLowerCase().includes(historyQuery.trim().toLowerCase())));
     return (
       <div className="flex-1 min-h-0 flex flex-col">
-        <GlassCard className="flex-1 min-h-0 p-4 flex flex-col gap-3 overflow-hidden">
+        <GlassCard translucent className="flex-1 min-h-0 p-3 sm:p-4 flex flex-col gap-3 overflow-hidden">
           <div className="flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5">
               <button
@@ -502,18 +1053,20 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
             </div>
           </div>
 
-          {previewUrl && (
-            <div
-              className="flex items-center gap-2 rounded-xl border px-3 py-1.5 shrink-0"
-              style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
-            >
-              <Volume2 className="w-4 h-4 text-cyan-400 shrink-0" />
-              <audio ref={audioRef} controls src={previewUrl} className="w-full h-8" />
-            </div>
+          {exportedPreviewUrl && (
+            <ChunkedAudioPlayer
+              chunks={[]}
+              singleUrl={exportedPreviewUrl}
+              autoPlayNonce={exportedPlayNonce}
+            />
           )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
-            {history.length === 0 ? (
+          <label className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs" style={{borderColor:"var(--border-glass)",backgroundColor:"var(--bg-input)"}}>
+            <Search aria-hidden="true" className="h-4 w-4 text-cyan-400"/>
+            <input aria-label={t("synthesize.searchHistory")} value={historyQuery} onChange={event=>setHistoryQuery(event.target.value)} placeholder={t("synthesize.searchHistory")} className="w-full min-w-0 bg-transparent outline-none"/>
+          </label>
+          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2" aria-live="polite">
+            {items.length === 0 ? (
               <div
                 className="flex-1 flex items-center justify-center text-xs rounded-2xl border p-6"
                 style={{
@@ -522,25 +1075,25 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                   color: "var(--text-muted)",
                 }}
               >
-                {t("synthesize.emptyHistory")}
+                {history.length ? t("synthesize.noSearchResults") : t("synthesize.emptyHistory")}
               </div>
             ) : (
-              history.map((rec) => {
+              items.map((rec) => {
                 const url = `${baseUrl}/api/tts/history/${rec.id}/audio`;
                 return (
                   <div
                     key={rec.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-3 py-3"
                     style={{
                       backgroundColor: "var(--bg-input)",
                       borderColor: "var(--border-glass)",
                     }}
                   >
-                    <div className="flex-1 min-w-[180px]">
+                    <div className="flex-1 min-w-0 basis-40">
                       <div className="flex items-center gap-2 text-xs">
                         <span className="font-semibold text-purple-300">{rec.profile_name}</span>
                         <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
-                          {rec.duration_s.toFixed(2)}s · RTF {rec.rtf.toFixed(2)}
+                          {rec.duration_s.toFixed(2)} s · {rec.language.toUpperCase()} · RTF {rec.rtf.toFixed(2)}
                         </span>
                         {rec.saved_path && (
                           <span className="rounded-full px-2 py-0.5 text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
@@ -548,17 +1101,17 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs truncate mt-0.5" style={{ color: "var(--text-secondary)" }}>
+                      <p className="text-xs break-words mt-1.5" style={{ color: "var(--text-secondary)" }}>
                         {rec.text}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 [&_button:disabled]:opacity-40">
                       <button
                         type="button"
                         onClick={() => {
-                          setPreviewUrl(url);
-                          setTimeout(() => audioRef.current?.play().catch(() => {}), 50);
+                          setExportedPreviewUrl(url);
+                          setExportedPlayNonce((n) => n + 1);
                           void notify(notificationsEnabled, t("toast.title"), t("toast.playing"));
                         }}
                         className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs hover:border-cyan-400/50"
@@ -606,23 +1159,16 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-2.5">
-      <GlassCard className="flex-1 min-h-0 p-4 flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div>
-            <h1 className="text-lg font-semibold leading-tight">{t("synthesize.title")}</h1>
-            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              {t("synthesize.subtitle")}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Unified Glass Dropdown: Local + Externo */}
-            <div className="relative" ref={menuRef}>
+    <div className="synth-studio flex-1 min-h-0 flex flex-col gap-2.5">
+      <GlassCard translucent className="synth-shell flex-1 min-h-0 p-3 flex flex-col gap-2">
+        <div className="synth-controls flex flex-wrap items-center gap-1.5 shrink-0 min-w-0 pl-1">
+            {/* Model and language lead; profile and Custom stay on the right. */}
+            <div className="synth-model relative shrink-0" ref={menuRef}>
               <button
                 type="button"
                 onClick={() => setMenuOpen((v) => !v)}
-                title={t("synthesize.model")}
-                className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-mono border transition-colors hover:brightness-110"
+                title={selectorLabel}
+                className="w-[160px] inline-flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-mono border transition-colors hover:brightness-110"
                 style={{
                   backgroundColor: "var(--bg-input)",
                   borderColor: isEndpointMode
@@ -631,20 +1177,30 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                   color: isEndpointMode ? "#34d399" : "var(--text-primary)",
                 }}
               >
-                <span>{selectorLabel}</span>
+                <span className="truncate">{selectorLabel}</span>
                 <ChevronDown
-                  className={clsx("w-3.5 h-3.5 transition-transform", menuOpen && "rotate-180")}
+                  className={clsx("w-3.5 h-3.5 shrink-0 transition-transform", menuOpen && "rotate-180")}
                 />
               </button>
 
-              {menuOpen && (
-                <div
-                  className="absolute right-0 mt-1.5 z-40 min-w-[255px] max-w-[310px] max-h-[320px] overflow-y-auto rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl flex flex-col gap-0.5"
-                  style={{
-                    backgroundColor: "var(--bg-elevated)",
-                    borderColor: "var(--border-glass)",
-                  }}
-                >
+              {menuOpen &&
+                menuPos &&
+                createPortal(
+                  <div
+                    ref={dropdownRef}
+                    className="fixed z-[9999] max-h-[320px] overflow-y-auto rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl flex flex-col gap-0.5"
+                    style={{
+                      top: menuPos.top,
+                      left: menuPos.left,
+                      width: menuPos.width,
+                      backgroundColor: "var(--bg-elevated)",
+                      borderColor: "var(--border-glass)",
+                    }}
+                  >
+                  <label className="flex items-center gap-2 rounded-lg px-2 py-1.5" style={{backgroundColor:"var(--bg-input)"}}>
+                    <Search aria-hidden="true" className="h-3.5 w-3.5 opacity-60"/>
+                    <input autoFocus aria-label={t("synthesize.searchModel")} placeholder={t("synthesize.searchModel")} className="min-w-0 w-full bg-transparent text-xs outline-none" value={modelQuery} onChange={e=>setModelQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Escape")setMenuOpen(false);}}/>
+                  </label>
                   <span
                     className="px-2.5 pt-1 pb-0.5 text-[10px] font-mono uppercase tracking-wider"
                     style={{ color: "var(--text-muted)" }}
@@ -652,8 +1208,8 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                     {t("models.local")}
                   </span>
 
-                  {localOptions.length > 0 ? (
-                    localOptions.map((m) => {
+                  {shownLocalOptions.length > 0 ? (
+                    shownLocalOptions.map((m) => {
                       const active = !isEndpointMode && m.id === activeLocal?.id;
                       return (
                         <button
@@ -680,7 +1236,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                       className="px-2.5 py-1.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      {t("models.noLocalInstalled")}
+                      {filterModels ? t("synthesize.noSearchResults") : t("models.noLocalInstalled")}
                     </div>
                   )}
 
@@ -693,8 +1249,8 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                     {t("models.externalGroup")}
                   </span>
 
-                  {ttsEndpoints.length > 0 ? (
-                    ttsEndpoints.map((ep) => {
+                  {shownEndpoints.length > 0 ? (
+                    shownEndpoints.map((ep) => {
                       const active = isEndpointMode && ep.id === settings.active_tts_endpoint_id;
                       return (
                         <button
@@ -717,86 +1273,24 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                       );
                     })
                   ) : (
-                    <div
-                      className="px-2.5 py-1.5 text-[11px]"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      {t("models.noExternalConfigured")}
-                    </div>
-                  )}
-                </div>
-              )}
+                      <div
+                        className="px-2.5 py-1.5 text-[11px]"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        {filterModels ? t("synthesize.noSearchResults") : t("models.noExternalConfigured")}
+                      </div>
+                    )}
+                  </div>,
+                  document.body
+                )}
             </div>
 
-            {isEndpointMode ? (
-              activeEp && (
-                <span
-                  className="rounded-xl border px-2.5 py-1.5 text-xs font-mono"
-                  style={{
-                    backgroundColor: "var(--bg-input)",
-                    borderColor: "var(--border-glass)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  {activeEp.voice || activeEp.model || t("synthesize.endpointActive")}
-                </span>
-              )
-            ) : usesCloneProfiles ? (
-              <select
-                value={selectedProfile?.id || ""}
-                onChange={(e) => onSelectProfileId(e.target.value)}
-                className="rounded-xl border px-2.5 py-1.5 text-xs font-medium outline-none"
-                style={{
-                  backgroundColor: "var(--bg-input)",
-                  borderColor: "var(--border-glass)",
-                  color: "var(--text-primary)",
-                }}
-              >
-                {visibleProfiles.length === 0 ? (
-                  <option value="">{t("synthesize.noProfiles")}</option>
-                ) : (
-                  visibleProfiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.engine})
-                    </option>
-                  ))
-                )}
-              </select>
-            ) : (
-              <div className="flex items-center gap-1.5">
-                <span
-                  className="rounded-xl border px-2.5 py-1.5 text-xs"
-                  style={{
-                    backgroundColor: "var(--bg-input)",
-                    borderColor: "var(--border-glass)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  {t("synthesize.builtinVoices")}
-                </span>
-                {(!activeLocal?.runtime_supported || availableLanguages.length === 0) &&
-                  onOpenModels && (
-                    <button
-                      type="button"
-                      onClick={onOpenModels}
-                      className="rounded-xl border px-2.5 py-1.5 text-xs font-medium hover:bg-white/10"
-                      style={{
-                        borderColor: "var(--border-glass)",
-                        color: "var(--text-primary)",
-                      }}
-                    >
-                      {t("synthesize.installInModels")}
-                    </button>
-                  )}
-              </div>
-            )}
-
-            <div className="relative" ref={langMenuRef}>
+            <div className="synth-language relative shrink-0" ref={langMenuRef}>
               <button
                 type="button"
                 onClick={() => setLangMenuOpen((o) => !o)}
                 disabled={availableLanguages.length === 0 && !isEndpointMode}
-                className="rounded-xl border px-2.5 py-1.5 text-xs outline-none flex items-center gap-1.5 min-w-[7rem]"
+                className="rounded-xl border px-2.5 py-1.5 text-xs outline-none flex items-center gap-1 min-w-[5.5rem] max-w-[130px]"
                 style={{
                   backgroundColor: "var(--bg-input)",
                   borderColor: "var(--border-glass)",
@@ -810,16 +1304,30 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0" />
               </button>
-              {langMenuOpen && (
-                <div
-                  className="absolute z-30 mt-1 min-w-[12rem] max-h-56 overflow-y-auto rounded-xl border p-1 shadow-lg"
-                  style={{
-                    backgroundColor: "var(--bg-panel)",
-                    borderColor: "var(--border-glass)",
-                  }}
-                >
-                  {(isEndpointMode ? FALLBACK_LANGUAGES : availableLanguages).map((l) => {
-                    const code = LABEL_TO_CODE[l] || l.toLowerCase().slice(0, 2);
+              {langMenuOpen &&
+                langMenuPos &&
+                createPortal(
+                  <div
+                    ref={langDropdownRef}
+                    className="fixed z-[9999] max-h-56 overflow-y-auto rounded-xl border p-1 shadow-2xl backdrop-blur-xl"
+                    style={{
+                      top: langMenuPos.top,
+                      left: langMenuPos.left,
+                      width: langMenuPos.width,
+                      backgroundColor: "var(--bg-elevated)",
+                      borderColor: "var(--border-glass)",
+                    }}
+                  >
+                  <label className="flex items-center gap-2 rounded-lg px-2 py-1.5" style={{backgroundColor:"var(--bg-input)"}}>
+                    <Search aria-hidden="true" className="h-3.5 w-3.5 opacity-60"/>
+                    <input autoFocus aria-label={t("synthesize.searchLanguage")} placeholder={t("synthesize.searchLanguage")} className="min-w-0 w-full bg-transparent text-xs outline-none" value={languageQuery} onChange={e=>setLanguageQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Escape")setLangMenuOpen(false);}}/>
+                  </label>
+                  {languageQuery.trim() && !availableLanguages.some(l=>l.toLocaleLowerCase().includes(languageQuery.trim().toLocaleLowerCase())) && <p className="px-2 py-1 text-xs opacity-65">{t("synthesize.noSearchResults")}</p>}
+                  {availableLanguages.filter(l=>l.toLocaleLowerCase().includes(languageQuery.trim().toLocaleLowerCase())).map((l) => {
+                    const code =
+                      l === SYNTH_LANGUAGE_AUTO
+                        ? "auto"
+                        : LABEL_TO_CODE[l] || l.toLowerCase().slice(0, 2);
                     return (
                       <div
                         key={l}
@@ -830,7 +1338,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                       >
                         <button
                           type="button"
-                          className="flex-1 text-left px-1 py-0.5 truncate hover:opacity-90"
+                          className="min-w-0 flex-1 break-words text-left px-1 py-0.5 hover:opacity-90"
                           style={{ color: "var(--text-primary)" }}
                           onClick={() => {
                             setLanguage(l);
@@ -839,7 +1347,9 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                         >
                           {l}
                         </button>
-                        {showLangTrash && (
+                        {showLangTrash &&
+                          l !== SYNTH_LANGUAGE_AUTO &&
+                          l !== "All Languages" && (
                           <button
                             type="button"
                             title={t("synthesize.removeLanguage")}
@@ -871,9 +1381,122 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
                         {t("synthesize.installInModels")}
                       </button>
                     )}
-                </div>
-              )}
+                  </div>,
+                  document.body
+                )}
             </div>
+
+          <div className="synth-voice-group flex min-w-0 grow basis-48 flex-wrap items-center justify-end gap-1.5">
+            {isEndpointMode ? (
+              activeEp && (
+                <span
+                  className="rounded-xl border px-2.5 py-1.5 text-xs font-mono truncate max-w-[10rem]"
+                  style={{
+                    backgroundColor: "var(--bg-input)",
+                    borderColor: "var(--border-glass)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  {activeEp.voice || activeEp.model || t("synthesize.endpointActive")}
+                </span>
+              )
+            ) : usesCloneProfiles || usesVoiceDesignProfiles ? (
+              <>
+                {profileAdaptChip === "ready" && (
+                  <span
+                    className="synth-ready whitespace-nowrap shrink-0 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200"
+                    title={t("synthesize.profileReady")}
+                  >
+                    {t("synthesize.profileReady")}
+                  </span>
+                )}
+                {profileAdaptChip === "will_adapt" && (
+                  <span
+                    className="whitespace-nowrap shrink-0 rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200"
+                    title={t("synthesize.profileWillAdapt")}
+                  >
+                    {t("synthesize.profileWillAdapt")}
+                  </span>
+                )}
+                <select
+                  value={selectedProfile?.id || ""}
+                  onChange={(e) => onSelectProfileId(e.target.value)}
+                  className="synth-voice min-w-0 max-w-[11rem] truncate rounded-xl border px-2 py-1.5 text-xs font-medium outline-none"
+                  style={{
+                    backgroundColor: "var(--bg-input)",
+                    borderColor: "var(--border-glass)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  {visibleProfiles.length === 0 ? (
+                    <option value="">{t("synthesize.noProfiles")}</option>
+                  ) : (
+                    visibleProfiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+                {(usesVoiceDesignProfiles || (modelFamily === "qwen" && !isXyzIoquendoModel)) && (
+                  <button
+                    type="button"
+                    onClick={() => setVoiceDesignOpen(true)}
+                    title={t("voiceDesign.title")}
+                    className="synth-custom whitespace-nowrap shrink-0 inline-flex items-center gap-1 rounded-xl border border-purple-400/45 bg-purple-500/15 px-2.5 py-1.5 text-xs font-medium text-purple-200 hover:bg-purple-500/25"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    {t("profiles.voiceDesignBtn")}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                {profileAdaptChip === "no_cloning" && (
+                  <span
+                    className="whitespace-nowrap shrink-0 rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-medium"
+                    style={{ color: "var(--text-secondary)" }}
+                    title={t("synthesize.profileNoCloning")}
+                  >
+                    {t("synthesize.profileNoCloning")}
+                  </span>
+                )}
+                <select
+                  value={selectedBuiltinVoice}
+                  onChange={(e) => setSelectedBuiltinVoice(e.target.value)}
+                  className="synth-voice min-w-0 max-w-[11rem] truncate rounded-xl border px-2.5 py-1.5 text-xs font-medium outline-none"
+                  style={{
+                    backgroundColor: "var(--bg-input)",
+                    borderColor: "var(--border-glass)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <option value="">{t("synthesize.builtinVoices")} (Auto)</option>
+                  {builtinVoices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+                {(!activeLocal?.runtime_supported ||
+                  (availableLanguages.length === 0 ||
+                    (availableLanguages.length === 1 &&
+                      availableLanguages[0] === SYNTH_LANGUAGE_AUTO))) &&
+                  onOpenModels && (
+                    <button
+                      type="button"
+                      onClick={onOpenModels}
+                      className="shrink-0 rounded-xl border px-2.5 py-1.5 text-xs font-medium hover:bg-white/10"
+                      style={{
+                        borderColor: "var(--border-glass)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      {t("synthesize.installInModels")}
+                    </button>
+                  )}
+              </>
+            )}
           </div>
         </div>
 
@@ -914,47 +1537,108 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
           </div>
         )}
 
+        {usesVoiceDesignProfiles && !selectedProfile && (
+          <div className="shrink-0 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-center justify-between gap-2">
+            <span>{t("synthesize.voiceDesignRequiredHint")}</span>
+            <button
+              type="button"
+              onClick={() => setVoiceDesignOpen(true)}
+              className="shrink-0 rounded-lg border border-amber-400/40 px-2.5 py-1 text-[11px] font-medium hover:bg-amber-500/20"
+            >
+              {t("synthesize.voiceDesignConfigureCta")}
+            </button>
+          </div>
+        )}
+
+        {usesCloneProfiles && !selectedProfile && text.trim() && (
+          <div className="shrink-0 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-center justify-between gap-2">
+            <span>{t("synthesize.profileRequiredHint")}</span>
+            {onOpenProfiles && (
+              <button
+                type="button"
+                onClick={onOpenProfiles}
+                className="shrink-0 rounded-lg border border-amber-400/40 px-2.5 py-1 text-[11px] font-medium hover:bg-amber-500/20"
+              >
+                {t("synthesize.createProfileCta")}
+              </button>
+            )}
+          </div>
+        )}
+
         {error && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300 shrink-0">
             {error}
           </div>
         )}
 
-        {busyMode && (
-          <div className="flex flex-col gap-1 shrink-0">
-            <div className="h-1.5 w-full rounded-full overflow-hidden bg-white/10">
-              <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-purple-500 via-cyan-400 to-purple-500 animate-pulse" />
-            </div>
-            <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-              {t("synthesize.generating")}
-            </span>
-          </div>
+        {/* Single shared status/player slot: shows loading bar until first audio chunk is ready, then swaps in ChunkedAudioPlayer */}
+        {(() => {
+          const hasReadyChunk = playChunks.some((c) => Boolean(c.audioUrl));
+          if (busyMode && !hasReadyChunk) {
+            return (
+              <div className="flex flex-col gap-1 shrink-0 py-1">
+                <div className="h-1.5 w-full rounded-full overflow-hidden bg-white/10">
+                  <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-purple-500 via-cyan-400 to-purple-500 animate-pulse" />
+                </div>
+                <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                  {t("synthesize.generating")}
+                </span>
+              </div>
+            );
+          }
+          if (playChunks.length > 0 && hasReadyChunk) {
+            return (
+              <ChunkedAudioPlayer
+                ref={playerRef}
+                chunks={playChunks}
+                isGenerating={isGeneratingSession}
+                autoPlayNonce={autoPlayNonce}
+                playbackGeneration={playbackGeneration}
+                onPlaybackChange={onPlaybackStateChange}
+              />
+            );
+          }
+          return null;
+        })()}
+
+        {prefetchWarning && (
+          <p className="text-xs text-amber-300 shrink-0">
+            {prefetchWarning}
+          </p>
         )}
 
-        {previewUrl && (
-          <div
-            className="flex items-center gap-2 rounded-xl border px-3 py-1 shrink-0"
-            style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
-          >
-            <Volume2 className="w-4 h-4 text-cyan-400 shrink-0" />
-            <audio ref={audioRef} controls src={previewUrl} className="w-full h-8" />
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 shrink-0 pt-0.5">
-          <div className="flex items-center gap-2">
-            <BorderBeamButton
-              disabled={!canSynthesize}
-              onClick={() => runSynth("play")}
-            >
-              {busyMode === "play" ? (
+        <div className="synth-actions flex flex-wrap items-center justify-between gap-3 shrink-0 pt-0.5">
+          <div className="synth-actions-play flex items-center gap-2">
+            {busyMode === "play" || isGeneratingSession ? (
+              <BorderBeamButton
+                variant="rose"
+                onClick={() => {
+                  synthTokenRef.current++;
+                  prefetchAbortRef.current?.abort();
+                  playerRef.current?.pause();
+                  setBusyMode(null);
+                  setIsGeneratingSession(false);
+                  setPrefetchWarning(null);
+                  beginNewPlaybackGeneration();
+                  if (baseUrl) {
+                    void cancelTtsSynthesis(baseUrl);
+                  }
+                }}
+              >
                 <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
+                {t("synthesize.stop")}
+              </BorderBeamButton>
+            ) : usesVoiceDesignProfiles && !selectedProfile ? null : (
+              <BorderBeamButton
+                disabled={!canSynthesize}
+                onClick={() => runSynth("play")}
+              >
                 <Play className="w-4 h-4" />
-              )}
-              {t("synthesize.play")}
-            </BorderBeamButton>
+                {t("synthesize.play")}
+              </BorderBeamButton>
+            )}
 
+            {!(usesVoiceDesignProfiles && !selectedProfile) && (
             <BorderBeamButton
               variant="emerald"
               disabled={!canSynthesize}
@@ -967,13 +1651,29 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
               )}
               {t("synthesize.save")}
             </BorderBeamButton>
+            )}
           </div>
 
           <button
             type="button"
-            disabled={!text.length || !!busyMode}
-            onClick={() => setText("")}
-            className="ml-auto mr-2 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-40 hover:border-rose-400/50"
+            disabled={(!text.length && playChunks.length === 0) || !!busyMode}
+            onClick={() => {
+              synthTokenRef.current++;
+              prefetchAbortRef.current?.abort();
+              playerRef.current?.pause();
+              setText("");
+              setPlayChunks([]);
+              setIsGeneratingSession(false);
+              setPrefetchWarning(null);
+              sessionIdRef.current = null;
+              sessionSigRef.current = "";
+              beginNewPlaybackGeneration();
+              if (baseUrl) {
+                void cancelTtsSynthesis(baseUrl);
+                void clearPlaySession(baseUrl);
+              }
+            }}
+            className="synth-erase ml-auto mr-2 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-40 hover:border-rose-400/50"
             style={{
               backgroundColor: "var(--bg-surface-strong)",
               borderColor: "var(--border-glass)",
@@ -984,11 +1684,6 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
             {t("synthesize.erase")}
           </button>
 
-          {lastStats && (
-            <div className="text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
-              {lastStats.dur.toFixed(2)}s · {lastStats.elapsed.toFixed(2)}s · RTF {lastStats.rtf.toFixed(3)}
-            </div>
-          )}
         </div>
       </GlassCard>
 
@@ -1018,6 +1713,20 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
           />
         </GlassCard>
       </button>
+
+      <VoiceDesignModal
+        open={voiceDesignOpen}
+        baseUrl={baseUrl}
+        defaultLanguage={language}
+        onClose={() => setVoiceDesignOpen(false)}
+        onOpenModels={onOpenModels}
+        onSaved={(created) => {
+          if (onProfilesChange) {
+            onProfilesChange([...profiles, created]);
+          }
+          onSelectProfileId(created.id);
+        }}
+      />
     </div>
   );
 };

@@ -2,20 +2,34 @@
 
 Plantilla de [xyz-installer](https://github.com/xyz-rainbow/xyz-installer) (Inno Setup 6). El asistente conserva las fotos y el estilo cyberpunk: cabecera `#0E1016`, marcos `#FF10F0`, pasos y barra `#39FF14`, `banner_side.bmp`, `banner_header.bmp`, `app_icon.ico`, `Final_Mockup.jpg` e `Icono_Original.jpg`.
 
-La instalación por defecto es `C:\Program Files\XYZ-Productions\Speech Studio`. No usa `%LOCALAPPDATA%`. Hace falta administrador. El modo portable sigue disponible y no escribe la clave de desinstalación.
+La instalación por defecto es `C:\Program Files\Rainbow Technology\Speech Studio`. No usa `%LOCALAPPDATA%` para el programa. Hace falta administrador. El modo portable sigue disponible y no escribe la clave de desinstalación.
 
-`data\` (modelos, perfiles y audios) se conserva al desinstalar. El acceso directo usa `speech-studio.ico`.
+Los **datos de usuario** (ajustes, modelos, perfiles, salidas) viven en `%LOCALAPPDATA%\Speech Studio` en instalaciones normales, o en `{app}\data` en modo portable / legado. La desinstalación no borra esos datos.
 
-## Compilar
+## Runtime para el usuario final
 
-Hace falta el `speech-studio.exe` de `npx tauri build` e Inno Setup 6.
+El instalador **no** requiere Python, Node, Rust ni `uv` en el equipo de destino.
+
+En tiempo de **compilación**, `installer/windows/build.ps1`:
+
+1. Empaqueta CrispASR **CPU** desde `runtime/bin/cpu` (obligatorio).
+2. Opcionalmente incluye CUDA si se pasa `-IncludeCuda` o el usuario marca la tarea CUDA en el asistente (descarga verificada en post-instalación).
+3. Genera un intérprete autocontenido en `runtime/python` con `scripts/package_runtime.py` (python-build-standalone + dependencias core/STT CPU).
+
+`installer/setup-env.ps1` es solo para desarrollo o reparación avanzada: crea `runtime/envs/*` con `uv` en la máquina de build. **No** forma parte del recorrido de usuario final.
+
+## Compilar (Windows)
+
+Hace falta el `speech-studio.exe` de `npx tauri build --no-bundle`, Inno Setup 6, `uv` en la máquina de build y CrispASR CPU:
 
 ```powershell
+.\scripts\fetch-crispasr.ps1 -Variant cpu
+npx tauri build --no-bundle
 .\installer\windows\build.ps1
 ```
 
-El resultado queda en `installer\Output\SpeechStudio_0.1.0_Setup.exe`.
+El resultado queda en `installer\Output\` como `SpeechStudio_<version>_Setup.exe`. Nunca entregues el `.exe` suelto de `target/release` como sustituto del Setup.
 
-Al instalar, `setup-env.ps1` crea con `uv` y Python 3.12 los entornos `.venvs\core`, `.venvs\qwen`, `.venvs\stt` y `.venvs\xtts` desde `requirements-core.txt`, `requirements-qwen.txt`, `requirements-stt.txt` y `requirements-xtts.txt`. XTTS instala PyTorch con `--torch-backend=auto` y luego `coqui-tts==0.28.0` y `six==1.17.0`. Hace falta `uv` en el equipo de destino y WebView2.
+## Linux / macOS
 
-El 24 de noviembre de 2026 se ejecutó una instalación silenciosa. El programa quedó en `C:\Program Files (x86)\XYZ-Productions\Speech Studio`, `setup-env.ps1` salió con código 0 y creó los `.venvs`. `/DIR` en silencio ignoró la ruta pedida. La plantilla sigue en `{autopf}\XYZ-Productions\Speech Studio`. El CI de Linux compila el shell y no hay AppImage ni `.deb`. macOS sigue sin paquete.
+Los workflows en `.github/workflows/build-installers.yml` generan `.deb` / `.dmg` con runtime unix (`scripts/fetch_unix_runtime.py`, `scripts/prepare_unix_payload.py`). Validar en equipo limpio antes de declarar soporte; una compilación CI no basta.

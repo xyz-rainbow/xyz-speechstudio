@@ -2,7 +2,7 @@
 license-file = "../LICENSE"
 publish = false
 name = "speech-studio"
-version = "0.1.0"
+version = "0.3.0"
 description = "Speech Studio - Local TTS, Voice Cloning, STT and Live Captions"
 authors = ["xyz-rainbow"]
 edition = "2021"
@@ -55,6 +55,7 @@ features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Storage_Xps",

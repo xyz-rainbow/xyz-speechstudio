@@ -1,0 +1,5 @@
+.profiles-frame{container-type:inline-size}
+.profiles-frame .profiles-surface{background-color:color-mix(in srgb,var(--bg-surface) 62%,transparent)}
+.profiles-frame .profiles-card-active{border-color:color-mix(in srgb,var(--accent-secondary) 60%,var(--border-neon)) !important}
+.profiles-frame .profiles-card button:focus-visible{outline:2px solid var(--accent-secondary);outline-offset:2px}
+@container(min-width:540px){.profiles-frame .profiles-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
