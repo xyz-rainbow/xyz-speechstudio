@@ -97,8 +97,6 @@ es.CreateDesktopIcon=Crear acceso directo en el Escritorio con icono oficial
 en.CreateDesktopIcon=Create Desktop shortcut with official icon
 es.LaunchApp=Iniciar {#MyAppName}
 en.LaunchApp=Launch {#MyAppName}
-es.UserInstallCaption=Solo para mí (usuario actual - recomendado)
-en.UserInstallCaption=Only for me (current user - recommended)
 es.AllUsersInstallCaption=Instalar en Archivos de programa (todos los usuarios)
 en.AllUsersInstallCaption=Install under Program Files (all users)
 es.PortableCheckboxCaption=Modo Portable (crear carpeta autónoma sin registrar en Windows)
@@ -109,10 +107,8 @@ Name: "cuda"; Description: "{cm:CudaTask}"; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Check: NotPortable
 
 [Files]
-; Carga automática de todos los archivos y subcarpetas dentro de app_payload
+; Carga automática de todos los archivos y subcarpetas dentro de app_payload (incluye speech-studio.ico)
 Source: "app_payload\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-; Icono del asistente, copiado junto a la app
-Source: "{#SetupIconPath}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{commonprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\speech-studio.ico"; Check: IsAllUsers
@@ -130,7 +126,6 @@ function SendMessage(hWnd: HWND; Msg: Cardinal; wParam: LongInt; lParam: LongInt
   external 'SendMessageW@user32.dll stdcall';
 
 var
-  UserInstallRadio: TRadioButton;
   AllUsersRadio: TRadioButton;
   PortableCheckBox: TCheckBox;
   BackBorderPanel: TPanel;
@@ -155,11 +150,6 @@ begin
   Result := (AllUsersRadio <> nil) and AllUsersRadio.Checked and not IsPortable();
 end;
 
-function IsCurrentUser(): Boolean;
-begin
-  Result := (UserInstallRadio <> nil) and UserInstallRadio.Checked and not IsPortable();
-end;
-
 function NotPortable(): Boolean;
 begin
   Result := not IsPortable();
@@ -169,14 +159,10 @@ procedure OnScopeChange(Sender: TObject);
 begin
   if PortableCheckBox.Checked then
   begin
-    if UserInstallRadio <> nil then
-      UserInstallRadio.Enabled := False;
     AllUsersRadio.Enabled := False;
   end
   else
   begin
-    if UserInstallRadio <> nil then
-      UserInstallRadio.Enabled := True;
     AllUsersRadio.Enabled := True;
     AllUsersRadio.Checked := True;
     WizardForm.DirEdit.Text := ExpandConstant('{#MyDefaultDirName}');

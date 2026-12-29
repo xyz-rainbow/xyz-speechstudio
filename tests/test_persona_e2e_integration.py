@@ -275,6 +275,8 @@ def test_local_persona_catalog_audio_and_install(isolated_app, monkeypatch: pyte
     from backend.orchestrator import persona_routes
 
     monkeypatch.setattr(persona_routes, "resolved_models_dir", lambda _s: prof_dir.parent / "models")
+    # This fixture exercises local Persona audio, not installed Qwen artifacts.
+    monkeypatch.setattr(main, "resolve_qwen_gguf", lambda _s: (prof_dir / "model.gguf", prof_dir / "tokenizer.gguf", "test-qwen"))
     cat = client.get("/api/persona/local-catalog")
     assert cat.status_code == 200
     items = cat.json()["items"]
@@ -300,6 +302,6 @@ def test_local_persona_catalog_audio_and_install(isolated_app, monkeypatch: pyte
             "build_voice": False,
         },
     )
-    assert created.status_code == 200
+    assert created.status_code == 200, created.text
     assert created.json()["profile"]["name"] == first["name"]
 

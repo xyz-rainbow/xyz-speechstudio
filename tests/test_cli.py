@@ -62,7 +62,7 @@ def test_parser_supports_core_commands() -> None:
 
 
 @pytest.mark.parametrize("code,expected", [
-    ('import time; time.sleep(60)', "Timed out"),
+    ('import time; time.sleep(1.5)', "Timed out"),
     ('print("not a handshake")', "exited before startup"),
 ])
 def test_backend_startup_failure_is_bounded(code, expected):
@@ -71,7 +71,7 @@ def test_backend_startup_failure_is_bounded(code, expected):
         with pytest.raises(RuntimeError, match=expected):
             cli_main._wait_for_handshake(process, timeout=0.5)
     finally:
-        process.terminate()
+        # Bounded fixture exits itself; no host/container signal permission required.
         process.wait(timeout=5)
         process.stdout.close()
         process.stderr.close()

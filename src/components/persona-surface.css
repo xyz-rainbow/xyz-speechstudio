@@ -1,0 +1,20 @@
+.persona-frame { --persona-cyan: var(--accent-secondary); --persona-violet: #c6a3ff; }
+.persona-frame .persona-surface { background-color: color-mix(in srgb, var(--bg-surface) 62%, transparent); }
+.persona-frame .persona-toolbar { border-color: color-mix(in srgb, var(--persona-violet) 37%, var(--border-neon)) !important; background-image: radial-gradient(ellipse at 7% 0%, rgba(147, 97, 221, .16), transparent 55%), radial-gradient(ellipse at 100% 0%, rgba(50, 193, 214, .08), transparent 43%); }
+.persona-frame .persona-card:hover { border-color: color-mix(in srgb, var(--persona-cyan) 47%, var(--border-neon)) !important; }
+.persona-frame .persona-mark { color: var(--persona-violet); }
+.persona-frame :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--persona-cyan); outline-offset: 2px; }
+[data-theme="light"] .persona-frame { --persona-violet: #6041a3; }
+@media (prefers-reduced-motion: reduce) { .persona-frame .persona-surface { transition: none; } }
+.persona-frame { container-type: inline-size; }
+.persona-frame .persona-catalog-grid { align-items: stretch; grid-auto-rows: 1fr; }
+@container (min-width: 540px) {
+  .persona-frame .persona-catalog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.persona-card-identity { flex: 1 1 10rem; }
+.persona-card-name { line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
+.persona-card-spec { margin-top: .2rem; line-height: 1.4; overflow-wrap: anywhere; }
+.persona-card-description { overflow-wrap: anywhere; line-height: 1.45; }
+.persona-card-actions { margin-top: auto; border-top: 1px solid var(--border-glass); padding-top: .4rem; }
+.persona-card-actions button { white-space: normal; min-height: 2rem; text-align: left; }
+.persona-card-details { margin-inline-start: auto; max-width: 100%; overflow-wrap: anywhere; }
