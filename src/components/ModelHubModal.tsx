@@ -493,7 +493,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
           <input
             value={inspectName}
             onChange={(e) => setInspectName(e.target.value)}
-            className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
+            className="rounded-xl border px-2.5 py-1.5 text-xs outline-hidden"
             style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
           />
         </div>
@@ -571,7 +571,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
       aria-label={
@@ -850,7 +850,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                                   [fam.familyId]: e.target.value,
                                 }))
                               }
-                              className="rounded-xl border px-2 py-1 text-xs outline-none"
+                              className="rounded-xl border px-2 py-1 text-xs outline-hidden"
                               style={{
                                 borderColor: "var(--border-glass)",
                                 backgroundColor: "var(--bg-elevated)",
@@ -888,7 +888,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                                 [variant.id]: e.target.value,
                               }))
                             }
-                            className="rounded-xl border px-2 py-1 text-xs font-mono outline-none"
+                            className="rounded-xl border px-2 py-1 text-xs font-mono outline-hidden"
                             style={{
                               borderColor: "var(--border-glass)",
                               backgroundColor: "var(--bg-elevated)",
@@ -940,7 +940,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                           </div>
                           <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                             <div
-                              className="h-full bg-gradient-to-r from-cyan-400 to-purple-500 transition-all"
+                              className="h-full bg-linear-to-r from-cyan-400 to-purple-500 transition-all"
                               style={{ width: `${activeJob.progress}%` }}
                             />
                           </div>
@@ -1109,7 +1109,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                     value={hubQuery}
                     onChange={(e) => setHubQuery(e.target.value)}
                     placeholder={t("models.searchPlaceholder")}
-                    className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-xs outline-none"
+                    className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-xs outline-hidden"
                     style={{
                       borderColor: "var(--border-glass)",
                       backgroundColor: "var(--bg-input)",
@@ -1163,14 +1163,14 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                         ["license", ["mit", "apache-2.0", "cc-by-4.0", "cc-by-nc-4.0", "cc-by-sa-4.0", "cc-by-nc-sa-4.0", "cc0-1.0", "bsd-2-clause", "bsd-3-clause", "mpl-2.0"]],
                         ["sort", ["downloads", "newest", "likes", "trending", "updated"]],
                       ] as const).map(([field, options]) => <label key={field} className="grid min-w-0 gap-1.5 font-medium">{t("models.hubFilter." + field)}
-                         <select form="hub-search-form" className="h-8 w-full min-w-0 rounded-full border border-white/15 px-3 outline-none hover:border-cyan-400/45 focus-visible:border-cyan-400/70" style={{ backgroundColor: "var(--bg-input)" }}
+                         <select form="hub-search-form" className="h-8 w-full min-w-0 rounded-full border border-white/15 px-3 outline-hidden hover:border-cyan-400/45 focus-visible:border-cyan-400/70" style={{ backgroundColor: "var(--bg-input)" }}
                            value={hubFilterDraft[field] ?? ""} onChange={e => setHubFilterDraft({ ...hubFilterDraft, [field]: e.target.value })}>
                            <option value="">{t("models.hubFilter.default")}</option>
                            {options.map(option => <option key={option} value={option}>{field === "sort" ? t("models.hubFilter." + option) : option}</option>)}
                          </select>
                       </label>)}
                       <label className="grid min-w-0 gap-1.5 font-medium">{t("models.hubFilter.language")}
-                        <select form="hub-search-form" className="h-8 w-full min-w-0 rounded-full border border-white/15 px-3 outline-none hover:border-cyan-400/45 focus-visible:border-cyan-400/70" style={{ backgroundColor: "var(--bg-input)" }}
+                        <select form="hub-search-form" className="h-8 w-full min-w-0 rounded-full border border-white/15 px-3 outline-hidden hover:border-cyan-400/45 focus-visible:border-cyan-400/70" style={{ backgroundColor: "var(--bg-input)" }}
                           value={hubFilterDraft.language ?? ""} onChange={e => setHubFilterDraft({ ...hubFilterDraft, language: e.target.value })}>
                           <option value="">{t("models.hubFilter.allLanguages")}</option>
                           {["es","en","pt","ca","fr","de","it","zh","ja","ko","ar","hi","ru","uk","pl","nl","tr","vi","id"].map(code =>
@@ -1345,7 +1345,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                     value={importUrl}
                     onChange={(e) => setImportUrl(e.target.value)}
                     placeholder={t("models.importUrlPlaceholder")}
-                    className="flex-1 rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                    className="flex-1 rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                     style={{
                       borderColor: "var(--border-glass)",
                       backgroundColor: "var(--bg-elevated)",
@@ -1396,7 +1396,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                     value={localPath}
                     onChange={(e) => setLocalPath(e.target.value)}
                     placeholder={t("models.localPathPlaceholder")}
-                    className="flex-1 min-w-[200px] rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                    className="flex-1 min-w-[200px] rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                     style={{
                       borderColor: "var(--border-glass)",
                       backgroundColor: "var(--bg-elevated)",
@@ -1433,7 +1433,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                     value={localName}
                     onChange={(e) => setLocalName(e.target.value)}
                     placeholder={t("models.modelName")}
-                    className="flex-1 min-w-[180px] rounded-xl border px-3 py-1.5 text-xs outline-none"
+                    className="flex-1 min-w-[180px] rounded-xl border px-3 py-1.5 text-xs outline-hidden"
                     style={{
                       borderColor: "var(--border-glass)",
                       backgroundColor: "var(--bg-elevated)",
@@ -1460,7 +1460,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
       </GlassCard>
 
       {pendingLangRemove && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
           <GlassCard className="w-full max-w-sm p-4 flex flex-col gap-3">
             <h3 className="text-sm font-semibold">{t("models.removeLanguage")}</h3>
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>

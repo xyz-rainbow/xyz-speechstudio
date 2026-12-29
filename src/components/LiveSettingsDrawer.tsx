@@ -187,7 +187,7 @@ export const LiveSettingsDrawer: React.FC<LiveSettingsDrawerProps> = ({
                     rows={2}
                     value={String(val)}
                     onChange={(e) => setField(spec.key, e.target.value)}
-                    className="rounded-xl border px-2.5 py-1.5 text-xs outline-none resize-none"
+                    className="rounded-xl border px-2.5 py-1.5 text-xs outline-hidden resize-none"
                     style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
                   />
                 </div>
@@ -283,7 +283,7 @@ export const LiveSettingsDrawer: React.FC<LiveSettingsDrawerProps> = ({
                       value={String(val)}
                       onChange={({ target }) => setField(spec.key,
                         target.type === "number" && target.value !== "" ? target.valueAsNumber : target.value)}
-                      className="h-8 rounded-full border px-3 text-xs outline-none"
+                      className="h-8 rounded-full border px-3 text-xs outline-hidden"
                       style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
                     />
                   </div>

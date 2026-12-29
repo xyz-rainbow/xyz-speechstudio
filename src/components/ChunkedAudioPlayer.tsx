@@ -618,7 +618,7 @@ export const ChunkedAudioPlayer = React.forwardRef<
             style={{ width: `${bufferPct}%` }}
           />
           <div
-            className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-purple-500 to-cyan-400 transition-[width] duration-75"
+            className="absolute inset-y-0 left-0 rounded-full bg-linear-to-r from-purple-500 to-cyan-400 transition-[width] duration-75"
             style={{ width: `${progressPct}%` }}
           />
         </div>

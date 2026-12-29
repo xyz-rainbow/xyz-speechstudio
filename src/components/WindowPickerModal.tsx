@@ -84,7 +84,7 @@ export const WindowPickerModal: React.FC<WindowPickerModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-sm p-3"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-xs p-3"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -123,7 +123,7 @@ export const WindowPickerModal: React.FC<WindowPickerModalProps> = ({
                 setPage(1);
               }}
               placeholder={t("subtitles.searchWindows")}
-              className="w-full rounded-xl border pl-8 pr-3 py-1.5 text-xs outline-none"
+              className="w-full rounded-xl border pl-8 pr-3 py-1.5 text-xs outline-hidden"
               style={{
                 backgroundColor: "var(--bg-input)",
                 borderColor: "var(--border-glass)",
@@ -238,7 +238,7 @@ export const WindowPickerModal: React.FC<WindowPickerModalProps> = ({
 
                     <div className="flex items-center gap-2 px-2.5 py-1.5 border-t border-white/10">
                       {app.icon ? (
-                        <img src={app.icon} alt="" className="w-4 h-4 rounded-sm shrink-0" />
+                        <img src={app.icon} alt="" className="w-4 h-4 rounded-xs shrink-0" />
                       ) : (
                         <AppWindow className="w-4 h-4 shrink-0 text-cyan-400/80" />
                       )}

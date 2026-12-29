@@ -100,7 +100,7 @@ export const SchemaConfigModal: React.FC<SchemaConfigModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
     >
@@ -262,7 +262,7 @@ export const SchemaConfigModal: React.FC<SchemaConfigModalProps> = ({
                           if (!Number.isNaN(parsed)) setField(spec.key, parsed);
                         }
                       }}
-                      className="w-24 h-7 rounded-full border px-2.5 text-xs font-mono text-right outline-none"
+                      className="w-24 h-7 rounded-full border px-2.5 text-xs font-mono text-right outline-hidden"
                       style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
                     />
                   </div>
@@ -295,7 +295,7 @@ export const SchemaConfigModal: React.FC<SchemaConfigModalProps> = ({
                     rows={3}
                     value={String(rawVal)}
                     onChange={(e) => setField(spec.key, e.target.value)}
-                    className="w-full rounded-2xl border px-3 py-2 text-xs outline-none resize-none"
+                    className="w-full rounded-2xl border px-3 py-2 text-xs outline-hidden resize-none"
                     style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
                   />
                 </div>
@@ -310,7 +310,7 @@ export const SchemaConfigModal: React.FC<SchemaConfigModalProps> = ({
                 <input
                   value={String(rawVal)}
                   onChange={(e) => setField(spec.key, e.target.value)}
-                  className="h-9 rounded-full border px-3 text-xs outline-none"
+                  className="h-9 rounded-full border px-3 text-xs outline-hidden"
                   style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
                 />
               </div>

@@ -764,7 +764,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                         </div>
                         <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                           <div
-                            className="h-full bg-gradient-to-r from-cyan-400 to-purple-500 transition-all"
+                            className="h-full bg-linear-to-r from-cyan-400 to-purple-500 transition-all"
                             style={{ width: `${activeJob.progress}%` }}
                           />
                         </div>
@@ -1166,7 +1166,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label={t("models.searchModels")} placeholder={t("models.searchModels")}
-            className="models-toolbar-search h-8 min-w-0 rounded-full border px-3 text-xs outline-none"
+            className="models-toolbar-search h-8 min-w-0 rounded-full border px-3 text-xs outline-hidden"
             style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
           />
         </div>
@@ -1277,7 +1277,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
       {/* Endpoint Create / Edit Modal */}
       {epDraft && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
           aria-label={epModalMode === "create" ? t("models.epModalCreate") : t("models.epModalEdit")}
@@ -1340,7 +1340,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                 <input
                   value={epDraft.name}
                   onChange={(e) => setEpDraft({ ...epDraft, name: e.target.value })}
-                  className="rounded-xl border px-3 py-1.5 text-xs outline-none"
+                  className="rounded-xl border px-3 py-1.5 text-xs outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1357,7 +1357,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                   onChange={(e) =>
                     setEpDraft({ ...epDraft, protocol: e.target.value as EndpointProtocol })
                   }
-                  className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
+                  className="rounded-xl border px-2.5 py-1.5 text-xs outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1378,7 +1378,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                 <input
                   value={epDraft.base_url}
                   onChange={(e) => setEpDraft({ ...epDraft, base_url: e.target.value })}
-                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1395,7 +1395,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                     type={epShowKey ? "text" : "password"}
                     value={epDraft.api_key}
                     onChange={(e) => setEpDraft({ ...epDraft, api_key: e.target.value })}
-                    className="flex-1 rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                    className="flex-1 rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                     style={{
                       backgroundColor: "var(--bg-input)",
                       borderColor: "var(--border-glass)",
@@ -1422,7 +1422,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                 <input
                   value={epDraft.model}
                   onChange={(e) => setEpDraft({ ...epDraft, model: e.target.value })}
-                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-glass)",
@@ -1438,7 +1438,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                   <input
                     value={epDraft.voice}
                     onChange={(e) => setEpDraft({ ...epDraft, voice: e.target.value })}
-                    className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
+                    className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-hidden"
                     style={{
                       backgroundColor: "var(--bg-input)",
                       borderColor: "var(--border-glass)",
@@ -1573,7 +1573,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
       {/* Remove Model Confirmation Modal */}
       {removeTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
           aria-label={t("models.removeConfirmTitle")}

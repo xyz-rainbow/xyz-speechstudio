@@ -486,7 +486,7 @@ export const SubtitlesView: React.FC<SubtitlesViewProps> = ({
 
           <div className="min-w-0 flex-1 flex items-center gap-2">
             {selectedRow?.icon && (
-              <img src={selectedRow.icon} alt="" className="w-4 h-4 rounded-sm shrink-0" />
+              <img src={selectedRow.icon} alt="" className="w-4 h-4 rounded-xs shrink-0" />
             )}
             {!selectedRow?.icon && selectedRow && (
               <AppWindow className="w-3.5 h-3.5 text-cyan-400 shrink-0" />

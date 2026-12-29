@@ -850,7 +850,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex min-w-0 grow basis-40 items-center gap-2 rounded-full border border-[var(--border-glass)] bg-[var(--bg-input)] px-3 py-1.5 focus-within:border-cyan-400/60">
             <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-400"/>
-            <input aria-label={t("profiles.searchProfiles")} placeholder={t("profiles.searchProfiles")} value={query} onChange={e=>setQuery(e.target.value)} className="w-full min-w-0 bg-transparent text-sm outline-none"/>
+            <input aria-label={t("profiles.searchProfiles")} placeholder={t("profiles.searchProfiles")} value={query} onChange={e=>setQuery(e.target.value)} className="w-full min-w-0 bg-transparent text-sm outline-hidden"/>
           </label>
           <div role="group" aria-label={t("profiles.filterStatus")} className="flex flex-wrap gap-1">
             {([["all",t("models.filterAll")],["ready",t("profiles.ready")],["attention",t("profiles.needsReview")]] as const).map(([id,label])=>
@@ -909,14 +909,14 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t("profiles.name")}
-                className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
+                className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
               <select
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
                 aria-label={t("profiles.language")}
-                className="w-[9.5rem] shrink-0 rounded-xl border px-3 py-2 text-xs outline-none"
+                className="w-[9.5rem] shrink-0 rounded-xl border px-3 py-2 text-xs outline-hidden"
                 style={{
                   backgroundColor: "var(--bg-input)",
                   borderColor: "var(--border-glass)",
@@ -988,7 +988,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                 value={refAudioPath}
                 onChange={(e) => setRefAudioPath(e.target.value)}
                 placeholder={t("profiles.refAudio")}
-                className="flex-1 min-w-0 rounded-xl border px-3 py-2 text-xs font-mono outline-none"
+                className="flex-1 min-w-0 rounded-xl border px-3 py-2 text-xs font-mono outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
               <button
@@ -1122,7 +1122,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                 value={refText}
                 onChange={(e) => setRefText(e.target.value)}
                 placeholder={t("profiles.refTextPlaceholder")}
-                className="w-full rounded-2xl border p-2.5 text-xs outline-none"
+                className="w-full rounded-2xl border p-2.5 text-xs outline-hidden"
                 style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
               />
             </div>
