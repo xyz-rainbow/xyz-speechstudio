@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import ts from 'typescript';
+import { transform } from 'sucrase';
 
 const source = readFileSync(new URL('../src/lib/liveDialogueClient.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+const compiled = transform(source, { transforms: ['typescript', 'imports'] }).code;
 function createClient(getUserMedia) {
   const exports = {};
   // Run the real client method without loading browser dependencies.

@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import ts from 'typescript';
+import { transform } from 'sucrase';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const exports = {};
-const js = ts.transpileModule(read('../src/lib/liveSessionCaption.ts'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS },
-}).outputText;
+const js = transform(read('../src/lib/liveSessionCaption.ts'), {
+  transforms: ['typescript', 'imports'],
+}).code;
 runInNewContext(js, { exports });
 const { appendSessionCaption } = exports;
 
