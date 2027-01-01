@@ -9,11 +9,12 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from .reader_adapters import ReaderAdapterError, list_adapters
-from .reader_store import ReaderStore
+from .reader_store import ReaderPayloadTooLargeError, ReaderStore
 
 
 class ImportRequest(BaseModel):
     path: str | None = None
+    url: str | None = None
     text: str | None = None
     title: str = ""
     source: str = "file"
@@ -57,6 +58,8 @@ def build_reader_router(get_store: Callable[[], ReaderStore]) -> APIRouter:
         try:
             if req.path:
                 doc = store.import_file(Path(req.path), max_chunk_chars=req.max_chunk_chars)
+            elif req.url:
+                doc = store.import_url(req.url, max_chunk_chars=req.max_chunk_chars)
             elif req.text is not None:
                 doc = store.import_text(
                     req.text,
@@ -65,9 +68,11 @@ def build_reader_router(get_store: Callable[[], ReaderStore]) -> APIRouter:
                     max_chunk_chars=req.max_chunk_chars,
                 )
             else:
-                raise HTTPException(status_code=400, detail="Either 'path' or 'text' is required")
+                raise HTTPException(status_code=400, detail="Either 'path', 'url', or 'text' is required")
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ReaderPayloadTooLargeError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
         except ReaderAdapterError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return doc.to_dict()
