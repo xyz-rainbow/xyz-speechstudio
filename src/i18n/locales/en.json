@@ -150,6 +150,8 @@
     "title": "Voice Design",
     "subtitle": "Describe a voice, listen to it, and save it as a reusable profile.",
     "checkingModel": "Checking model availability…",
+    "notInstalledShort": "Not installed",
+    "runtimeUnavailableShort": "Runtime unavailable",
     "notInstalledHint": "The selected model is not installed.",
     "instructionsLabel": "Voice description",
     "instructionsPlaceholder": "e.g. Deep calm narrator, natural pacing, clear studio timbre",

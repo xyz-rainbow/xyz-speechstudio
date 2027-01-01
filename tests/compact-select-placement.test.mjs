@@ -11,3 +11,6 @@ test("explicit minimum is bounded and aligned",()=>{const p=compactSelectPlaceme
 const items=[{value:"empty-local",label:"No models",disabled:true,group:"Local"},{value:"local:qwen",label:"Qwen",subtitle:"Spanish",group:"Local"},{value:"endpoint:a",label:"Remote",group:"External"}];
 test("search preserves selected identifiers and groups",()=>{assert.deepEqual(filterCompactOptions(items,"spanish"),[items[1]]);assert.deepEqual(filterCompactOptions(items,"REMOTE"),[items[2]]);assert.deepEqual(filterCompactOptions(items,"missing"),[])});
 test("keyboard navigation skips disabled and wraps",()=>{assert.equal(nextCompactOption(items,0,1),1);assert.equal(nextCompactOption(items,2,1),1);assert.equal(nextCompactOption(items,1,-1),2);assert.equal(nextCompactOption([items[0]],0,1),-1)});
+
+test("prefer below keeps a usable scrollable menu underneath",()=>{const p=compactSelectPlacement({...r,top:400,bottom:432},880,600,0,"left",true);assert.equal(p.top(150),438);assert.equal(p.maxHeight,154);});
+test("prefer below still flips when usable space is too short",()=>{const p=compactSelectPlacement({...r,top:540,bottom:572},880,600,0,"left",true);assert.equal(p.top(140),394);});

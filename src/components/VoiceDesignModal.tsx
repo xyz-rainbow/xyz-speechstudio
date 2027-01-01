@@ -175,37 +175,33 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
 
         <div className="flex flex-col gap-1.5">
           <label className="text-[12px] font-semibold" style={{color:"var(--text-primary)"}}>{t("voiceDesign.modelLabel")}</label>
-          <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch className="w-full max-w-[240px]"
-            value={modelId} onChange={setModelId}
-            options={VOICE_DESIGN_MODELS.map(m=>({value:m.id,label:m.label,subtitle:status?.model_id===m.id ? status.quant_id ?? undefined : undefined}))}
-            ariaLabel={t("voiceDesign.modelLabel")} searchPlaceholder={t("synthesize.searchModel")} emptyLabel={t("synthesize.noSearchResults")}
-            disabled={generating || saving}
-          />
+          <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
+            <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch className="w-full"
+              value={modelId} onChange={setModelId}
+              options={VOICE_DESIGN_MODELS.map(m=>({value:m.id,label:m.label,subtitle:status?.model_id===m.id ? status.quant_id ?? undefined : undefined}))}
+              ariaLabel={t("voiceDesign.modelLabel")} searchPlaceholder={t("synthesize.searchModel")} emptyLabel={t("synthesize.noSearchResults")}
+              disabled={generating || saving}
+            />
+            {loadingStatus ? (
+              <div role="status" className="flex items-center gap-2 text-xs" style={{color:"var(--text-secondary)"}}>
+                <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                <span>{t("voiceDesign.checkingModel")}</span>
+              </div>
+            ) : status && !modelReady ? (
+              <div role="status" className="min-w-0 rounded-xl border border-amber-400/30 px-2 py-1 flex flex-wrap items-center justify-between gap-1.5 text-xs" style={{backgroundColor:"var(--bg-input)",color:"var(--text-primary)"}}>
+                <span className="min-w-0 flex-1 leading-snug" title={t(status.installed ? "voiceDesign.runtimeUnavailable" : "voiceDesign.notInstalledHint")}>
+                  {t(status.installed ? "voiceDesign.runtimeUnavailableShort" : "voiceDesign.notInstalledShort")}
+                </span>
+                {onOpenModels && (
+                  <button type="button" onClick={() => { onClose(); onOpenModels(); }}
+                    className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20">
+                    {t("synthesize.installInModels")}
+                  </button>
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
-
-        {loadingStatus ? (
-          <div className="flex items-center gap-2 text-xs py-2" style={{ color: "var(--text-secondary)" }}>
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span>{t("voiceDesign.checkingModel")}</span>
-          </div>
-        ) : status && !modelReady ? (
-          <div className="rounded-xl border border-amber-400/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs" style={{backgroundColor:"var(--bg-input)",color:"var(--text-primary)"}}>
-            <span className="flex-1 min-w-[170px] leading-relaxed">{t(status.installed ? "voiceDesign.runtimeUnavailable" : "voiceDesign.notInstalledHint")}</span>
-            {onOpenModels && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenModels();
-                }}
-                className="shrink-0 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
-              >
-                {t("synthesize.installInModels")}
-              </button>
-            )}
-          </div>
-        ) : null}
-
         {error && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
             {error}
@@ -231,7 +227,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             <label className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
               {t("voiceDesign.languageLabel")}
             </label>
-            <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch className="w-full"
+            <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch className="w-full" preferBelow
               value={language} onChange={setLanguage}
               options={VD_LANGUAGES.map(l => ({value:l,label:l}))}
               ariaLabel={t("voiceDesign.languageLabel")} searchPlaceholder={t("synthesize.searchLanguage")} emptyLabel={t("synthesize.noSearchResults")}

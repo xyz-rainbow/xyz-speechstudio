@@ -30,6 +30,7 @@ interface StudioSelectProps {
   variant?: "pill" | "embedded";
   appearance?: "default" | "compact";
   alwaysSearch?: boolean;
+  preferBelow?: boolean;
   ariaLabel?: string;
   renderOptionAction?: (option: StudioSelectOption) => React.ReactNode;
 }
@@ -58,6 +59,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
   variant = "pill",
   appearance = "default",
   alwaysSearch = false,
+  preferBelow = false,
   ariaLabel,
   renderOptionAction,
 }) => {
@@ -183,7 +185,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       const gap = 6;
       const maxCap = 320;
       const availW = Math.max(0, window.innerWidth - pad * 2);
-      const compactPos = compact ? compactSelectPlacement(rect, window.innerWidth, window.innerHeight, minMenuWidth, align) : null;
+      const compactPos = compact ? compactSelectPlacement(rect, window.innerWidth, window.innerHeight, minMenuWidth, align, preferBelow) : null;
       const width = compactPos?.width ?? Math.round(Math.min(Math.max(rect.width, minMenuWidth), Math.min(360, availW)));
       const below = window.innerHeight - rect.bottom - pad;
       const above = rect.top - pad;
@@ -228,7 +230,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [open, align, minMenuWidth, filtered.length, compact]);
+  }, [open, align, minMenuWidth, filtered.length, compact, preferBelow]);
 
   const grouped = useMemo(() => {
     const sections: Array<{ label: string; items: Array<{ opt: StudioSelectOption; index: number }> }> = [];

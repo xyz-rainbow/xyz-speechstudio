@@ -150,6 +150,8 @@
     "title": "Diseño de Voz",
     "subtitle": "Describe una voz, escúchala y guárdala como perfil reutilizable.",
     "checkingModel": "Comprobando disponibilidad del modelo…",
+    "notInstalledShort": "No instalado",
+    "runtimeUnavailableShort": "Motor no disponible",
     "notInstalledHint": "El modelo seleccionado no está instalado.",
     "instructionsLabel": "Descripción de la voz",
     "instructionsPlaceholder": "Ej.: Narrador cálido y grave en español, ritmo natural y dicción clara",
