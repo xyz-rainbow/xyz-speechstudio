@@ -1,7 +1,7 @@
 import type { AppTabId } from "../types/persona";
 
 export const WORKSPACE_PRIMARY_TABS = [
-  "synthesize", "reader", "live", "editor", "crafter", "transcriber", "profiles", "persona",
+  "synthesize", "reader", "live", "transcriber", "editor", "crafter", "persona", "profiles",
 ] as const satisfies readonly AppTabId[];
 
 export const WORKSPACE_SECONDARY_TABS = ["models", "settings"] as const satisfies readonly AppTabId[];

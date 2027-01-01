@@ -23,15 +23,15 @@ The proposed navigation brings the complete audio workflow into one studio. Tran
 | **Synthesize** | Text to speech | Text editor, model/voice/language selection, chunked generation, playback and audio export. | Available |
 | **Reader** | Listen to documents and long texts | PDF/EPUB/TXT/DOCX import, synchronized highlighting, chapters, bookmarks, speed, voice and resume position. | Planned |
 | **Live** | Real-time voice conversations | Voice calls, conversation profiles, duplex audio, Infinity, optional memory, captions and history. Additional conversational providers are planned. | Available · expanding |
+| **Transcriber** | Audio to text, from files or live | **Files:** local/external STT, timestamps, editing/export. **Live:** desktop audio capture, real-time captions and floating overlay. Planned: unified screen, speaker identification where supported, optional translation and expanded history/export. | Available as two sections · unification planned |
 | **Editor** | Build complete audio projects | Multitrack timeline, clips, multiple narrators, generated/imported audio, transitions, effects, mixing, captions and final export. | Planned |
 | **Crafter** | Process and transform audio | Format conversion, trimming, joining, normalization, silence removal, voice isolation and batch operations. Preserve source files. | Planned |
-| **Transcriber** | Audio to text, from files or live | **Files:** local/external STT, timestamps, editing/export. **Live:** desktop audio capture, real-time captions and floating overlay. Planned: unified screen, speaker identification where supported, optional translation and expanded history/export. | Available as two sections · unification planned |
-| **Profiles** | Manage my custom voices | Create, clone, design, edit and preview voice profiles; import and share where supported. | Available |
 | **Persona** | Discover voices | Voice catalog, previews and language/provider filters; a unified multi-provider catalog and favorites are planned. | Available · expanding |
+| **Profiles** | Manage my custom voices | Create, clone, design, edit and preview voice profiles; import and share where supported. | Available |
 | **Models** | Manage engines and connections | Live/STT/TTS/LLM catalogs, installation, quantization, VRAM, Explore Hub and local/endpoint choices. A dedicated **Providers** area is planned here (not a separate sidebar tab). | Available · expanding |
 | **Settings** | Configure Speech Studio | Appearance, audio, local storage, device selection, shortcuts, privacy, updates and diagnostics; optional account sign-in is planned. | Available · expanding |
 
-**Workflow:** Synthesize → Reader → Live → Editor → Crafter → Transcriber → Profiles → Persona; Models and Settings remain at the bottom of the sidebar.
+**Workflow:** Synthesize → Reader → Live → Transcriber → Editor → Crafter → Persona → Profiles; Models and Settings remain at the bottom of the sidebar.
 
 Providers will expose their complete supported voice and language catalogs, with explicit capabilities, authentication, remote processing and quota information. Local workflows will remain usable without an account. A shared local audio library and direct **Send to…** actions are planned, so the user can move between sections without repeated exports/imports or unnecessary file copies. For example: send a transcript to Reader, synthesized audio to Editor, a voice from Persona to Profiles, or an edited clip to Crafter. Handoffs will preserve relevant metadata and original files; remote processing remains explicit.
 

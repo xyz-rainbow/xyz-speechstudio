@@ -13,7 +13,7 @@ import {
 
 test("sidebar order separates working navigation and anchored tools", () => {
   assert.deepEqual(WORKSPACE_PRIMARY_TABS, [
-    "synthesize", "reader", "live", "editor", "crafter", "transcriber", "profiles", "persona",
+    "synthesize", "reader", "live", "transcriber", "editor", "crafter", "persona", "profiles",
   ]);
   assert.deepEqual(WORKSPACE_SECONDARY_TABS, ["models", "settings"]);
   assert.equal(WORKSPACE_PRIMARY_TABS.includes("subtitles"), false);
