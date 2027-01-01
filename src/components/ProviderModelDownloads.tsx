@@ -1,10 +1,12 @@
 
-import { useEffect, useState } from "react";
-import { Download, ExternalLink, SlidersHorizontal, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Download, ExternalLink, Loader2, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { useI18n } from "../i18n";
-import { fetchLMStudioDownload, fetchOllamaPulls, startLMStudioDownload, startOllamaPull, type LMStudioDownloadJob } from "../services/api";
-import type { OllamaPullJob } from "../types";
+import { fetchLMStudioDownload, fetchLlmModels, fetchRuntimesStatus, fetchOllamaPulls, startLMStudioDownload, startOllamaPull, type LMStudioDownloadJob } from "../services/api";
+import type { LlmProviderStatus, OllamaPullJob } from "../types";
 import { CatalogModelCard } from "./CatalogModelCard";
+import { StudioSelect } from "./StudioSelect";
+import { activeOllamaPull, canStartOllamaPull } from "../utils/ollamaMarketplaceState";
 import { OllamaCloudGrid, RunZoneChips, type CloudActions, type RunZone } from "./OllamaCloudGrid";
 
 const release = "https://github.com/ollama/ollama/releases/latest";
@@ -239,26 +241,58 @@ export function OllamaMarketplacePanel({ baseUrl, cloud }: { baseUrl: string; cl
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inProgress = job?.status === "queued" || job?.status === "downloading";
+  const [provider, setProvider] = useState<LlmProviderStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [detectionError, setDetectionError] = useState(false);
+  const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
+  const [pendingModel, setPendingModel] = useState("");
+  const refreshProvider = useCallback(async () => {
+    if (!baseUrl) return;
+    setChecking(true); setDetectionError(false);
+    try {
+      const current = (await fetchRuntimesStatus(baseUrl)).llm_providers.ollama;
+      setProvider(current);
+      if (current.reachable) {
+        const models = await fetchLlmModels(baseUrl,"ollama");
+        setInstalledIds(new Set(models.map(m=>m.id.toLowerCase())));
+      } else setInstalledIds(new Set());
+    } catch { setDetectionError(true); setProvider(null); setInstalledIds(new Set()); }
+    finally { setChecking(false); }
+  },[baseUrl]);
+  useEffect(()=>{
+    void refreshProvider();
+    if (!baseUrl) return;
+    let active = true;
+    void fetchOllamaPulls(baseUrl).then(jobs=>{
+      if (active) setJob(activeOllamaPull(jobs));
+    }).catch(()=>{});
+    return ()=>{active=false};
+  },[baseUrl,refreshProvider]);
+  const canPull = canStartOllamaPull(baseUrl,provider,checking,busy,job);
+  const localServer = (()=>{try {return ["localhost","127.0.0.1","[::1]"].includes(new URL(provider?.base_url ?? "").hostname)}catch{return false}})();
   useEffect(() => {
     if (!inProgress || !job?.job_id) return;
     let active = true;
     const timer = window.setTimeout(async () => {
       try {
         const next = (await fetchOllamaPulls(baseUrl)).find(item => item.job_id === job.job_id);
-        if (active) setJob(next ?? null);
+        if (active) {
+          setJob(next ?? null);
+          if(next?.status === "completed" || next?.status === "failed") void refreshProvider();
+        }
       } catch (err) {
         if (active) { setJob(null); setError(err instanceof Error ? err.message : String(err)); }
       }
     }, 1200);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [baseUrl, inProgress, job]);
+  }, [baseUrl, inProgress, job, refreshProvider]);
   async function pull(input: string) {
     const normalized = normalizeOllamaReference(input);
-    if (!baseUrl || busy || inProgress || !normalized) return;
-    setBusy(true); setError("");
+    if (!canPull || !normalized) return;
+    setPendingModel(normalized); setBusy(true); setError(""); setJob(null);
     try { setJob(await startOllamaPull(baseUrl, normalized)); }
     catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setPendingModel(""); }
   }
   const q = search.trim().toLowerCase();
   const results = picks.map(p => ({ ...p, variants: p.variants.filter(v => placement === "all" || placement === v.availability) }))
@@ -278,51 +312,70 @@ export function OllamaMarketplacePanel({ baseUrl, cloud }: { baseUrl: string; cl
         onClick={() => setFiltersOpen(v => !v)} className="absolute inset-y-1 left-1 inline-flex items-center gap-1 rounded-full px-2 text-cyan-200 hover:bg-cyan-500/15">
         <SlidersHorizontal className="h-4 w-4" />{filterCount > 0 && <span className="text-[10px]">{filterCount}</span>}
       </button>
-      <input className={field + " w-full pl-12"} value={search} onChange={e => setSearch(e.target.value)} aria-label={t("models.searchModels")} placeholder={t("models.searchModels")} />
+      <input className={field + " w-full pl-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"} value={search} onChange={e => setSearch(e.target.value)} aria-label={t("models.searchModels")} placeholder={t("models.searchModels")} />
       {filtersOpen && <div id="ollama-hub-filters" className="absolute left-0 top-full z-40 mt-2 flex w-[min(100%,24rem)] flex-col gap-3 rounded-2xl border border-white/15 p-3 shadow-xl" style={{backgroundColor:"var(--bg-void, #10121b)"}}>
         <div className="flex items-center justify-between"><span className="text-xs font-semibold">{t("models.ollamaFilterLabel")}</span><button type="button" aria-label={t("models.cancel")} onClick={() => setFiltersOpen(false)}><X className="h-4 w-4" /></button></div>
         <div className="flex flex-wrap justify-center gap-2">{capabilities.map(tag => <button type="button" key={tag} aria-pressed={selectedTags.includes(tag)}
           onClick={() => setSelectedTags(tags => tags.includes(tag) ? tags.filter(x => x !== tag) : [...tags, tag])}
           className={badge + " " + tagStyle[tag] + (selectedTags.includes(tag) ? " ring-1 ring-current" : " opacity-70 hover:opacity-100")}>{t("models.ollamaTags." + tag)}</button>)}</div>
         <RunZoneChips value={placement} onChange={setPlacement} />
-        <label className="flex flex-col gap-1 text-xs">{t("models.ollamaSort")}<select className={field} value={order} onChange={e => setOrder(e.target.value)}>
-          <option value="recommended">{t("models.ollamaSortRecommended")}</option><option value="downloads">{t("models.ollamaPulls")}</option><option value="name">{t("models.ollamaSortName")}</option>
-        </select></label>
+        <label className="flex flex-col gap-1 text-xs">{t("models.ollamaSort")}
+          <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow value={order} onChange={setOrder}
+            ariaLabel={t("models.ollamaSort")} options={[{value:"recommended",label:t("models.ollamaSortRecommended")},{value:"downloads",label:t("models.ollamaPulls")},{value:"name",label:t("models.ollamaSortName")}]} />
+        </label>
         <div className="flex justify-end gap-2"><button type="button" className={field} onClick={() => { setSelectedTags([]); setPlacement("all"); setOrder("recommended"); }}>{t("models.ollamaClearFilters")}</button><button type="button" className={button} onClick={() => setFiltersOpen(false)}>{t("models.ollamaApplyFilters")}</button></div>
       </div>}
     </div>
+    {placement !== "cloud" && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs" style={{borderColor:"var(--border-glass)",backgroundColor:"var(--bg-input)"}}>
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className={provider?.reachable ? "text-emerald-300" : "text-amber-300"}>{checking ? t("models.ollamaDetecting") : detectionError ? t("models.ollamaDetectionUnavailable") : provider?.reachable ? t("models.ollamaConnected") : provider?.installed ? t("models.ollamaStartApp") : t("models.ollamaNotDetected")}</span>
+        {!provider?.reachable && provider?.installed && localServer && <code className="text-[11px] opacity-80">ollama serve</code>}
+      </div>
+      {!checking && !provider?.reachable && <div className="flex gap-2 flex-wrap">
+        {provider && !provider.installed && <OllamaInstallLink href={provider.installer_url} />}
+        <button type="button" className={button} onClick={()=>void refreshProvider()}><RefreshCw className="w-3 h-3" />{t("models.llmCheckConnection")}</button>
+      </div>}
+    </div>}
+    {job && <div role={job.status==="failed"?"alert":"status"} className="rounded-xl border px-3 py-2 text-xs" style={{borderColor:"var(--border-glass)",backgroundColor:"var(--bg-input)"}}>{job.model} · {inProgress ? t("models.downloading") : job.status==="completed" ? t("models.installedBadge") : job.error || job.status}{inProgress && <progress className="mt-1 block w-full accent-cyan-400" max={100} value={job.total_bytes>0?job.progress:undefined}/>}</div>}
+    {error && <p role="alert" className="rounded-xl border border-rose-500/30 p-2 text-xs text-rose-300">{error}</p>}
     {placement === "local" && results.length === 0 && <p className="text-xs opacity-70">{t("models.ollamaNoResults")}</p>}
     <div className="models-card-grid grid gap-3">
       {results.map(p => {
         const v = p.variants.find(v => v.tag === choice[p.id]) ?? p.variants[0];
         const source = "https://ollama.com/library/" + p.id;
+        const ref = p.id + ":" + v.tag;
+        const thisJob = job?.model === ref ? job : null;
+        const isInstalled = installedIds.has(ref.toLowerCase()) || thisJob?.status === "completed";
         const approx = Math.round(p.pulls / 100000) / 10 + "M";
         return <CatalogModelCard key={p.id} style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
           <div className="flex items-start justify-between gap-2">
-            <h4 className="text-sm font-semibold leading-tight">{p.name}</h4>
+            <h4 className="text-sm font-semibold leading-tight" title={t("models.ollamaDescriptions." + p.id)}>{p.name}</h4>
             <a className="inline-flex shrink-0 items-center gap-1 text-[10px] text-cyan-300" href={source} target="_blank" rel="noopener noreferrer" title={t("models.ollamaPullsSnapshot")} aria-label={approx + " " + t("models.ollamaPulls")}>
               <Download className="h-3 w-3" />{approx}
             </a>
           </div>
-          <p className="text-[11px] leading-snug opacity-80">{t("models.ollamaDescriptions." + p.id)}</p>
+
           <div className="flex flex-wrap gap-1">{[...p.tags, ...new Set(p.variants.map(v => v.availability))].map(tag => <span key={tag} className={badge + " " + tagStyle[tag]}>{t("models.ollamaTags." + tag)}</span>)}</div>
-          <label className="mt-auto flex flex-col gap-1 pt-1 text-[11px] opacity-90">{t("models.ollamaVariant")}
-            <select className={field} value={v.tag} onChange={e => setChoice(prev => ({ ...prev, [p.id]: e.target.value }))}>
-              {p.variants.map(item => <option key={item.tag} value={item.tag}>{p.id}:{item.tag}{item.size ? " · " + item.size : ""}</option>)}
-            </select>
-          </label>
-          <div className="flex min-h-4 flex-wrap items-center justify-between gap-1 text-[10px] opacity-75"><span>{v.context ? v.context + " " + t("models.ollamaContext") : ""}</span><a href={source + "/tags"} className="text-cyan-300 underline" target="_blank" rel="noopener noreferrer">{t("models.ollamaAllTags")}</a></div>
-          <button type="button" className={button} disabled={!baseUrl || busy || inProgress} onClick={() => void pull(p.id + ":" + v.tag)}><Download className="h-3.5 w-3.5" />{t("models.download")}</button>
+          <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow value={v.tag}
+            ariaLabel={t("models.ollamaVariant")} onChange={tag=>setChoice(prev=>({...prev,[p.id]:tag}))}
+            options={p.variants.map(item=>({value:item.tag,label:p.id+":"+item.tag,statusColor:installedIds.has((p.id+":"+item.tag).toLowerCase())?"emerald":"muted",ariaLabel:p.id+":"+item.tag+(item.size?" · "+item.size:"")}))} />
+          <div className="flex min-h-4 flex-wrap items-center justify-between gap-1 text-[10px] opacity-75"><span title={v.context ? v.context + " " + t("models.ollamaContext") : undefined}>{v.size || "—"}</span><a href={source + "/tags"} className="text-cyan-300 underline" target="_blank" rel="noopener noreferrer">{t("models.ollamaAllTags")}</a></div>
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
+            {thisJob?.status === "queued" || thisJob?.status === "downloading" ? <span className="text-[10px] text-cyan-300">{t("models.downloading")} {thisJob.progress}%</span> : isInstalled ? <span className="text-[10px] text-emerald-300">● {t("models.installedBadge")}</span> : <span className="text-[10px] opacity-60">○ {t("voiceDesign.notInstalledShort")}</span>}
+            <button type="button" className={button} disabled={!canPull} title={!provider?.reachable?t("models.ollamaStartApp"):undefined} onClick={()=>void pull(ref)}>
+              {pendingModel===ref || (thisJob && inProgress) ? <Loader2 className="h-3.5 w-3.5 animate-spin" />:<Download className="h-3.5 w-3.5" />}{t("models.download")}
+            </button>
+          </div>
+          {thisJob?.status==="failed" && <p role="alert" className="break-words text-[11px] text-rose-300">{thisJob.error}</p>}
+          {thisJob && inProgress && <progress aria-label={t("models.downloading")} className="w-full accent-cyan-400" max={100} value={thisJob.total_bytes>0?thisJob.progress:undefined}/>}
         </CatalogModelCard>;
       })}
     </div>
     {placement !== "local" && cloud && <OllamaCloudGrid baseUrl={baseUrl} cloud={cloud} query={q} tags={selectedTags} />}
     {placement !== "cloud" && <form onSubmit={e => { e.preventDefault(); void pull(model); }} className="flex flex-wrap gap-2">
       <input className={field + " flex-1"} aria-label={t("models.ollamaVariantPlaceholder")} placeholder={t("models.ollamaVariantPlaceholder")} value={model} onChange={e => setModel(e.target.value)} />
-      <button type="submit" className={button} disabled={!normalizeOllamaReference(model) || busy || inProgress}>{t("models.download")}</button>
+      <button type="submit" className={button} disabled={!canPull || !normalizeOllamaReference(model)}>{t("models.download")}</button>
     </form>}
-    {job && <div role="status" className="text-xs">{job.model} · {inProgress ? t("models.downloading") : job.status === "completed" ? t("models.installedBadge") : job.error || job.status}{inProgress && <progress className="mt-1 block w-full" max={100} value={job.total_bytes > 0 ? job.progress : undefined} />}</div>}
-    {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
   </section>;
 }
 

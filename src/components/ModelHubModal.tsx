@@ -40,9 +40,12 @@ import type {
 } from "../types";
 import { GlassCard } from "./GlassCard";
 import { CatalogModelCard } from "./CatalogModelCard";
-import { groupTtsFamilies, compactVariantLabel, type TtsFamily } from "../utils/ttsModelFamilies";
+import { groupTtsFamilies, compactVariantLabel, ttsVramFit, type TtsFamily } from "../utils/ttsModelFamilies";
 import { StudioSelect } from "./StudioSelect";
 import { ModelLanguagesPill } from "./ModelLanguagesPill";
+import { ModelVramPill } from "./ModelVramPill";
+import { liveFit } from "../utils/liveQuants";
+import "./synthesizeComposer.css";
 import { LoquendoInstallControl } from "./LoquendoInstallControl";
 import { XyzIoquendoInstallControl } from "./XyzIoquendoInstallControl";
 
@@ -77,11 +80,6 @@ interface FamilyGroup {
 function formatDiskSize(mb: number): string {
   if (!mb || mb <= 0) return "—";
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
-}
-
-function formatVramSize(mib: number): string {
-  if (!mib || mib <= 0) return "—";
-  return mib >= 1024 ? `~${(mib / 1024).toFixed(1)} GB` : `~${mib} MB`;
 }
 
 function installModeHintKey(mode: InstallMode): string {
@@ -173,19 +171,21 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
         width, maxHeight });
     }
     function outside(event: PointerEvent) {
+      if (event.target instanceof Element && event.target.closest('[data-studio-select-owner="hub-search-filters"]')) return;
       if (event.target instanceof Node && !filtersIsland.current?.contains(event.target) && !filtersAnchor.current?.contains(event.target)) {
         setHubFiltersOpen(false);
       }
     }
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (document.querySelector('[data-studio-select-owner="hub-search-filters"]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       setHubFiltersOpen(false);
       filtersAnchor.current?.focus();
     }
     update();
-    const frame = requestAnimationFrame(() => { update(); filtersIsland.current?.querySelector<HTMLElement>("select, input")?.focus(); });
+    const frame = requestAnimationFrame(() => { update(); filtersIsland.current?.querySelector<HTMLElement>("button[aria-expanded], input")?.focus(); });
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     document.addEventListener("pointerdown", outside, true);
@@ -336,7 +336,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
   const totalFeaturedPages = Math.max(1, Math.ceil(featuredRows.length / PAGE_SIZE));
   const safeFeaturedPage = Math.min(featuredPage, totalFeaturedPages);
   const pagedFamilies = featuredRows.slice((safeFeaturedPage - 1) * PAGE_SIZE, safeFeaturedPage * PAGE_SIZE);
-  const featuredCardClass = "rounded-2xl border p-3.5 flex flex-col gap-2.5";
+  const featuredCardClass = "rounded-2xl border p-3.5 flex flex-col gap-2";
 
   if (!open) return null;
 
@@ -592,7 +592,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
               : t("models.tabLlm")
       }
     >
-      <GlassCard className="w-full max-w-3xl max-h-[88vh] p-4 flex flex-col gap-3 overflow-hidden">
+      <GlassCard translucent className="studio-modal-surface w-full max-w-3xl max-h-[88vh] p-4 flex flex-col gap-3 overflow-hidden">
         {/* Header */}
         <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-white/10 pb-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5">
@@ -726,8 +726,8 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                       "kitten",
                     ].includes(variant.engine);
                   const activeJob = activeJobFor(variant.id);
-                  const fitKnown = Boolean(vram?.available && quant && quant.vram_mib > 0);
-                  const fitsVram = fitKnown && !!quant && !!vram && quant.vram_mib <= vram.total_mib - 400;
+                  const required = quant?.vram_mib;
+                  const fit = kind === "live" ? liveFit(required ?? 0,vram) : ttsVramFit(required,vram);
                   const readyLangs = new Set<string>([
                     ...(installedLanguages[fam.familyId] ?? []),
                     ...fam.variants
@@ -752,25 +752,10 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="text-sm font-semibold">{fam.variants.length === 1 ? variant.name : fam.familyName}</div>
-                          <p
-                            className="text-[11px] leading-snug mt-0.5"
-                            style={{ color: "var(--text-secondary)" }}
-                          >
-                            {variant.description}
-                          </p>
-                          <p
-                            className="text-[10px] mt-1"
-                            style={{ color: "var(--text-muted)" }}
-                          >
-                            {t(installModeHintKey(installMode))}
-                          </p>
+                          <div className="text-sm font-semibold" title={variant.description}>{fam.variants.length === 1 ? variant.name : fam.familyName}</div>
+                          <span className="sr-only">{t(installModeHintKey(installMode))}</span>
                         </div>
-                        {!variant.runtime_supported && (
-                          <span className="rounded-full px-2 py-0.5 text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/35 shrink-0">
-                            {t(variant.download_only ? "models.runtimeRequired" : "models.phase4")}
-                          </span>
-                        )}
+                        <ModelVramPill required={required} fit={fit} />
                       </div>
 
                       <ModelLanguagesPill languages={installMode === "shared_weights" ? variant.capabilities?.languages : langs} />
@@ -842,7 +827,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                         </div>
                       )}
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className={clsx("grid gap-1.5",fam.variants.length > 1 && installMode !== "per_language_checkpoint" ? "grid-cols-[minmax(0,1fr)_minmax(5.5rem,0.42fr)]" : "grid-cols-1")}>
                         {fam.variants.length > 1 &&
                           installMode !== "per_language_checkpoint" && (
                           <div className="flex flex-col gap-1">
@@ -852,32 +837,12 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                             >
                               {t("models.variant")}
                             </span>
-                            {kind === "stt" ? <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
+                            <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
                               value={variant.id}
                               onChange={id => setVariantChoice(prev => ({...prev,[fam.familyId]:id}))}
                               ariaLabel={t("models.variant")}
                               options={fam.variants.map(v => ({value:v.id,label:compactVariantLabel(v,fam.variants),statusColor:v.installed ? "emerald" : "muted",ariaLabel:(v.variant_label || v.name) + " · " + (v.installed ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))}
-                            /> : <select
-                              value={variant.id}
-                              onChange={(e) =>
-                                setVariantChoice((prev) => ({
-                                  ...prev,
-                                  [fam.familyId]: e.target.value,
-                                }))
-                              }
-                              className="rounded-xl border px-2 py-1 text-xs outline-none"
-                              style={{
-                                borderColor: "var(--border-glass)",
-                                backgroundColor: "var(--bg-elevated)",
-                                color: "var(--text-primary)",
-                              }}
-                            >
-                              {fam.variants.map((v) => (
-                                <option key={v.id} value={v.id}>
-                                  {v.variant_label || v.name}
-                                </option>
-                              ))}
-                            </select>}
+                            />
                           </div>
                         )}
 
@@ -886,7 +851,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                             "flex flex-col gap-1",
                             (fam.variants.length <= 1 ||
                               installMode === "per_language_checkpoint") &&
-                              "sm:col-span-2"
+                              "col-span-full"
                           )}
                         >
                           <span
@@ -895,35 +860,13 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                           >
                             {quantHeading}
                           </span>
-                          {kind === "stt" ? <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
+                          <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
                             value={chosenQId}
                             onChange={id => setQuantChoice(prev => ({...prev,[variant.id]:id}))}
                             ariaLabel={quantHeading}
                             options={variant.quants.map(q => ({value:q.id,label:q.id,statusColor:variant.installed_quants.includes(q.id) ? "emerald" : "muted",ariaLabel:q.label + " · " + (variant.installed_quants.includes(q.id) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))}
                             placeholder={quantHeading}
-                          /> : <select
-                            value={chosenQId}
-                            onChange={(e) =>
-                              setQuantChoice((prev) => ({
-                                ...prev,
-                                [variant.id]: e.target.value,
-                              }))
-                            }
-                            className="rounded-xl border px-2 py-1 text-xs font-mono outline-none"
-                            style={{
-                              borderColor: "var(--border-glass)",
-                              backgroundColor: "var(--bg-elevated)",
-                              color: "var(--text-primary)",
-                            }}
-                          >
-                            {explicitChoice && <option value="" disabled>{t("models.quantization")}</option>}
-                            {variant.quants.map((q) => (
-                              <option key={q.id} value={q.id}>
-                                {q.label} · {formatDiskSize(q.disk_mb)} ·{" "}
-                                {q.vram_mib > 0 ? formatVramSize(q.vram_mib) + " VRAM" : "—"}
-                              </option>
-                            ))}
-                          </select>}
+                          />
                           {isPostQuantUnavailable && (
                             <span className="text-[10px] text-amber-300/90">
                               {t("models.postQuantUnavailable")}
@@ -937,17 +880,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                         </div>
                       </div>
 
-                      {quant && (
-                        <div className="flex items-center justify-between text-[10px] font-mono">
-                          <span className={fitsVram ? "text-emerald-300" : "text-amber-300"}>
-                            {!fitKnown ? t("live.gpuFit.unknown") : fitsVram ? t("models.fitsVram") : t("models.tightVram")}
-                          </span>
-                          <span style={{ color: "var(--text-muted)" }}>
-                            {formatDiskSize(quant.disk_mb)} · {quant.vram_mib > 0 ? formatVramSize(quant.vram_mib) + " VRAM" : "—"}
-                          </span>
-                        </div>
-                      )}
-
+                      {quant && <div className="text-[10px] font-mono" style={{color:"var(--text-muted)"}}>{formatDiskSize(quant.disk_mb)}</div>}
                       {variant.license_url?.startsWith("https://") && <a href={variant.license_url} target="_blank" rel="noopener noreferrer" className="text-xs text-cyan-300 underline">{t("models.modelLicense")}</a>}
                       {variant.id === "xyz-ioquendo" ? (
                         <XyzIoquendoInstallControl baseUrl={baseUrl} onRefresh={onRefreshCatalog} />
@@ -1184,19 +1117,16 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                         ["license", ["mit", "apache-2.0", "cc-by-4.0", "cc-by-nc-4.0", "cc-by-sa-4.0", "cc-by-nc-sa-4.0", "cc0-1.0", "bsd-2-clause", "bsd-3-clause", "mpl-2.0"]],
                         ["sort", ["downloads", "newest", "likes", "trending", "updated"]],
                       ] as const).map(([field, options]) => <label key={field} className="grid min-w-0 gap-1.5 font-medium">{t("models.hubFilter." + field)}
-                         <select form="hub-search-form" className="h-8 w-full min-w-0 rounded-full border border-white/15 px-3 outline-none hover:border-cyan-400/45 focus-visible:border-cyan-400/70" style={{ backgroundColor: "var(--bg-input)" }}
-                           value={hubFilterDraft[field] ?? ""} onChange={e => setHubFilterDraft({ ...hubFilterDraft, [field]: e.target.value })}>
-                           <option value="">{t("models.hubFilter.default")}</option>
-                           {options.map(option => <option key={option} value={option}>{field === "sort" ? t("models.hubFilter." + option) : option}</option>)}
-                         </select>
+                         <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow popupOwner="hub-search-filters"
+                           value={hubFilterDraft[field] ?? ""} onChange={value => setHubFilterDraft(prev => ({...prev,[field]:value}))}
+                           ariaLabel={t("models.hubFilter." + field)}
+                           options={[{value:"",label:t("models.hubFilter.default")},...options.map(option=>({value:option,label:field === "sort" ? t("models.hubFilter." + option) : option}))]} />
                       </label>)}
                       <label className="grid min-w-0 gap-1.5 font-medium">{t("models.hubFilter.language")}
-                        <select form="hub-search-form" className="h-8 w-full min-w-0 rounded-full border border-white/15 px-3 outline-none hover:border-cyan-400/45 focus-visible:border-cyan-400/70" style={{ backgroundColor: "var(--bg-input)" }}
-                          value={hubFilterDraft.language ?? ""} onChange={e => setHubFilterDraft({ ...hubFilterDraft, language: e.target.value })}>
-                          <option value="">{t("models.hubFilter.allLanguages")}</option>
-                          {["es","en","pt","ca","fr","de","it","zh","ja","ko","ar","hi","ru","uk","pl","nl","tr","vi","id"].map(code =>
-                            <option key={code} value={code}>{t("models.hubLanguages." + code)}</option>)}
-                        </select>
+                        <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch preferBelow popupOwner="hub-search-filters"
+                          value={hubFilterDraft.language ?? ""} onChange={value => setHubFilterDraft(prev=>({...prev,language:value}))}
+                          ariaLabel={t("models.hubFilter.language")} searchPlaceholder={t("synthesize.searchLanguage")}
+                          options={[{value:"",label:t("models.hubFilter.allLanguages")},...["es","en","pt","ca","fr","de","it","zh","ja","ko","ar","hi","ru","uk","pl","nl","tr","vi","id"].map(code=>({value:code,label:t("models.hubLanguages."+code)}))]} />
                       </label>
                     </div>
                     <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 px-3 py-2 hover:border-cyan-400/40">
@@ -1484,7 +1414,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
 
       {pendingLangRemove && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-          <GlassCard className="w-full max-w-sm p-4 flex flex-col gap-3">
+          <GlassCard translucent className="studio-modal-surface w-full max-w-sm p-4 flex flex-col gap-3">
             <h3 className="text-sm font-semibold">{t("models.removeLanguage")}</h3>
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {t("models.removeLanguageConfirm")} ({pendingLangRemove.language})

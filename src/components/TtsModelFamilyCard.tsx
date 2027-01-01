@@ -10,6 +10,7 @@ import { StudioSelect } from "./StudioSelect";
 import { CatalogModelCard, ttsModelAccentKey } from "./CatalogModelCard";
 import { GlassCard } from "./GlassCard";
 import { ModelLanguagesPill } from "./ModelLanguagesPill";
+import { ModelVramPill } from "./ModelVramPill";
 
 interface Props {
   family: TtsFamily;
@@ -32,13 +33,6 @@ interface Props {
   busy: boolean;
 }
 
-const fitClass = {
-  fits: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
-  tight: "border-amber-500/40 bg-amber-500/10 text-amber-300",
-  busy: "border-amber-500/40 bg-amber-500/10 text-amber-300",
-  exceeds: "border-rose-500/40 bg-rose-500/10 text-rose-300",
-  unknown: "border-white/15 bg-white/5 text-current opacity-65",
-};
 const sizeLabel = (mb: number | undefined) => !mb || mb <= 0 ? "-" : mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb + " MB";
 
 export function TtsModelFamilyCard({family, choice, onChoice, baseUrl, downloads, vram, activeModelId, installedLanguages,
@@ -55,7 +49,6 @@ export function TtsModelFamilyCard({family, choice, onChoice, baseUrl, downloads
   const shared = mode === "shared_weights";
   const fit = ttsVramFit(quant?.vram_mib ?? variant.vram_mib, vram);
   const required = quant?.vram_mib ?? variant.vram_mib;
-  const fitLabel = t("live.gpuFit." + fit) + (required > 0 ? " · ~" + sizeLabel(required) + " VRAM" : "");
   const selectedQuant = quant?.id;
   const running = installed ? loadedWorker(variant, selectedQuant) : undefined;
   const locked = busy || pending || !baseUrl;
@@ -81,7 +74,7 @@ export function TtsModelFamilyCard({family, choice, onChoice, baseUrl, downloads
         <span className="text-sm font-semibold leading-snug break-words" title={variant.description}>{family.familyName}</span>
         {variant.license_url?.startsWith("https://") && <a className="shrink-0 opacity-60 hover:opacity-100" href={variant.license_url} target="_blank" rel="noopener noreferrer" title={t("models.modelLicense")} aria-label={t("models.modelLicense")}><ExternalLink className="w-3 h-3" /></a>}
       </div>
-      <span tabIndex={0} title={fitLabel} aria-label={fitLabel} className={clsx("shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-mono flex items-center gap-1",fitClass[fit])}><span className="w-1.5 h-1.5 rounded-full bg-current" />{required > 0 ? "~" + sizeLabel(required) : "VRAM —"}</span>
+      <ModelVramPill required={required} fit={fit} />
     </div>
     <ModelLanguagesPill languages={languages} />
     {!shared && languages.length > 0 && <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch preferBelow className="w-full max-w-[135px]"
@@ -89,19 +82,19 @@ export function TtsModelFamilyCard({family, choice, onChoice, baseUrl, downloads
       ariaLabel={t("models.languages")} searchPlaceholder={t("synthesize.searchLanguage")} emptyLabel={t("synthesize.noSearchResults")}
       options={languages.map(code => ({value:code,label:languageLabel(code),compactLabel:languageLabel(code),
         statusColor:shared ? undefined : readyLanguages.has(code) ? "emerald" : "muted",
-        ariaLabel:languageLabel(code) + (shared ? "" : " · " + (readyLanguages.has(code) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort")))}))}
+        ariaLabel:languageLabel(code) + (shared ? "" : " ┬╖ " + (readyLanguages.has(code) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort")))}))}
       renderOptionAction={shared ? undefined : (opt) => readyLanguages.has(opt.value) ? <button type="button" className="p-1 text-rose-300 hover:bg-rose-500/10 rounded" aria-label={t("models.removeLanguage")} title={t("models.removeLanguage")} onClick={()=>setRemoveLanguage(opt.value)}><Trash2 className="w-3 h-3" /></button> : null}
       disabled={locked} />}
     <div className={clsx("grid gap-1.5",family.variants.length > 1 && mode !== "per_language_checkpoint" ? "grid-cols-[minmax(0,1fr)_minmax(5.5rem,0.42fr)]" : "grid-cols-1")}>
       {family.variants.length > 1 && mode !== "per_language_checkpoint" && <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
         value={variant.id} onChange={id => onChoice({...choice,variantId:id,language:undefined})} disabled={locked}
         ariaLabel={t("models.variant")} searchPlaceholder={t("models.searchModels")} emptyLabel={t("synthesize.noSearchResults")}
-        options={family.variants.map(v => ({value:v.id,label:compactVariantLabel(v,family.variants), statusColor:v.installed ? "emerald" : "muted", ariaLabel:(v.variant_label || v.name) + " · " + (v.installed ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))} />}
+        options={family.variants.map(v => ({value:v.id,label:compactVariantLabel(v,family.variants), statusColor:v.installed ? "emerald" : "muted", ariaLabel:(v.variant_label || v.name) + " ┬╖ " + (v.installed ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))} />}
       {variant.quants.length > 0 && <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
         value={selectedQuant ?? ""} onChange={id => onChoice({...choice,variantId:variant.id,quants:{...choice.quants,[variant.id]:id}})} disabled={locked}
         ariaLabel={quantLabel} searchPlaceholder={t("models.search")} emptyLabel={t("synthesize.noSearchResults")}
         options={variant.quants.map(q => ({value:q.id,label:q.id,statusColor:quantInstalled(variant,q) ? "emerald" : "muted",
-          ariaLabel:q.label + " · " + (quantInstalled(variant,q) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))} />}
+          ariaLabel:q.label + " ┬╖ " + (quantInstalled(variant,q) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))} />}
     </div>
     <div className="flex items-center justify-between flex-wrap gap-1 text-[10px] font-mono" style={{color:"var(--text-muted)"}}>
       <span title={t("models.quantHint")}>{sizeLabel(quant?.disk_mb || (installed ? variant.disk_mb : undefined))}</span>
@@ -117,7 +110,7 @@ export function TtsModelFamilyCard({family, choice, onChoice, baseUrl, downloads
     {variant.capabilities?.quant_policy === "post_quantize" && quant && !quant.files.length && <span className="text-[10px] text-amber-300">{t("models.postQuantUnavailable")}</span>}
     {!variant.runtime_supported && <div className="text-[10px] text-amber-300">{runtimeNotice?.(variant) ?? t(variant.download_only ? "models.runtimeRequired" : "models.runtimeUnavailable")}</div>}
     {job ? <div className="mt-auto flex flex-col gap-1.5 pt-1">
-      <div className="flex items-center justify-between text-[10px] font-mono"><span className="text-cyan-300">{t("models.downloading")} · {job.quant}</span><span>{job.progress}%</span></div>
+      <div className="flex items-center justify-between text-[10px] font-mono"><span className="text-cyan-300">{t("models.downloading")} ┬╖ {job.quant}</span><span>{job.progress}%</span></div>
       <div className="h-1.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full bg-gradient-to-r from-cyan-400 to-purple-500" style={{width:Math.max(0, Math.min(100, job.progress))+"%"}} /></div>
       <button type="button" className={buttonClass + " text-rose-300"} style={buttonStyle} disabled={locked} onClick={()=>void perform(async()=>{await cancelModelDownload(baseUrl,job.job_id);await onRefresh()})}><X className="w-3 h-3" />{t("models.cancel")}</button>
     </div> : <div className="mt-auto flex items-center flex-wrap gap-1.5 pt-1">

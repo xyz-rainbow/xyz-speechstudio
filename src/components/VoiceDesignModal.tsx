@@ -152,7 +152,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
       aria-modal="true"
       aria-label={t("voiceDesign.title")}
     >
-      <GlassCard translucent className="synth-custom-modal w-full max-w-xl p-5 flex flex-col gap-3.5 max-h-[90vh] overflow-y-auto">
+      <GlassCard translucent className="studio-modal-surface w-full max-w-xl p-5 flex flex-col gap-3.5 max-h-[90vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3 border-b pb-3" style={{borderColor:"var(--border-glass)"}}>
           <div className="flex items-start gap-3 min-w-0">
             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border" style={{color:"var(--accent-primary)",backgroundColor:"var(--bg-input)",borderColor:"var(--border-glass)"}}><Sparkles className="w-4 h-4" /></span>

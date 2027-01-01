@@ -32,6 +32,7 @@ interface StudioSelectProps {
   appearance?: "default" | "compact";
   alwaysSearch?: boolean;
   searchable?: boolean;
+  popupOwner?: string;
   preferBelow?: boolean;
   ariaLabel?: string;
   renderOptionAction?: (option: StudioSelectOption) => React.ReactNode;
@@ -62,6 +63,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
   appearance = "default",
   alwaysSearch = false,
   searchable = true,
+  popupOwner,
   preferBelow = false,
   ariaLabel,
   renderOptionAction,
@@ -295,7 +297,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       {open &&
         createPortal(
           <div
-            ref={menuRef}
+            ref={menuRef} data-studio-select-owner={popupOwner}
             className={clsx("fixed z-[9999] flex flex-col overflow-hidden border backdrop-blur-xl shadow-2xl transition-opacity duration-150", compact ? "rounded-xl p-1" : "rounded-2xl")}
             style={{
               top: pos?.top ?? 0,
