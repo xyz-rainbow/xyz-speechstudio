@@ -1,17 +1,20 @@
 import React from "react";
 import {
   AudioLines,
-  Captions,
+  BookOpen,
   Compass,
   Cpu,
   FileAudio,
+  FilePenLine,
   Phone,
   Settings,
   Users,
+  WandSparkles,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useI18n } from "../i18n";
 import type { AppTabId } from "../types/persona";
+import { isPlannedWorkspace, WORKSPACE_PRIMARY_TABS, WORKSPACE_SECONDARY_TABS } from "../lib/workspaceNavigation";
 import { UpdateBadge } from "./UpdateBadge";
 import "./sidebarStudio.css";
 
@@ -25,16 +28,18 @@ interface SidebarProps {
 
 const NARROW_SIDEBAR_QUERY = "(max-width: 899px)";
 
-const NAV_ITEMS: { id: AppTabId; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: "live", icon: Phone },
-  { id: "synthesize", icon: AudioLines },
-  { id: "transcriber", icon: FileAudio },
-  { id: "profiles", icon: Users },
-  { id: "persona", icon: Compass },
-  { id: "subtitles", icon: Captions },
-  { id: "models", icon: Cpu },
-  { id: "settings", icon: Settings },
-];
+const NAV_ICONS: Record<Exclude<AppTabId, "updates">, React.ComponentType<{ className?: string }>> = {
+  synthesize: AudioLines,
+  reader: BookOpen,
+  live: Phone,
+  editor: FilePenLine,
+  crafter: WandSparkles,
+  transcriber: FileAudio,
+  profiles: Users,
+  persona: Compass,
+  models: Cpu,
+  settings: Settings,
+};
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
@@ -67,6 +72,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
   const collapseLabel = t(collapsed ? "nav.expand" : "nav.collapse");
+  const renderNavItem = (id: Exclude<AppTabId, "updates">) => {
+    const Icon = NAV_ICONS[id];
+    const active = activeTab === id;
+    const label = t(`nav.${id}`);
+    const planned = isPlannedWorkspace(id);
+    const accessibleLabel = planned ? `${label} · ${t("plannedWorkspace.status")}` : label;
+    return (
+      <button
+        key={id}
+        type="button"
+        title={collapsed || planned ? accessibleLabel : undefined}
+        aria-label={accessibleLabel}
+        aria-current={active ? "page" : undefined}
+        onClick={() => onSelectTab(id)}
+        className={clsx(
+          "sidebar-variant-item group flex items-center rounded-xl border py-2 text-[13px] font-medium",
+          active ? "is-current" : "is-idle"
+        )}
+      >
+        <Icon className={clsx("w-4 h-4 shrink-0 transition-colors", active && "text-purple-400")} />
+        <span className="sidebar-variant-label" aria-hidden="true">{label}</span>
+        {planned && <span className="sidebar-variant-planned-dot ml-auto shrink-0 rounded-full" aria-hidden="true" />}
+      </button>
+    );
+  };
 
   return (
     <aside className="sidebar-variant relative z-10 flex min-h-0 shrink-0 flex-col gap-2" data-collapsed={collapsed}>
@@ -78,33 +108,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </button>
 
       <div className="sidebar-variant-panel flex min-h-0 min-w-0 flex-1 flex-col gap-2 rounded-[20px] p-2">
-        <nav id="sidebar-variant-nav" className="sidebar-variant-nav flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" aria-label={t("app.name")}>
-          {NAV_ITEMS.map(({ id, icon: Icon }) => {
-            const active = activeTab === id;
-            const label = t(`nav.${id}`);
-            return (
-              <button
-                key={id}
-                type="button"
-                title={collapsed ? label : undefined}
-                aria-label={label}
-                aria-current={active ? "page" : undefined}
-                onClick={() => onSelectTab(id)}
-                className={clsx(
-                  "sidebar-variant-item group flex items-center rounded-xl border py-2 text-[13px] font-medium",
-                  active ? "is-current" : "is-idle"
-                )}
-              >
-                <Icon
-                  className={clsx(
-                    "w-4 h-4 shrink-0 transition-colors",
-                    active && "text-purple-400"
-                  )}
-                />
-                <span className="sidebar-variant-label" aria-hidden="true">{label}</span>
-              </button>
-            );
-          })}
+        <nav id="sidebar-variant-nav" className="sidebar-variant-nav flex min-h-0 flex-1 flex-col gap-2" aria-label={t("app.name")}>
+          <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+            {WORKSPACE_PRIMARY_TABS.map(renderNavItem)}
+          </div>
+          <div className="flex shrink-0 flex-col gap-1 border-t pt-2" style={{ borderColor: "var(--border-glass)" }}>
+            {WORKSPACE_SECONDARY_TABS.map(renderNavItem)}
+          </div>
         </nav>
         <div className="shrink-0 pt-2">
           <UpdateBadge

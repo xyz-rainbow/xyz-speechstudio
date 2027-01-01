@@ -13,8 +13,9 @@ import { ProfilesView } from "./components/ProfilesView";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
-import { SubtitlesView } from "./components/SubtitlesView";
-import { TranscriberView } from "./components/TranscriberView";
+import { PlannedWorkspaceView } from "./components/PlannedWorkspaceView";
+import { TranscriberWorkspace } from "./components/TranscriberWorkspace";
+import { isPlannedWorkspace, resolveWorkspaceDestination, type TranscriberMode } from "./lib/workspaceNavigation";
 import { TtsStudioView } from "./components/TtsStudioView";
 import { UpdatesView } from "./components/UpdateBadge";
 import { I18nProvider, useI18n } from "./i18n";
@@ -88,6 +89,12 @@ const DEFAULT_SETTINGS: AppSettings = {
 function MainStudio() {
   const { t, setLang } = useI18n();
   const [activeTab, setActiveTab] = useState<AppTabId>("synthesize");
+  const [transcriberMode, setTranscriberMode] = useState<TranscriberMode>("files");
+  const navigateWorkspace = useCallback((tab: AppTabId | "subtitles") => {
+    const destination = resolveWorkspaceDestination(tab);
+    if (destination.transcriberMode) setTranscriberMode(destination.transcriberMode);
+    setActiveTab(destination.tab);
+  }, []);
   const [modelsRequestedTab, setModelsRequestedTab] = useState<{ kind: ModelKind; seq: number } | null>(null);
   const openModelsKind = useCallback((kind: ModelKind = "tts") => {
     setModelsRequestedTab({ kind, seq: Date.now() });
@@ -433,7 +440,7 @@ function MainStudio() {
     listen<string>("tray-action", async (ev) => {
       const base = baseUrlRef.current;
       if (ev.payload === "subtitles") {
-        setActiveTab("subtitles");
+        navigateWorkspace("subtitles");
       } else if (ev.payload === "stop_subtitles" && base) {
         await stopLiveCaptions().catch(() => {});
         await hideOverlayWindow().catch(() => {});
@@ -455,7 +462,7 @@ function MainStudio() {
       disposed = true;
       unlisten?.();
     };
-  }, [refreshSystem, settings.notifications_enabled, t]);
+  }, [navigateWorkspace, refreshSystem, settings.notifications_enabled, t]);
 
   // Keep tray labels localized and in sync with Live Captions state.
   const captionsActive = !!workers?.live_captions_active;
@@ -497,7 +504,7 @@ function MainStudio() {
         activeTab={activeTab}
         collapsed={settings.sidebar_collapsed}
         baseUrl={backend.base_url}
-        onSelectTab={setActiveTab}
+        onSelectTab={navigateWorkspace}
         onToggleCollapse={() =>
           handleSaveSettings({ ...settings, sidebar_collapsed: !settings.sidebar_collapsed })
         }
@@ -652,37 +659,27 @@ function MainStudio() {
             />
           </div>
 
+          {isPlannedWorkspace(activeTab) && <PlannedWorkspaceView workspace={activeTab} />}
+
           <div
             className={activeTab === "transcriber" ? "flex-1 min-h-0 flex flex-col" : "hidden"}
             inert={activeTab === "transcriber" ? undefined : true}
             aria-hidden={activeTab !== "transcriber"}
           >
-            <TranscriberView
+            <TranscriberWorkspace
               active={activeTab === "transcriber"}
-              baseUrl={backend.base_url}
-              catalog={catalog}
-              settings={settings}
-              onSaveSettings={handleSaveSettings}
-              onAfterGpuAction={refreshSystem}
-              onSendToSynthesize={(text) => {
-                setTranscriptDraft(previous => ({ text, nonce: (previous?.nonce ?? 0) + 1 }));
-                setActiveTab("synthesize");
-              }}
-            />
-          </div>
-
-          <div
-            className={activeTab === "subtitles" ? "flex-1 min-h-0 flex flex-col overflow-y-auto" : "hidden"}
-            inert={activeTab === "subtitles" ? undefined : true}
-            aria-hidden={activeTab !== "subtitles"}
-          >
-            <SubtitlesView
+              mode={transcriberMode}
+              onModeChange={setTranscriberMode}
               baseUrl={backend.base_url}
               catalog={catalog}
               settings={settings}
               onSaveSettings={handleSaveSettings}
               onAfterGpuAction={refreshSystem}
               liveCaptionsSupported={backend.live_captions_supported}
+              onSendToSynthesize={(text) => {
+                setTranscriptDraft(previous => ({ text, nonce: (previous?.nonce ?? 0) + 1 }));
+                setActiveTab("synthesize");
+              }}
             />
           </div>
 

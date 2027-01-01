@@ -1,9 +1,11 @@
 export type TabId =
   | "synthesize"
+  | "reader"
   | "live"
+  | "editor"
+  | "crafter"
   | "profiles"
   | "transcriber"
-  | "subtitles"
   | "models"
   | "settings"
   | "updates";

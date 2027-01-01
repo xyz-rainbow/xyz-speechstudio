@@ -9,11 +9,20 @@
     "profiles": "Profiles",
     "persona": "Persona",
     "transcriber": "Transcriber",
-    "subtitles": "Subtitles",
+    "reader": "Reader",
+    "editor": "Editor",
+    "crafter": "Crafter",
     "models": "Models",
     "settings": "Settings",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar"
+  },
+  "plannedWorkspace": {
+    "status": "In preparation",
+    "reader": "A dedicated workspace planned for reading text and documents aloud.",
+    "editor": "A dedicated workspace planned for editing text and audio.",
+    "crafter": "A dedicated workspace planned for creative audio projects.",
+    "unavailable": "This section is planned; its tools are not available yet."
   },
   "topbar": {
     "vram": "VRAM",
@@ -234,6 +243,8 @@
     "saveDraftBtn": "Save Local Draft (No Upload)"
   },
   "transcriber": {
+    "modeLabel": "Transcriber mode",
+    "mode": { "files": "Files", "live": "Live" },
     "inputMode": "Audio source",
     "modeFile": "File",
     "modeMic": "Microphone",
