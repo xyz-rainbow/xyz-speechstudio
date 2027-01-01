@@ -14,6 +14,7 @@ import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { PlannedWorkspaceView } from "./components/PlannedWorkspaceView";
+import { ReaderWorkspace } from "./components/reader/ReaderWorkspace";
 import { TranscriberWorkspace } from "./components/TranscriberWorkspace";
 import { isPlannedWorkspace, resolveWorkspaceDestination, type TranscriberMode } from "./lib/workspaceNavigation";
 import { TtsStudioView } from "./components/TtsStudioView";
@@ -107,6 +108,8 @@ function MainStudio() {
   const [profiles, setProfiles] = useState<VoiceProfile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [transcriptDraft, setTranscriptDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const [readerSeed, setReaderSeed] = useState<{ text: string; title: string; source: "transcriber" | "synthesize"; nonce: number } | null>(null);
+  const clearReaderSeed = useCallback(() => setReaderSeed(null), []);
   const [closePromptOpen, setClosePromptOpen] = useState(false);
   const [history, setHistory] = useState<GenerationRecord[]>([]);
   const [vram, setVram] = useState<VramStatus>({
@@ -659,6 +662,25 @@ function MainStudio() {
             />
           </div>
 
+          <div
+            className={activeTab === "reader" ? "flex-1 min-h-0 flex flex-col overflow-hidden" : "hidden"}
+            inert={activeTab === "reader" ? undefined : true}
+            aria-hidden={activeTab !== "reader"}
+          >
+            <ReaderWorkspace
+              active={activeTab === "reader"}
+              baseUrl={backend.base_url}
+              catalog={catalog}
+              settings={settings}
+              profiles={profiles}
+              selectedProfileId={selectedProfileId}
+              incomingSeed={readerSeed}
+              onConsumeSeed={clearReaderSeed}
+              onSelectProfile={setSelectedProfileId}
+              onSaveSettings={handleSaveSettings}
+            />
+          </div>
+
           {isPlannedWorkspace(activeTab) && <PlannedWorkspaceView workspace={activeTab} />}
 
           <div
@@ -679,6 +701,15 @@ function MainStudio() {
               onSendToSynthesize={(text) => {
                 setTranscriptDraft(previous => ({ text, nonce: (previous?.nonce ?? 0) + 1 }));
                 setActiveTab("synthesize");
+              }}
+              onSendToReader={(text) => {
+                setReaderSeed((previous) => ({
+                  text,
+                  title: settings.language === "es" ? "Transcripción enviada" : "Sent transcript",
+                  source: "transcriber",
+                  nonce: (previous?.nonce ?? 0) + 1,
+                }));
+                setActiveTab("reader");
               }}
             />
           </div>
