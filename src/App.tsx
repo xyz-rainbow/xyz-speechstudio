@@ -590,6 +590,15 @@ function MainStudio() {
               }
               onPlaybackStateChange={setIslandState}
               playerHandleRef={ttsPlayerRef}
+              onSendToReader={(text) => {
+                setReaderSeed((previous) => ({
+                  text,
+                  title: settings.language === "es" ? "Texto de Sintetizar" : "From Synthesize",
+                  source: "synthesize",
+                  nonce: (previous?.nonce ?? 0) + 1,
+                }));
+                setActiveTab("reader");
+              }}
             />
           </div>
 

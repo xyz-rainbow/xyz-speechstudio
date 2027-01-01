@@ -12,9 +12,17 @@ from .reader_adapters import (
     ReaderAdapterError,
     ReaderChapter,
     ReaderDocument,
+    fetch_url_document,
     get_adapter_for_path,
     parse_plain_text,
 )
+
+MAX_IMPORT_FILE_BYTES = 25 * 1024 * 1024
+MAX_IMPORT_TEXT_BYTES = 2 * 1024 * 1024
+
+
+class ReaderPayloadTooLargeError(ReaderAdapterError):
+    """Raised when an imported file or text payload exceeds configured limits."""
 
 
 def _now_iso() -> str:
@@ -95,6 +103,8 @@ class ReaderStore:
     def import_file(self, path: Path, *, max_chunk_chars: int = 360) -> ReaderDocument:
         if not path.is_file():
             raise FileNotFoundError(f"File not found: {path}")
+        if path.stat().st_size > MAX_IMPORT_FILE_BYTES:
+            raise ReaderPayloadTooLargeError("File exceeds the 25 MB Reader import limit.")
         adapter = get_adapter_for_path(path)
         title, chapters = adapter.parse_file(path, max_chunk_chars=max_chunk_chars)
         if not chapters:
@@ -124,6 +134,8 @@ class ReaderStore:
         source: str = "paste",
         max_chunk_chars: int = 360,
     ) -> ReaderDocument:
+        if len(text.encode("utf-8", errors="ignore")) > MAX_IMPORT_TEXT_BYTES:
+            raise ReaderPayloadTooLargeError("Text payload exceeds the 2 MB Reader import limit.")
         clean_title = (title or "").strip() or "Pasted text"
         parsed_title, chapters = parse_plain_text(text, title=clean_title, max_chunk_chars=max_chunk_chars)
         if not chapters:
@@ -136,6 +148,23 @@ class ReaderStore:
             source=source,
             chapters=chapters,
             created_at=_now_iso(),
+        )
+        with self._lock:
+            self._write_doc(doc)
+            self._rebuild_index()
+        return doc
+
+    def import_url(self, url: str, *, max_chunk_chars: int = 360) -> ReaderDocument:
+        title, chapters, final_url = fetch_url_document(url, max_chunk_chars=max_chunk_chars)
+        doc = ReaderDocument(
+            id=f"doc-{uuid.uuid4().hex[:12]}",
+            title=title,
+            format="html",
+            adapter="url-article",
+            source="url",
+            chapters=chapters,
+            created_at=_now_iso(),
+            original_path=final_url,
         )
         with self._lock:
             self._write_doc(doc)

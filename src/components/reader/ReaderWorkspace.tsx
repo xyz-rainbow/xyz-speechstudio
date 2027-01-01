@@ -12,15 +12,19 @@ import {
 } from "../../services/api";
 import {
   addReaderBookmark,
+  clearReaderCache,
   deleteReaderBookmark,
   deleteReaderDocument,
   fetchReaderAdapters,
+  fetchReaderCacheStats,
   fetchReaderDocument,
   fetchReaderDocuments,
   importReaderFile,
   importReaderText,
+  importReaderUrl,
   updateReaderProgress,
   type ReaderAdapterInfo,
+  type ReaderCacheStats,
   type ReaderDocument,
   type ReaderDocumentSummary,
 } from "../../services/readerApi";
@@ -29,6 +33,14 @@ import { ChunkedAudioPlayer, type AudioChunkItem, type ChunkedAudioPlayerHandle,
 import { GlassCard } from "../GlassCard";
 import { StudioSelect, type StudioSelectOption } from "../StudioSelect";
 import { ReaderImportModal } from "./ReaderImportModal";
+import {
+  alignBackendChunksToSource,
+  buildSessionPayload,
+  createSessionQueue,
+  decideNavigationAction,
+  resolvePlaybackPosition,
+  type ReaderPlaybackSession,
+} from "./readerPlayback";
 import "./readerStudio.css";
 
 type ReaderTab = "read" | "library" | "index" | "voice";
@@ -139,16 +151,22 @@ export function ReaderWorkspace({
   const [chunkIdx, setChunkIdx] = useState(0);
   const [charOffset, setCharOffset] = useState(0);
   const [search, setSearch] = useState("");
+  const [familyFilter, setFamilyFilter] = useState<"all" | "documents" | "ebooks" | "web" | "subtitles">("all");
+  const [sortBy, setSortBy] = useState<"recent" | "progress" | "title">("recent");
   const [importOpen, setImportOpen] = useState(false);
+  const [importInitialTab, setImportInitialTab] = useState<"file" | "url" | "paste">("file");
   const [busy, setBusy] = useState(false);
   const [aaOpen, setAaOpen] = useState(false);
+  const [cacheStats, setCacheStats] = useState<ReaderCacheStats | null>(null);
   const [audioChunks, setAudioChunks] = useState<AudioChunkItem[]>([]);
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [autoPlayNonce, setAutoPlayNonce] = useState(0);
   const [playbackGen, setPlaybackGen] = useState(0);
   const synthTokenRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
-  const sessionStartChunkRef = useRef(0);
+  const sessionRef = useRef<ReaderPlaybackSession | null>(null);
+  const playbackGenRef = useRef(0);
+  const lifecycleQueueRef = useRef(createSessionQueue());
   const aaRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<ChunkedAudioPlayerHandle | null>(null);
   const progressTimerRef = useRef<number | null>(null);
@@ -205,12 +223,14 @@ export function ReaderWorkspace({
   const refreshLibrary = useCallback(async () => {
     if (!baseUrl) return;
     try {
-      const [list, adp] = await Promise.all([
+      const [list, adp, cStats] = await Promise.all([
         fetchReaderDocuments(baseUrl),
         fetchReaderAdapters(baseUrl),
+        fetchReaderCacheStats(baseUrl).catch(() => null),
       ]);
       setDocuments(list);
       setAdapters(adp);
+      if (cStats) setCacheStats(cStats);
       if (!activeDoc && list.length > 0) {
         const doc = await fetchReaderDocument(baseUrl, list[0].id);
         setActiveDoc(doc);
@@ -288,7 +308,33 @@ export function ReaderWorkspace({
     [baseUrl]
   );
 
+  const stopSynthesis = useCallback(() => {
+    synthTokenRef.current++;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    sessionRef.current = null;
+    playerRef.current?.pause();
+    setAudioChunks([]);
+    setIsSynthesizing(false);
+    const nextGen = playbackGenRef.current + 1;
+    playbackGenRef.current = nextGen;
+    setPlaybackGen(nextGen);
+    if (baseUrl) {
+      const url = baseUrl;
+      void lifecycleQueueRef.current.enqueue(async () => {
+        await cancelTtsSynthesis(url).catch(() => undefined);
+        await clearPlaySession(url).catch(() => undefined);
+      });
+    }
+  }, [baseUrl]);
+
+  const isPlaybackActive = useCallback(
+    () => isSynthesizing || Boolean(playerRef.current?.isPlaying()),
+    [isSynthesizing]
+  );
+
   const openDocument = async (docId: string) => {
+    stopSynthesis();
     try {
       const doc = await fetchReaderDocument(baseUrl, docId);
       setActiveDoc(doc);
@@ -302,6 +348,7 @@ export function ReaderWorkspace({
   };
 
   const handleImportPath = async (filePath: string) => {
+    stopSynthesis();
     setBusy(true);
     try {
       const doc = await importReaderFile(baseUrl, filePath);
@@ -320,6 +367,7 @@ export function ReaderWorkspace({
   };
 
   const handleImportText = async (text: string, title: string) => {
+    stopSynthesis();
     setBusy(true);
     try {
       const doc = await importReaderText(baseUrl, text, title, "paste");
@@ -337,7 +385,25 @@ export function ReaderWorkspace({
     }
   };
 
+  const handleImportUrl = async (url: string) => {
+    stopSynthesis();
+    setBusy(true);
+    try {
+      const doc = await importReaderUrl(baseUrl, url);
+      setActiveDoc(doc);
+      setChapterIdx(0);
+      setChunkIdx(0);
+      setCharOffset(0);
+      setImportOpen(false);
+      setTab("read");
+      setDocuments(await fetchReaderDocuments(baseUrl));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDeleteDoc = async (docId: string) => {
+    if (activeDoc?.id === docId) stopSynthesis();
     try {
       await deleteReaderDocument(baseUrl, docId);
       const list = await fetchReaderDocuments(baseUrl);
@@ -383,70 +449,56 @@ export function ReaderWorkspace({
     }
   };
 
-  const stepChunk = useCallback(
-    (delta: number) => {
-      if (!activeDoc || flatChunks.flat.length === 0) return;
-      const nextIdx = Math.max(0, Math.min(flatChunks.flat.length - 1, flatIdx + delta));
-      const target = flatChunks.flat[nextIdx];
-      setChapterIdx(target.chIdx);
-      setChunkIdx(target.ckIdx);
-      setCharOffset(0);
-      persistProgress(activeDoc.id, target.chIdx, target.ckIdx, 0);
-    },
-    [activeDoc, flatChunks, flatIdx, persistProgress]
-  );
-
-  const stopSynthesis = useCallback(() => {
-    synthTokenRef.current++;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    playerRef.current?.pause();
-    setIsSynthesizing(false);
-    setPlaybackGen((g) => g + 1);
-    if (baseUrl) {
-      void cancelTtsSynthesis(baseUrl);
-      void clearPlaySession(baseUrl);
-    }
-  }, [baseUrl]);
-
   const startReadingFrom = useCallback(
-    async (startCkIdx: number, startOffset: number) => {
-      const ch = activeDoc?.chapters[chapterIdx];
+    async (startCkIdx: number, startOffset: number, targetChapterIdx = chapterIdx) => {
+      const ch = activeDoc?.chapters[targetChapterIdx];
       if (!activeDoc || !baseUrl || !ch) return;
-      const tailChunks = ch.chunks.slice(startCkIdx);
-      if (tailChunks.length === 0) return;
-      const first = tailChunks[0].slice(startOffset).trim();
-      const targetText = [first, ...tailChunks.slice(1)].filter(Boolean).join("\n\n");
-      if (!targetText) return;
+      const { targetText, spans } = buildSessionPayload(ch.chunks, startCkIdx, startOffset);
+      if (!targetText || spans.length === 0) return;
 
       synthTokenRef.current++;
       const myToken = synthTokenRef.current;
+      const targetDocId = activeDoc.id;
       abortRef.current?.abort();
       const abort = new AbortController();
       abortRef.current = abort;
+      sessionRef.current = null;
       playerRef.current?.pause();
-      void clearPlaySession(baseUrl);
 
       setAudioChunks([]);
       setIsSynthesizing(true);
-      sessionStartChunkRef.current = startCkIdx;
-      const nextGen = playbackGen + 1;
+      const nextGen = playbackGenRef.current + 1;
+      playbackGenRef.current = nextGen;
       setPlaybackGen(nextGen);
 
       try {
-        const started = await startPlaySession(baseUrl, {
-          profile_id: selectedProfileId || "",
-          text: targetText,
-          language: "auto",
-          voice: "",
-          force_stop_captions: false,
+        const started = await lifecycleQueueRef.current.enqueue(async () => {
+          await clearPlaySession(baseUrl).catch(() => undefined);
+          if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) {
+            return null;
+          }
+          return startPlaySession(baseUrl, {
+            profile_id: selectedProfileId || "",
+            text: targetText,
+            language: "auto",
+            voice: "",
+            force_stop_captions: false,
+          });
         });
-        if (myToken !== synthTokenRef.current || abort.signal.aborted) return;
+        if (!started || myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
 
+        sessionRef.current = alignBackendChunksToSource(
+          targetDocId,
+          targetChapterIdx,
+          nextGen,
+          targetText,
+          spans,
+          started.chunks
+        );
         setAudioChunks(started.chunks.map((text, index) => ({ index, text })));
 
         const firstRes = await synthesizeSessionChunk(baseUrl, started.session_id, 0, false, abort.signal);
-        if (myToken !== synthTokenRef.current || abort.signal.aborted) return;
+        if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
 
         setAudioChunks((prev) =>
           prev.map((item) =>
@@ -458,9 +510,9 @@ export function ReaderWorkspace({
         setAutoPlayNonce((n) => n + 1);
 
         for (let i = 1; i < started.chunks.length; i++) {
-          if (myToken !== synthTokenRef.current || abort.signal.aborted) return;
+          if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
           const chunkRes = await synthesizeSessionChunk(baseUrl, started.session_id, i, false, abort.signal);
-          if (myToken !== synthTokenRef.current || abort.signal.aborted) return;
+          if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
           setAudioChunks((prev) =>
             prev.map((item) =>
               item.index === i
@@ -476,11 +528,31 @@ export function ReaderWorkspace({
         if (myToken === synthTokenRef.current) setIsSynthesizing(false);
       }
     },
-    [activeDoc, baseUrl, chapterIdx, playbackGen, selectedProfileId, settings.notifications_enabled, t]
+    [activeDoc, baseUrl, chapterIdx, selectedProfileId, settings.notifications_enabled, t]
+  );
+
+  const stepChunk = useCallback(
+    (delta: number) => {
+      if (!activeDoc || flatChunks.flat.length === 0) return;
+      const wasActive = isPlaybackActive();
+      const nextIdx = Math.max(0, Math.min(flatChunks.flat.length - 1, flatIdx + delta));
+      const target = flatChunks.flat[nextIdx];
+      setChapterIdx(target.chIdx);
+      setChunkIdx(target.ckIdx);
+      setCharOffset(0);
+      persistProgress(activeDoc.id, target.chIdx, target.ckIdx, 0);
+      if (decideNavigationAction(wasActive) === "restart") {
+        void startReadingFrom(target.ckIdx, 0, target.chIdx);
+      } else {
+        stopSynthesis();
+      }
+    },
+    [activeDoc, flatChunks, flatIdx, isPlaybackActive, persistProgress, startReadingFrom, stopSynthesis]
   );
 
   const handleWordClick = (ckIdx: number, clickedOffset: number) => {
     if (!activeDoc) return;
+    const wasActive = isPlaybackActive();
     const text = activeDoc.chapters[chapterIdx]?.chunks[ckIdx] || "";
     const resolvedOffset = prefs.clickPlayMode === "sentence"
       ? sentenceStartForOffset(text, clickedOffset)
@@ -488,6 +560,11 @@ export function ReaderWorkspace({
     setChunkIdx(ckIdx);
     setCharOffset(resolvedOffset);
     persistProgress(activeDoc.id, chapterIdx, ckIdx, resolvedOffset);
+    if (decideNavigationAction(wasActive) === "restart") {
+      void startReadingFrom(ckIdx, resolvedOffset, chapterIdx);
+    } else {
+      stopSynthesis();
+    }
   };
 
   // Keyboard shortcuts when Reader is active
@@ -520,6 +597,38 @@ export function ReaderWorkspace({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [active, importOpen, stepChunk, prefs.muted, prefs.volume]);
 
+  // Direct Ctrl+V paste into Reader (when no input/textarea/modal is focused)
+  useEffect(() => {
+    if (!active || importOpen) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
+      const pasted = e.clipboardData?.getData("text/plain")?.trim();
+      if (!pasted) return;
+      e.preventDefault();
+      const firstLine = pasted.split(/\r?\n/, 1)[0].trim().slice(0, 60);
+      void handleImportText(pasted, firstLine || t("reader.pastedTitle"));
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  });
+
+  const handleQuickPaste = async () => {
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (clip) {
+        const firstLine = clip.split(/\r?\n/, 1)[0].trim().slice(0, 60);
+        await handleImportText(clip, firstLine || t("reader.pastedTitle"));
+        return;
+      }
+    } catch {
+      /* Fallback to paste tab if clipboard API is denied */
+    }
+    setImportInitialTab("paste");
+    setImportOpen(true);
+  };
+
   const bookmarkMarks: PlayerBookmarkMark[] = useMemo(() => {
     if (!activeDoc) return [];
     return activeDoc.bookmarks.map((bm) => ({
@@ -530,9 +639,55 @@ export function ReaderWorkspace({
 
   const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return documents;
-    return documents.filter((d) => d.title.toLowerCase().includes(q) || d.format.toLowerCase().includes(q));
-  }, [documents, search]);
+    const docFamily = (format: string): "documents" | "ebooks" | "web" | "subtitles" => {
+      const f = format.toLowerCase();
+      if (f === "epub" || f === "fb2" || f === "mobi" || f === "azw3") return "ebooks";
+      if (f === "html" || f === "htm") return "web";
+      if (f === "srt" || f === "vtt" || f === "ass") return "subtitles";
+      return "documents";
+    };
+    const next = documents.filter((d) => {
+      if (familyFilter !== "all" && docFamily(d.format) !== familyFilter) return false;
+      if (!q) return true;
+      return d.title.toLowerCase().includes(q) || d.format.toLowerCase().includes(q);
+    });
+    if (sortBy === "title") {
+      return [...next].sort((a, b) => a.title.localeCompare(b.title));
+    }
+    if (sortBy === "progress") {
+      return [...next].sort((a, b) => {
+        const pa = a.total_chars > 0 ? a.progress_chars / a.total_chars : 0;
+        const pb = b.total_chars > 0 ? b.progress_chars / b.total_chars : 0;
+        return pb - pa;
+      });
+    }
+    return next;
+  }, [documents, search, familyFilter, sortBy]);
+
+  const familyFilterOptions: StudioSelectOption[] = useMemo(
+    () => [
+      { value: "all", label: t("reader.filterAll") },
+      { value: "documents", label: t("reader.filterDocuments") },
+      { value: "ebooks", label: t("reader.filterEbooks") },
+      { value: "web", label: t("reader.filterWeb") },
+      { value: "subtitles", label: t("reader.filterSubtitles") },
+    ],
+    [t]
+  );
+
+  const sortOptions: StudioSelectOption[] = useMemo(
+    () => [
+      { value: "recent", label: t("reader.sortRecent") },
+      { value: "progress", label: t("reader.sortProgress") },
+      { value: "title", label: t("reader.sortTitle") },
+    ],
+    [t]
+  );
+
+  const lastResumableDoc = useMemo(
+    () => documents.find((d) => d.progress_chars > 0) || null,
+    [documents]
+  );
 
   const currentChapter = activeDoc?.chapters[chapterIdx] || null;
   const playerChunks = useMemo(
@@ -540,7 +695,7 @@ export function ReaderWorkspace({
     [flatChunks.flat]
   );
 
-  const renderWords = (text: string, baseOffset: number, isActiveChunk: boolean) => {
+  const renderWords = (text: string, baseOffset: number, targetChunkIdx: number, isActiveChunk: boolean) => {
     const tokens = tokenizeWords(text, baseOffset);
     let activeTok = -1;
     if (isActiveChunk) {
@@ -565,7 +720,7 @@ export function ReaderWorkspace({
           <span
             key={`${tok.offset}-${i}`}
             data-char-offset={tok.offset}
-            onClick={() => handleWordClick(chunkIdx, tok.offset)}
+            onClick={() => handleWordClick(targetChunkIdx, tok.offset)}
             className={clsx("reader-word", i === activeTok && "is-word-active")}
           >
             {tok.value}
@@ -659,6 +814,7 @@ export function ReaderWorkspace({
                     emptyLabel={t("reader.chapters")}
                     onChange={(val) => {
                       const next = parseInt(val, 10);
+                      stopSynthesis();
                       setChapterIdx(next);
                       setChunkIdx(0);
                       setCharOffset(0);
@@ -789,8 +945,14 @@ export function ReaderWorkspace({
                   )
                 )}
 
+                <button type="button" onClick={() => void handleQuickPaste()} className="reader-pill-btn">
+                  <span>{t("reader.importPasteTab")}</span>
+                </button>
                 <BorderBeamButton
-                  onClick={() => setImportOpen(true)}
+                  onClick={() => {
+                    setImportInitialTab("file");
+                    setImportOpen(true);
+                  }}
                   className="shrink-0 whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -840,7 +1002,7 @@ export function ReaderWorkspace({
                         >
                           {prefs.structure === "sentences"
                             ? splitSentences(text).map((seg, sIdx) => {
-                                const rendered = renderWords(seg.text, seg.start, isCurrent);
+                                const rendered = renderWords(seg.text, seg.start, idx, isCurrent);
                                 return (
                                   <div
                                     key={`${idx}-${sIdx}`}
@@ -850,7 +1012,7 @@ export function ReaderWorkspace({
                                   </div>
                                 );
                               })
-                            : renderWords(text, 0, isCurrent).nodes}
+                            : renderWords(text, 0, idx, isCurrent).nodes}
                           {bm && (
                             <span
                               className="reader-bm-tag"
@@ -898,8 +1060,14 @@ export function ReaderWorkspace({
                   )
                 )}
 
+                <button type="button" onClick={() => void handleQuickPaste()} className="reader-pill-btn">
+                  <span>{t("reader.importPasteTab")}</span>
+                </button>
                 <BorderBeamButton
-                  onClick={() => setImportOpen(true)}
+                  onClick={() => {
+                    setImportInitialTab("file");
+                    setImportOpen(true);
+                  }}
                   className="shrink-0 whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -912,25 +1080,60 @@ export function ReaderWorkspace({
 
         {tab === "library" && (
           <>
-            <div className="reader-panel-bar flex shrink-0 items-center justify-between">
-              <div className="flex flex-1 items-center gap-2 rounded-full border px-3 h-7 max-w-xs"
-                   style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
-                <Search className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={t("reader.searchPlaceholder")}
-                  className="w-full bg-transparent text-xs outline-none"
+            <div className="reader-panel-bar flex shrink-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div className="flex h-7 w-full max-w-[240px] items-center gap-2 rounded-full border px-3"
+                     style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
+                  <Search className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={t("reader.searchPlaceholder")}
+                    className="w-full bg-transparent text-xs outline-none"
+                  />
+                </div>
+                <StudioSelect
+                  className="w-[140px] shrink-0"
+                  appearance="compact"
+                  minMenuWidth={0}
+                  value={familyFilter}
+                  options={familyFilterOptions}
+                  onChange={(v) => setFamilyFilter(v as typeof familyFilter)}
+                />
+                <StudioSelect
+                  className="w-[130px] shrink-0"
+                  appearance="compact"
+                  minMenuWidth={0}
+                  value={sortBy}
+                  options={sortOptions}
+                  onChange={(v) => setSortBy(v as typeof sortBy)}
                 />
               </div>
-              <BorderBeamButton
-                onClick={() => setImportOpen(true)}
-                className="shrink-0 whitespace-nowrap"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{t("reader.import")}</span>
-              </BorderBeamButton>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {lastResumableDoc && (
+                  <button
+                    type="button"
+                    onClick={() => void openDocument(lastResumableDoc.id)}
+                    className="reader-pill-btn"
+                  >
+                    {t("reader.resumeLast")}
+                  </button>
+                )}
+                <button type="button" onClick={() => void handleQuickPaste()} className="reader-pill-btn">
+                  <span>{t("reader.importPasteTab")}</span>
+                </button>
+                <BorderBeamButton
+                  onClick={() => {
+                    setImportInitialTab("file");
+                    setImportOpen(true);
+                  }}
+                  className="shrink-0 whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{t("reader.import")}</span>
+                </BorderBeamButton>
+              </div>
             </div>
             <div className="ss-scroll flex-1 min-h-0 overflow-y-auto p-4">
               {filteredDocs.length === 0 ? (
@@ -1137,6 +1340,27 @@ export function ReaderWorkspace({
                     {prefs.autoScroll ? "ON" : "OFF"}
                   </span>
                 </button>
+
+                <div
+                  className="flex h-9 w-full items-center justify-between gap-2 rounded-xl border px-3 text-xs"
+                  style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
+                >
+                  <span className="truncate" style={{ color: "var(--text-secondary)" }}>
+                    Cache: {cacheStats ? `${(cacheStats.bytes / (1024 * 1024)).toFixed(1)} MB (${cacheStats.files})` : "0.0 MB"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!baseUrl) return;
+                      void clearReaderCache(baseUrl).then((res) => {
+                        setCacheStats({ bytes: res.bytes, files: res.files, max_bytes: cacheStats?.max_bytes ?? 500 * 1024 * 1024 });
+                      });
+                    }}
+                    className="reader-pill-btn text-[11px]"
+                  >
+                    {t("synthesize.erase")}
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-col gap-2 rounded-2xl border p-3.5" style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }}>
@@ -1187,21 +1411,44 @@ export function ReaderWorkspace({
         onPrevChunk={() => stepChunk(-1)}
         onNextChunk={() => stepChunk(1)}
         onActiveChunkChange={(idx) => {
-          if (audioChunks.length > 0 && activeDoc && currentChapter) {
-            const targetCk = Math.min(currentChapter.chunks.length - 1, sessionStartChunkRef.current + idx);
-            setChunkIdx(targetCk);
-            persistProgress(activeDoc.id, chapterIdx, targetCk, 0);
-          }
+          const pos = resolvePlaybackPosition(
+            sessionRef.current,
+            playbackGenRef.current,
+            activeDoc?.id ?? null,
+            chapterIdx,
+            idx,
+            0
+          );
+          if (!pos || !activeDoc) return;
+          setChunkIdx(pos.chunkIdx);
+          setCharOffset(pos.charOffset);
+          persistProgress(activeDoc.id, chapterIdx, pos.chunkIdx, pos.charOffset);
+        }}
+        onChunkProgress={(idx, ratio) => {
+          const pos = resolvePlaybackPosition(
+            sessionRef.current,
+            playbackGenRef.current,
+            activeDoc?.id ?? null,
+            chapterIdx,
+            idx,
+            ratio
+          );
+          if (!pos) return;
+          setChunkIdx(pos.chunkIdx);
+          setCharOffset(pos.charOffset);
         }}
       />
 
       <ReaderImportModal
+        key={importOpen ? `open-${importInitialTab}` : "closed"}
         open={importOpen}
+        initialTab={importInitialTab}
         adapters={adapters}
         busy={busy}
         onClose={() => setImportOpen(false)}
         onImportPath={handleImportPath}
         onImportText={handleImportText}
+        onImportUrl={handleImportUrl}
       />
     </div>
   );

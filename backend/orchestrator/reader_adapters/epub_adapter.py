@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 from ..chunking import split_text_into_chunks
-from .base import ReaderAdapterError, ReaderChapter
+from .base import ReaderAdapterError, ReaderChapter, check_zip_uncompressed_size, reject_xml_entities
 from .html_adapter import _ArticleExtractor
 
 
@@ -26,7 +26,10 @@ class EpubAdapter:
         title = path.stem.replace("_", " ").strip() or "Book"
         try:
             with zipfile.ZipFile(path, "r") as zf:
-                container = ET.fromstring(zf.read("META-INF/container.xml"))
+                check_zip_uncompressed_size(zf)
+                container_bytes = zf.read("META-INF/container.xml")
+                reject_xml_entities(container_bytes)
+                container = ET.fromstring(container_bytes)
                 opf_path = ""
                 for elem in container.iter():
                     if _strip_ns(elem.tag) == "rootfile":
@@ -36,7 +39,9 @@ class EpubAdapter:
                 if not opf_path:
                     raise ReaderAdapterError("EPUB container.xml missing rootfile")
                 opf_dir = posixpath.dirname(opf_path)
-                opf_root = ET.fromstring(zf.read(opf_path))
+                opf_bytes = zf.read(opf_path)
+                reject_xml_entities(opf_bytes)
+                opf_root = ET.fromstring(opf_bytes)
 
                 manifest: dict[str, str] = {}
                 spine_ids: list[str] = []
