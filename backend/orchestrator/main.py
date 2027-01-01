@@ -1810,6 +1810,8 @@ def list_tts_builtin_voices(model_id: Optional[str] = None, language: Optional[s
 
 @app.post("/api/tts/sapi5/refresh")
 def refresh_sapi5_voices():
+    if not load_settings().windows_sapi5_enabled:
+        raise HTTPException(status_code=409, detail="Windows SAPI 5 is disabled in Speech Studio.")
     from . import sapi5_engine
 
     sapi5_engine.discover_voices(force_refresh=True)

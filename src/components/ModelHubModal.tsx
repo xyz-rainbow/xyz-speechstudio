@@ -57,6 +57,7 @@ interface ModelHubModalProps {
   installedLanguages?: Record<string, string[]>;
   onClose: () => void;
   onRefreshCatalog: () => Promise<void>;
+  onActiveTtsModelChange: (activeTtsModel: string) => void;
   onRequestRemove: (entry: CatalogModelEntry, quantId?: string) => void;
   onActivateQuant: (modelId: string, quantId: string) => Promise<void>;
   activeModelId: string;
@@ -117,6 +118,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
   installedLanguages = {},
   onClose,
   onRefreshCatalog,
+  onActiveTtsModelChange,
   translate,
   onRequestRemove,
   onActivateQuant,
@@ -1319,6 +1321,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                                 appDisabled={entry.app_disabled}
                                 supported={entry.runtime_supported}
                                 onRefresh={onRefreshCatalog}
+                                onAfterChange={onActiveTtsModelChange}
                               />
                             </>
                           )}

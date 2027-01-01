@@ -36,7 +36,7 @@ Speech Studio (`0.2.4` target) is a [Tauri 2](https://tauri.app/) desktop shell 
 | **CrispASR** (C++ CPU bundled; optional CUDA via installer/in-app fetch) | **Qwen3-TTS** (`1.7B Base`, `0.6B Base`, `CustomVoice`, `VoiceDesign`), **Kokoro 82M** (GGUF), **Piper** (GGUF), **Chatterbox / Turbo**, **CosyVoice3 0.5B**, **IndexTTS 1.5**, **Orpheus 3B**, **Whisper** (GGML) | Persistent `--server` mode frees VRAM on **Eject**; `xyz-Ioquendo` uses Qwen3-TTS Base references (`manifest.vertical.v1.json` bundled for vertical verification) |
 | **Optional Python (`pytts` / `faster-whisper`)** | **Coqui XTTS v2**, **F5-TTS**, **Fish Speech 1.5**, **KittenTTS 2 Mini**, **faster-whisper** (`int8` / `int8_float16` / `float16`) | Uninstalled `post_quantize` / ONNX ASR (`Parakeet`, `Moonshine`) stay blocked from activation until supported by the runtime |
 | **Native CPU** | **eSpeak NG** (`espeak-ng.dll` via `espeakng-loader` / `ctypes`) | Works out of the box on clean installs inside standalone `runtime/python` with zero weights download |
-| **Windows SAPI 5** | **SAPI 5 / Loquendo**, IVONA, and OneCore voices | Uses voices already installed on Windows |
+| **Windows SAPI 5** | **SAPI 5 / Loquendo**, IVONA, and OneCore voices | Optional Hub integration (disabled on new installs); uses voices already installed on Windows |
 
 ## Requirements
 
