@@ -47,6 +47,9 @@ export interface PersonaRecord {
   description: string;
   author: string;
   tags: string[];
+  gender?: string;
+  accent?: string;
+  useCases?: string[];
   ref_text: string;
   audio: PersonaAudioSpec;
   consent: PersonaConsentRecord;

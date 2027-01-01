@@ -6,7 +6,7 @@ import {
   Copy,
   Download,
   FileAudio,
-  Globe,
+  SlidersHorizontal,
   Info,
   Loader2,
   Pause,
@@ -50,6 +50,8 @@ import type {
   PersonaPublishDraft,
   PersonaRecord,
 } from "../types/persona";
+import { DEFAULT_PERSONA_FILTERS, filterPersonaRecords, languageKey, languageName, normalizeFacet, QUALITIES, USE_CASES } from "../utils/personaFilters";
+import type { PersonaFilters } from "../utils/personaFilters";
 import { evaluatePersonaAgainstCatalog } from "../utils/personaCompatibility";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
@@ -140,13 +142,15 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
   onConsumeInitialPublishProfile,
   notificationsEnabled,
 }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const [config, setConfig] = useState<PersonaConfig>(() => managedPersonaConfig("remote"));
 
   const [search, setSearch] = useState("");
-  const [languageFilter, setLanguageFilter] = useState("all");
-  const [originFilter, setOriginFilter] = useState<PersonaOrigin | "all">("all");
+  const [origins, setOrigins] = useState<PersonaOrigin[]>(["prebuilt", "shared"]);
+  const [filters, setFilters] = useState<PersonaFilters>(DEFAULT_PERSONA_FILTERS);
+  const [draftFilters, setDraftFilters] = useState<PersonaFilters>(DEFAULT_PERSONA_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [items, setItems] = useState<PersonaRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -261,35 +265,27 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
     onConsumeInitialPublishProfile?.();
   }, [initialPublishProfile, onConsumeInitialPublishProfile, prefillFromVoiceProfile]);
 
-  const availableLanguages = useMemo(() => {
-    const langs = new Set<string>();
-    for (const item of items) {
-      if (item.language) langs.add(item.language);
-    }
-    return Array.from(langs).sort((a, b) => a.localeCompare(b));
-  }, [items]);
-
-  const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter((item) => {
-      if (originFilter !== "all" && item.origin !== originFilter) return false;
-      if (languageFilter !== "all" && item.language.toLowerCase() !== languageFilter.toLowerCase()) {
-        return false;
-      }
-      if (!q) return true;
-      const hay = [
-        item.name,
-        item.description,
-        item.author,
-        item.language,
-        item.locale,
-        ...item.tags,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [items, search, languageFilter, originFilter]);
+  const availableLanguages = useMemo(() =>
+    [...new Set(items.map(languageKey).filter(Boolean))].sort((a,b) => languageName(a,lang).localeCompare(languageName(b,lang))),
+    [items, lang]);
+  const languageItems = useMemo(() => items.filter(item => !draftFilters.language || languageKey(item) === draftFilters.language), [items, draftFilters.language]);
+  const availableLocales = useMemo(() => [...new Set(languageItems.map(item => item.locale).filter(Boolean))].sort(), [languageItems]);
+  const availableAccents = useMemo(() => [...new Set(languageItems.map(item => normalizeFacet(item.accent ?? "")).filter(Boolean))].sort(), [languageItems]);
+  const activeFilters = Object.entries(filters).filter(([key, value]) => value !== DEFAULT_PERSONA_FILTERS[key as keyof PersonaFilters]).length;
+  const filteredItems = useMemo(() => filterPersonaRecords(items, origins, search, filters), [items, origins, search, filters]);
+  const filterSelect = (key: keyof PersonaFilters, options: { value: string; label: string }[]) => (
+    <label key={key} className="flex flex-col gap-1 min-w-0">
+      <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>{t(`persona.filter_${key}`)}</span>
+      <select value={draftFilters[key]} onChange={event => {
+        const value = event.target.value;
+        setDraftFilters(previous => ({ ...previous, [key]: value, ...(key === "language" ? { locale: "", accent: "" } : {}) }));
+      }} className="rounded-xl border px-2.5 py-1.5 text-xs outline-none min-w-0" style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)", color: "var(--text-primary)" }}>
+        {key !== "sort" && <option value="">{t("persona.filterAny")}</option>}
+        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </label>
+  );
+  const localizedOptions = (values: string[]) => values.map(value => ({ value, label: t(`persona.facet_${value}`) }));
 
   const mapInstallError = useCallback(
     (err: unknown): string => {
@@ -588,7 +584,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+          <div className="relative flex-[0_1_260px] min-w-[130px]">
             <Search
               className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2"
               style={{ color: "var(--text-muted)" }}
@@ -596,7 +592,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("persona.searchPlaceholder")}
+              placeholder={t("persona.searchCompact")} aria-label={t("persona.searchPlaceholder")}
               className="w-full rounded-xl border pl-8 pr-8 py-1.5 text-xs outline-none"
               style={{
                 backgroundColor: "var(--bg-input)",
@@ -614,49 +610,44 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <Globe className="w-3.5 h-3.5" style={{ color: "var(--text-secondary)" }} />
-            <select
-              value={languageFilter}
-              onChange={(e) => setLanguageFilter(e.target.value)}
-              className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
-              style={{
-                backgroundColor: "var(--bg-input)",
-                borderColor: "var(--border-glass)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <option value="all">{t("persona.allLanguages")}</option>
-              {availableLanguages.map((lang) => (
-                <option key={lang} value={lang}>
-                  {lang}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {(["all", "prebuilt", "shared"] as const).map((originOpt) => (
-              <button
-                key={originOpt}
-                type="button"
-                onClick={() => setOriginFilter(originOpt)}
-                className={clsx(
-                  "rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
-                  originFilter === originOpt ? "border-purple-400/60" : "border-white/10"
-                )}
-                style={{
-                  backgroundColor:
-                    originFilter === originOpt ? "var(--bg-elevated)" : "transparent",
-                  color:
-                    originFilter === originOpt ? "var(--text-primary)" : "var(--text-secondary)",
-                }}
-              >
-                {t(`persona.origin_${originOpt}`)}
-              </button>
-            ))}
+          <button type="button" aria-expanded={filtersOpen}
+            onClick={() => { if (!filtersOpen) setDraftFilters({...filters}); setFiltersOpen(!filtersOpen); }}
+            className={clsx("inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium",
+              filtersOpen || activeFilters ? "border-cyan-400/50 text-cyan-200" : "border-white/10")}>
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            {t("persona.filters")}{activeFilters > 0 && <span className="font-mono">· {activeFilters}</span>}
+          </button>
+          <div className="ml-auto flex items-center gap-1">
+            {(["prebuilt", "shared"] as const).map(origin => {
+              const enabled = origins.includes(origin);
+              return <button key={origin} type="button" aria-pressed={enabled}
+                onClick={() => setOrigins(previous => enabled ? previous.filter(value => value !== origin) : [...previous, origin])}
+                className={clsx("inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors", enabled ? "border-purple-400/60 bg-purple-500/10" : "border-white/10")}
+                style={{ color: enabled ? "var(--text-primary)" : "var(--text-secondary)" }}>
+                {enabled && <CheckCircle2 className="w-3 h-3 text-purple-300" />}
+                {t(`persona.origin_${origin}`)}
+              </button>;
+            })}
           </div>
         </div>
+        {filtersOpen && (
+          <div className="rounded-2xl border p-3 flex flex-col gap-3" style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }} aria-label={t("persona.filters")}>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+              {filterSelect("language", availableLanguages.map(value => ({ value, label: languageName(value, lang) })))}
+              {filterSelect("locale", availableLocales.map(value => ({ value, label: languageName(value, lang) })))}
+              {filterSelect("accent", availableAccents.map(value => ({ value, label: value })))}
+              {filterSelect("gender", localizedOptions(["female", "male", "neutral"]))}
+              {filterSelect("age", localizedOptions(["young","adult","middle_aged","mature"]))}
+              {filterSelect("quality", localizedOptions(Object.keys(QUALITIES)))}
+              {filterSelect("useCase", localizedOptions(Object.keys(USE_CASES)))}
+              {filterSelect("sort", localizedOptions(["name_asc","name_desc","newest","duration"]))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => { setDraftFilters({...DEFAULT_PERSONA_FILTERS}); setFilters({...DEFAULT_PERSONA_FILTERS}); }} className="rounded-xl border border-white/10 px-3 py-1.5 text-xs">{t("persona.filterReset")}</button>
+              <button type="button" onClick={() => {setFilters({...draftFilters}); setFiltersOpen(false);}} className="rounded-xl border border-cyan-400/50 bg-cyan-500/10 px-3 py-1.5 text-xs text-cyan-200">{t("persona.filterApply")}</button>
+            </div>
+          </div>
+        )}
       </GlassCard>
 
       {notice && (
@@ -706,13 +697,14 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
           <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
             {t(sourceWarning === "service_pending" ? "persona.servicePending" : config.source_mode === "local_preview" && items.length === 0 ? "persona.localEmptyHint" : "persona.emptyHint")}
           </span>
-          {(search || languageFilter !== "all" || originFilter !== "all") && (
+          {(search || activeFilters > 0 || origins.length !== 2) && (
             <button
               type="button"
               onClick={() => {
                 setSearch("");
-                setLanguageFilter("all");
-                setOriginFilter("all");
+                setFilters({...DEFAULT_PERSONA_FILTERS});
+                setDraftFilters({...DEFAULT_PERSONA_FILTERS});
+                setOrigins(["prebuilt", "shared"]);
               }}
               className="mt-1 rounded-xl border px-3 py-1 text-xs font-medium"
               style={{

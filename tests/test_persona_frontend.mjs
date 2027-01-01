@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DEFAULT_PERSONA_FILTERS, filterPersonaRecords, languageKey, languageName, QUALITIES, USE_CASES } from "../src/utils/personaFilters.ts";
 import crypto from "node:crypto";
 import http from "node:http";
 import test from "node:test";
@@ -627,4 +628,28 @@ test("static Persona catalogs reject incomplete metadata and keep all supported 
   assert.deepEqual((await read(fixtures)).items.map((entry) => entry.audio.format), formats);
   await assert.rejects(read([{ ...fixtures[0], audio: { ...fixtures[0].audio, format: ["wav"] } }]),
     (error) => error instanceof PersonaClientError && error.code === "INVALID_RESPONSE");
+});
+
+test("persona catalog filters independently select origins and preserve language variants", () => {
+  const base = LOCAL_PREVIEW_PERSONAS[0];
+  const rows = [
+    { ...base, id: "official", name: "Álvaro", language: "es", locale: "es-PE", origin: "prebuilt", gender: "male", accent: "peruvian", tags: ["Cálido","MiddleAged"], useCases: ["audiobook_narration"] },
+    { ...base, id: "community", name: "Amelia", language: "Spanish", locale: "es-MX", origin: "shared", gender: "female", accent: "mexican", tags: ["warm","middle_aged"], useCases: ["podcast_hosting"] },
+    { ...base, id: "portuguese", name: "Mariana", language: "pt", locale: "pt-BR", origin: "shared", gender: "female", accent: "brazilian", tags: ["acolhedora"], useCases: ["podcast"] },
+    { ...base, id: "zh", name: "Zhi", language: "cmn", locale: "cmn-TW", origin: "prebuilt", tags: ["Professional"], useCases: ["education"] },
+  ];
+  const origins = ["prebuilt","shared"];
+  const run = (origin=origins, search="", filters={}) => filterPersonaRecords(rows,origin,search,{...DEFAULT_PERSONA_FILTERS,...filters}).map(x=>x.id);
+  assert.equal(run().length,4);
+  assert.deepEqual(run([]),[]);
+  assert.deepEqual(new Set(run(["prebuilt"])), new Set(["official","zh"]));
+  assert.deepEqual(new Set(run(["shared"])), new Set(["community","portuguese"]));
+  assert.deepEqual(new Set(run(origins,"",{language:"es",quality:"warm",age:"middle_aged"})), new Set(["official","community"]));
+  assert.deepEqual(run(origins,"",{language:"es",locale:"es-PE",accent:"peruvian",gender:"male",useCase:"audiobook"}),["official"]);
+  assert.deepEqual(run(origins,"alvaro"),["official"]);
+  assert.deepEqual(run(origins,"",{language:"pt",quality:"warm"}),["portuguese"]);
+  assert.equal(languageKey(rows[3]),"zh");
+  assert.notEqual(languageName("es","en"),languageName("es","es"));
+  assert.equal(Object.keys(QUALITIES).length,20);
+  assert.equal(Object.keys(USE_CASES).length,11);
 });
