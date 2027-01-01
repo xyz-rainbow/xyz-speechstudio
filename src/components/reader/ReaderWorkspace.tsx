@@ -36,6 +36,7 @@ import { ReaderImportModal } from "./ReaderImportModal";
 import {
   alignBackendChunksToSource,
   buildSessionPayload,
+  createSessionQueue,
   decideNavigationAction,
   resolvePlaybackPosition,
   type ReaderPlaybackSession,
@@ -165,6 +166,7 @@ export function ReaderWorkspace({
   const abortRef = useRef<AbortController | null>(null);
   const sessionRef = useRef<ReaderPlaybackSession | null>(null);
   const playbackGenRef = useRef(0);
+  const lifecycleQueueRef = useRef(createSessionQueue());
   const aaRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<ChunkedAudioPlayerHandle | null>(null);
   const progressTimerRef = useRef<number | null>(null);
@@ -318,8 +320,11 @@ export function ReaderWorkspace({
     playbackGenRef.current = nextGen;
     setPlaybackGen(nextGen);
     if (baseUrl) {
-      void cancelTtsSynthesis(baseUrl);
-      void clearPlaySession(baseUrl);
+      const url = baseUrl;
+      void lifecycleQueueRef.current.enqueue(async () => {
+        await cancelTtsSynthesis(url).catch(() => undefined);
+        await clearPlaySession(url).catch(() => undefined);
+      });
     }
   }, [baseUrl]);
 
@@ -459,7 +464,6 @@ export function ReaderWorkspace({
       abortRef.current = abort;
       sessionRef.current = null;
       playerRef.current?.pause();
-      void clearPlaySession(baseUrl);
 
       setAudioChunks([]);
       setIsSynthesizing(true);
@@ -468,14 +472,20 @@ export function ReaderWorkspace({
       setPlaybackGen(nextGen);
 
       try {
-        const started = await startPlaySession(baseUrl, {
-          profile_id: selectedProfileId || "",
-          text: targetText,
-          language: "auto",
-          voice: "",
-          force_stop_captions: false,
+        const started = await lifecycleQueueRef.current.enqueue(async () => {
+          await clearPlaySession(baseUrl).catch(() => undefined);
+          if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) {
+            return null;
+          }
+          return startPlaySession(baseUrl, {
+            profile_id: selectedProfileId || "",
+            text: targetText,
+            language: "auto",
+            voice: "",
+            force_stop_captions: false,
+          });
         });
-        if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
+        if (!started || myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
 
         sessionRef.current = alignBackendChunksToSource(
           targetDocId,
