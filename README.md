@@ -126,7 +126,7 @@ Settings live in `data/settings.json` (created on first run):
 | `models_dir`, `outputs_dir` | Custom folders; empty uses `data/models` and `data/outputs` |
 | `chunking_enabled`, `chunking_max_chars` | Split long TTS inputs into Play sections (`180 / 300 / 500` presets or slider) |
 | `model_runtimes` | Per-model runtime preference (`crispasr` or `python`) on dual-runtime models |
-| `tts_device`, `stt_device` | `gpu` or `cpu` |
+| `tts_device`, `stt_device` | `gpu` or `cpu`; new installations prefer GPU when NVIDIA telemetry detects a device, otherwise CPU. Saved choices are preserved. |
 | `tts_source`, `stt_source` | `local` or `endpoint` |
 | `active_tts_model`, `active_stt_model` | Catalog model ids |
 | `api_endpoint_enabled`, `api_bind_host`, `api_fixed_port`, `api_bearer_token` | OpenAI-compatible Local API |

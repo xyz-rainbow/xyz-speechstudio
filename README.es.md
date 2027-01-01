@@ -126,7 +126,7 @@ Los ajustes se guardan en `data/settings.json` (se crea en la primera ejecución
 | `models_dir`, `outputs_dir` | Carpetas propias; vacío equivale a `data/models` y `data/outputs` |
 | `chunking_enabled`, `chunking_max_chars` | Dividir textos largos en secciones al reproducir (`180 / 300 / 500` o deslizador) |
 | `model_runtimes` | Preferencia de runtime por modelo (`crispasr` o `python`) en motores duales |
-| `tts_device`, `stt_device` | `gpu` o `cpu` |
+| `tts_device`, `stt_device` | `gpu` o `cpu`; en instalaciones nuevas se prefiere GPU si la telemetría detecta una NVIDIA, o CPU si no. Se conservan las preferencias guardadas. |
 | `tts_source`, `stt_source` | `local` o `endpoint` |
 | `active_tts_model`, `active_stt_model` | Identificadores del catálogo |
 | `api_endpoint_enabled`, `api_bind_host`, `api_fixed_port`, `api_bearer_token` | API local compatible con OpenAI |

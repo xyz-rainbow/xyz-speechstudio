@@ -57,8 +57,8 @@ class AppSettings(BaseModel):
     sidebar_collapsed: bool = False
     models_dir: str = ""
     outputs_dir: str = ""
-    tts_device: Literal["gpu", "cpu"] = "cpu"
-    stt_device: Literal["gpu", "cpu"] = "cpu"
+    tts_device: Literal["gpu", "cpu"] = "gpu"
+    stt_device: Literal["gpu", "cpu"] = "gpu"
     tts_source: Literal["local", "endpoint"] = "local"
     stt_source: Literal["local", "endpoint"] = "local"
     windows_sapi5_enabled: bool = True
@@ -113,6 +113,10 @@ def load_settings() -> AppSettings:
         except Exception:
             raw = None
         if isinstance(raw, dict):
+            # Existing configurations without these fields historically used CPU.
+            # Never overwrite an explicit CPU or GPU choice during an upgrade.
+            raw.setdefault("tts_device", "cpu")
+            raw.setdefault("stt_device", "cpu")
             try:
                 return AppSettings.model_validate(raw)
             except ValidationError:
@@ -130,7 +134,14 @@ def load_settings() -> AppSettings:
             shutil.copy2(SETTINGS_PATH, backup_path)
         except OSError:
             pass
-    settings = AppSettings()
+    # Only fresh/reset settings probe hardware. The existing NVIDIA telemetry
+    # uses a bounded 3-second timeout and needs no optional Python ML libraries.
+    # GPU is a preference, not a promise that each model has its CUDA runtime.
+    from .supervisor import query_nvidia_vram
+
+    total_mib, _ = query_nvidia_vram()
+    device = "gpu" if total_mib > 0 else "cpu"
+    settings = AppSettings(tts_device=device, stt_device=device)
     return save_settings(settings)
 
 
