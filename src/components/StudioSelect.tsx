@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { clsx } from "clsx";
+import { compactSelectPlacement, filterCompactOptions, nextCompactOption } from "../utils/compactSelectPlacement";
 
 export interface StudioSelectOption {
   value: string;
@@ -9,6 +10,7 @@ export interface StudioSelectOption {
   subtitle?: string;
   compactLabel?: string;
   statusColor?: "emerald" | "cyan" | "amber" | "rose" | "muted";
+  ariaLabel?: string;
   disabled?: boolean;
   group?: string;
 }
@@ -27,6 +29,13 @@ interface StudioSelectProps {
   leadingIcon?: React.ReactNode;
   align?: "left" | "right";
   variant?: "pill" | "embedded";
+  appearance?: "default" | "compact";
+  alwaysSearch?: boolean;
+  searchable?: boolean;
+  popupOwner?: string;
+  preferBelow?: boolean;
+  ariaLabel?: string;
+  renderOptionAction?: (option: StudioSelectOption) => React.ReactNode;
 }
 
 const DOT_CLASSES: Record<NonNullable<StudioSelectOption["statusColor"]>, string> = {
@@ -51,6 +60,13 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
   leadingIcon,
   align = "left",
   variant = "pill",
+  appearance = "default",
+  alwaysSearch = false,
+  searchable = true,
+  popupOwner,
+  preferBelow = false,
+  ariaLabel,
+  renderOptionAction,
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -65,9 +81,11 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
     [options, value]
   );
 
-  const showSearch = options.length > 6;
+  const compact = appearance === "compact";
+  const showSearch = searchable && (alwaysSearch || options.length > 6);
 
   const filtered = useMemo(() => {
+    if (compact) return filterCompactOptions(options, query);
     const q = query.trim().toLowerCase();
     if (!q) return options;
     return options.filter(
@@ -76,7 +94,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
         (opt.subtitle || "").toLowerCase().includes(q) ||
         opt.value.toLowerCase().includes(q)
     );
-  }, [options, query]);
+  }, [options, query, compact]);
 
   useEffect(() => {
     if (disabled && open) setOpen(false);
@@ -103,8 +121,11 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       setOpen(false);
     };
     const onKeyDown = (ev: KeyboardEvent) => {
+      // A focused secondary action must retain its own keyboard activation.
+      if (renderOptionAction && ev.key === "Enter" && (ev.target as HTMLElement)?.closest?.("[data-studio-select-action]")) return;
       if (ev.key === "Escape") {
         ev.preventDefault();
+        if (compact) ev.stopImmediatePropagation();
         setOpen(false);
         triggerRef.current?.focus();
         return;
@@ -113,6 +134,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
         ev.preventDefault();
         if (!filtered.length) return;
         setHighlighted((prev) => {
+          if (compact) return nextCompactOption(filtered, prev, 1);
           let next = prev;
           for (let i = 0; i < filtered.length; i++) {
             next = (next + 1) % filtered.length;
@@ -126,6 +148,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
         ev.preventDefault();
         if (!filtered.length) return;
         setHighlighted((prev) => {
+          if (compact) return nextCompactOption(filtered, prev, -1);
           let next = prev;
           for (let i = 0; i < filtered.length; i++) {
             next = (next - 1 + filtered.length) % filtered.length;
@@ -146,12 +169,12 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       }
     };
     window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, compact);
     return () => {
       window.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, compact);
     };
-  }, [open, filtered, highlighted, onChange]);
+  }, [open, filtered, highlighted, onChange, renderOptionAction, compact]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -167,11 +190,12 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       const gap = 6;
       const maxCap = 320;
       const availW = Math.max(0, window.innerWidth - pad * 2);
-      const width = Math.round(Math.min(Math.max(rect.width, minMenuWidth), Math.min(360, availW)));
+      const compactPos = compact ? compactSelectPlacement(rect, window.innerWidth, window.innerHeight, minMenuWidth, align, preferBelow) : null;
+      const width = compactPos?.width ?? Math.round(Math.min(Math.max(rect.width, minMenuWidth), Math.min(360, availW)));
       const below = window.innerHeight - rect.bottom - pad;
       const above = rect.top - pad;
       const openUp = below < 180 && above > below;
-      const maxHeight = Math.round(Math.max(96, Math.min(maxCap, (openUp ? above : below) - gap)));
+      const maxHeight = compactPos?.maxHeight ?? Math.round(Math.max(96, Math.min(maxCap, (openUp ? above : below) - gap)));
 
       const el = menuRef.current;
       if (el) {
@@ -181,8 +205,8 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       const measured = el?.offsetHeight ?? maxHeight;
       const used = Math.min(measured, maxHeight);
       const rawLeft = align === "right" ? rect.right - width : rect.left;
-      const left = Math.round(Math.max(pad, Math.min(rawLeft, window.innerWidth - width - pad)));
-      const top = Math.round(openUp ? Math.max(pad, rect.top - gap - used) : rect.bottom + gap);
+      const left = compactPos?.left ?? Math.round(Math.max(pad, Math.min(rawLeft, window.innerWidth - width - pad)));
+      const top = compactPos ? compactPos.top(used) : Math.round(openUp ? Math.max(pad, rect.top - gap - used) : rect.bottom + gap);
       setPos((prev) =>
         prev && prev.top === top && prev.left === left && prev.width === width && prev.maxHeight === maxHeight
           ? prev
@@ -211,7 +235,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [open, align, minMenuWidth, filtered.length]);
+  }, [open, align, minMenuWidth, filtered.length, compact, preferBelow]);
 
   const grouped = useMemo(() => {
     const sections: Array<{ label: string; items: Array<{ opt: StudioSelectOption; index: number }> }> = [];
@@ -232,11 +256,13 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       <button
         ref={triggerRef}
         type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         className={clsx(
           "inline-flex items-center justify-between gap-2 text-xs transition-colors duration-150",
-          variant === "pill" && "h-9 w-full rounded-full border px-3",
+          variant === "pill" && (compact ? "h-8 w-full rounded-xl border px-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" : "h-9 w-full rounded-full border px-3"),
           variant === "embedded" && "h-full w-full px-3",
           disabled && "opacity-35 pointer-events-none",
           triggerClassName
@@ -271,30 +297,31 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
       {open &&
         createPortal(
           <div
-            ref={menuRef}
-            className="fixed z-[9999] flex flex-col overflow-hidden rounded-2xl border backdrop-blur-xl shadow-2xl transition-opacity duration-150"
+            ref={menuRef} data-studio-select-owner={popupOwner}
+            className={clsx("fixed z-[9999] flex flex-col overflow-hidden border backdrop-blur-xl shadow-2xl transition-opacity duration-150", compact ? "rounded-xl p-1" : "rounded-2xl")}
             style={{
               top: pos?.top ?? 0,
               left: pos?.left ?? 0,
               width: pos?.width,
               maxHeight: pos?.maxHeight,
               visibility: pos ? "visible" : "hidden",
-              backgroundColor: "var(--bg-elevated)",
+              backgroundColor: compact ? "var(--bg-filter-menu, var(--bg-elevated))" : "var(--bg-elevated)",
               borderColor: "var(--border-glass)",
               boxShadow: "var(--glow-card)",
             }}
           >
             {showSearch && (
-              <div className="flex items-center gap-2 px-3 py-2 border-b" style={{ borderColor: "var(--border-glass)" }}>
+              <div className={clsx("flex items-center gap-2", compact ? "rounded-xl border px-2 py-1.5 focus-within:ring-2 focus-within:ring-cyan-400" : "px-3 py-2 border-b")} style={{ borderColor: "var(--border-glass)", ...(compact ? {backgroundColor:"var(--bg-input)"} : {}) }}>
                 <Search className="w-3.5 h-3.5 opacity-50 shrink-0" />
                 <input
                   ref={searchRef}
                   value={query}
                   onChange={(e) => {
                     setQuery(e.target.value);
-                    setHighlighted(0);
+                    setHighlighted(compact ? filterCompactOptions(options, e.target.value).findIndex(opt => !opt.disabled) : 0);
                   }}
                   placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
                   className="w-full bg-transparent text-xs outline-none placeholder:opacity-45"
                   style={{ color: "var(--text-primary)" }}
                 />
@@ -319,19 +346,23 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
                     {section.items.map(({ opt, index }) => {
                       const isSel = opt.value === value;
                       const isHl = index === highlighted;
-                      return (
+                      const action = renderOptionAction?.(opt);
+                      const option = (
                         <button
                           key={opt.value}
                           type="button"
+                          aria-pressed={isSel}
+                          title={compact ? opt.ariaLabel ?? opt.label : undefined} aria-label={opt.ariaLabel}
                           disabled={opt.disabled}
                           onMouseEnter={() => setHighlighted(index)}
                           onClick={() => {
                             if (opt.disabled) return;
                             onChange(opt.value);
                             setOpen(false);
+                            if (compact) triggerRef.current?.focus();
                           }}
                           className={clsx(
-                            "w-full text-left rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors",
+                            "w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors", compact ? "min-w-0 rounded-lg" : "rounded-xl",
                             opt.disabled && "opacity-35 pointer-events-none",
                             isSel && "bg-purple-500/15",
                             !isSel && isHl && "bg-white/10"
@@ -348,7 +379,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
                                   )}
                                 />
                               )}
-                              <span className="text-xs font-medium truncate">{opt.label}</span>
+                              <span className={clsx("text-xs font-medium", compact ? "break-words" : "truncate")}>{opt.label}</span>
                             </div>
                             {opt.subtitle && (
                               <span
@@ -362,6 +393,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
                           {isSel && <Check className="w-3.5 h-3.5 shrink-0 text-cyan-400" />}
                         </button>
                       );
+                      return action ? <div key={opt.value} className="flex items-center gap-1 min-w-0">{option}<div data-studio-select-action className="shrink-0">{action}</div></div> : option;
                     })}
                   </React.Fragment>
                 ))

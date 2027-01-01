@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DEFAULT_PERSONA_FILTERS, filterPersonaRecords, languageKey, languageName, QUALITIES, USE_CASES, UNSPECIFIED, qualityIds, useCaseIds, regionKey, accentKey, activePersonaFilterCount } from "../src/utils/personaFilters.ts";
 import crypto from "node:crypto";
 import http from "node:http";
 import test from "node:test";
@@ -6,11 +7,13 @@ import test from "node:test";
 import {
   buildPublishApiPayload,
   fetchPersonaCatalog,
+  fetchLocalBackendPersonas,
   fetchPersonaInstallProgress,
   filterPersonas,
   installRemotePersona,
   isPersonaDemoOnly,
   loadPersonaConfig,
+  managedPersonaConfig,
   LOCAL_PREVIEW_PERSONAS,
   PersonaClientError,
   resolvePersonaCatalogSource,
@@ -53,12 +56,28 @@ test("filterPersonas filters by search text, language, and origin", () => {
   assert.equal(byTag[0].language, "French");
 });
 
-test("fetchPersonaCatalog returns clearly labeled local preview data", async () => {
+test("managed catalog uses a fixed first-party origin without custom auth headers", () => {
+  assert.deepEqual(managedPersonaConfig("remote"), { source_mode: "remote", library_url: "https://persona.rainbowtechnology.xyz" });
+  assert.deepEqual(managedPersonaConfig("local_preview"), { source_mode: "local_preview", library_url: "" });
+});
+
+test("fetchPersonaCatalog leaves unconfigured local catalog empty", async () => {
   const res = await fetchPersonaCatalog({ source_mode: "local_preview", library_url: "" });
   assert.equal(res.source_mode, "local_preview");
   assert.equal(res.server_url, null);
   assert.equal(res.warning, "preview_mode");
-  assert.ok(res.items.length >= 4);
+  assert.equal(res.total, 0);
+  assert.deepEqual(res.items, []);
+});
+
+test("local catalog ignores retired samples from older backend instances", async () => {
+  const items = ["local:xyz-ioquendo/en-GB/alfie", "local:xyz-ioquendo/es-ES/alvaro", "local:other/alvaro"].map(id => ({
+    ...LOCAL_PREVIEW_PERSONAS[0], id
+  }));
+  const result = await fetchLocalBackendPersonas("http://127.0.0.1:8765", async () =>
+    new Response(JSON.stringify({ items }), { status: 200 })
+  );
+  assert.deepEqual(result.map(item => item.id), ["local:other/alvaro"]);
 });
 
 test("fetchPersonaCatalog handles remote success and typed errors cleanly", async () => {
@@ -609,4 +628,53 @@ test("static Persona catalogs reject incomplete metadata and keep all supported 
   assert.deepEqual((await read(fixtures)).items.map((entry) => entry.audio.format), formats);
   await assert.rejects(read([{ ...fixtures[0], audio: { ...fixtures[0].audio, format: ["wav"] } }]),
     (error) => error instanceof PersonaClientError && error.code === "INVALID_RESPONSE");
+});
+
+test("persona catalog filters independently select origins and preserve language variants", () => {
+  const base = LOCAL_PREVIEW_PERSONAS[0];
+  const rows = [
+    { ...base, id: "official", name: "Álvaro", language: "es", locale: "es-PE", origin: "prebuilt", gender: "male", accent: "peruvian", tags: ["Cálido","MiddleAged"], useCases: ["audiobook_narration"] },
+    { ...base, id: "community", name: "Amelia", language: "Spanish", locale: "es-MX", origin: "shared", gender: "female", accent: "mexican", tags: ["warm","middle_aged"], useCases: ["podcast_hosting"] },
+    { ...base, id: "portuguese", name: "Mariana", language: "pt", locale: "pt-BR", origin: "shared", gender: "female", accent: "brazilian", tags: ["calorosa"], useCases: ["podcast"] },
+    { ...base, id: "zh", name: "Zhi", language: "cmn", locale: "cmn-TW", origin: "prebuilt", tags: ["Professional"], useCases: ["education"] },
+  ];
+  const origins = ["prebuilt","shared"];
+  const run = (origin=origins, search="", filters={}) => filterPersonaRecords(rows,origin,search,{...DEFAULT_PERSONA_FILTERS,...filters}).map(x=>x.id);
+  assert.equal(run().length,4);
+  assert.deepEqual(run([]),[]);
+  assert.deepEqual(new Set(run(["prebuilt"])), new Set(["official","zh"]));
+  assert.deepEqual(new Set(run(["shared"])), new Set(["community","portuguese"]));
+  assert.deepEqual(new Set(run(origins,"",{language:"es",quality:["warm"],age:"middle_aged"})), new Set(["official","community"]));
+  assert.deepEqual(run(origins,"",{language:"es",locale:"es-PE",accent:"peruvian",gender:"male",useCase:["audiobooks"]}),["official"]);
+  assert.deepEqual(run(origins,"alvaro"),["official"]);
+  assert.deepEqual(run(origins,"",{language:"pt",quality:["warm"]}),["portuguese"]);
+  assert.equal(languageKey(rows[3]),"zh");
+  assert.notEqual(languageName("es","en"),languageName("es","es"));
+  assert.equal(Object.keys(QUALITIES).length,50);
+  assert.equal(Object.keys(USE_CASES).length,30);
+});
+
+test("Persona facets include Any/Unspecified, OR within a facet, AND across facets", () => {
+  const b=LOCAL_PREVIEW_PERSONAS[0];
+  const rows=[
+    {...b,id:"z",name:"Z",language:"en",locale:"en",gender:"androgynous",accent:"",tags:["airy"],useCases:[]},
+    {...b,id:"a",name:"A",language:"en",locale:"en-US",gender:"female",accent:"american",tags:["Warm","Young"],useCases:["storytelling"]},
+    {...b,id:"b",name:"B",language:"es",locale:"es-ES",gender:"",accent:"spanish",tags:["Deep","Adolescent"],useCases:["news_broadcast"]}
+  ];
+  const origins=["prebuilt","shared"];
+  const run=(opts={})=>filterPersonaRecords(rows,origins,"",{...DEFAULT_PERSONA_FILTERS,...opts}).map(x=>x.id);
+  assert.deepEqual(run({sort:UNSPECIFIED}),["z","a","b"]);
+  assert.deepEqual(run({quality:["warm","deep"]}),["a","b"]);
+  assert.deepEqual(run({quality:["warm","deep"],useCase:["stories"]}),["a"]);
+  assert.deepEqual(run({quality:[UNSPECIFIED]}),["z"]);
+  assert.deepEqual(run({useCase:[UNSPECIFIED]}),["z"]);
+  assert.deepEqual(run({locale:UNSPECIFIED,accent:UNSPECIFIED}),["z"]);
+  assert.deepEqual(run({gender:"androgynous"}),["z"]);
+  assert.deepEqual(run({age:"teen"}),["b"]);
+  assert.deepEqual(qualityIds(rows[0]),[]);
+  assert.deepEqual(useCaseIds(rows[1]),["stories"]);
+  assert.equal(regionKey(rows[0]),"");
+  assert.equal(accentKey(rows[0]),"");
+  assert.equal(activePersonaFilterCount({...DEFAULT_PERSONA_FILTERS,quality:["warm","deep"],sort:"name_desc"}),2);
+  assert.equal(activePersonaFilterCount(DEFAULT_PERSONA_FILTERS),0);
 });

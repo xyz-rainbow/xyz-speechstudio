@@ -4,15 +4,36 @@
 
 Local Windows desktop app for text-to-speech, voice cloning, and transcription — published by **Rainbow Technology**.
 
-The working tree targets version **0.2.4**. End-user Windows installers bundle standalone Python and CrispASR CPU without requiring system Python or `uv`; Linux `.deb` and macOS `.dmg` validation on clean machines is still pending. See the [current delivery plan](docs/roadmap/continuidad-qwen.md) and [platform matrix](docs/roadmap/platform-delivery-matrix.md) for verified coverage and open gates.
+The current published release is **[v0.3.0](https://github.com/xyz-rainbow/xyz-speechstudio/releases/tag/v0.3.0)**, with Windows Setup, Linux AMD64 DEB and macOS Intel/Apple Silicon DMG packages. The Windows installer bundles standalone Python and CrispASR CPU without requiring system Python or `uv`. See the [current delivery plan](docs/roadmap/continuidad-qwen.md) and [platform matrix](docs/roadmap/platform-delivery-matrix.md) for verified coverage and open gates.
 
-[![CI](https://github.com/xyz-rainbow/xyz-speechstudio/actions/workflows/ci.yml/badge.svg)](https://github.com/xyz-rainbow/xyz-speechstudio/actions/workflows/ci.yml) [![Release v0.2.2](https://img.shields.io/badge/release-v0.2.2-39ff14?style=flat-square)](https://github.com/xyz-rainbow/xyz-speechstudio/releases/tag/v0.2.2) [![License: Proprietary](https://img.shields.io/badge/license-Proprietary-red?style=flat-square)](LICENSE) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square&logo=windows&logoColor=white)](https://www.microsoft.com/windows) [![Tauri](https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/) [![Python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![CI](https://github.com/xyz-rainbow/xyz-speechstudio/actions/workflows/ci.yml/badge.svg)](https://github.com/xyz-rainbow/xyz-speechstudio/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/xyz-rainbow/xyz-speechstudio?style=flat-square&color=39ff14)](https://github.com/xyz-rainbow/xyz-speechstudio/releases/latest) [![License: Proprietary](https://img.shields.io/badge/license-Proprietary-red?style=flat-square)](LICENSE) [![Windows](https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square&logo=windows&logoColor=white)](https://www.microsoft.com/windows) [![Tauri](https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/) [![Python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 
-Speech Studio (`0.2.4` target) is a [Tauri 2](https://tauri.app/) desktop shell (React + TypeScript + Rust) paired with a Python FastAPI orchestrator, bundled **[CrispASR](https://github.com/CrispStrobe/CrispASR)** (C++ CPU/CUDA, persistent `--server` VRAM mode), optional **`pytts`** Python environment, and native CPU **eSpeak NG** (`espeakng-loader`). Windows 10/11 (x64) is the primary platform; **Ubuntu 24.04** and **macOS** workflows exist in `.github/workflows/`, while Live Captions, UI Automation read-selection, and desktop packages still require clean-machine testing per OS.
+Speech Studio is a [Tauri 2](https://tauri.app/) desktop shell (React + TypeScript + Rust) paired with a Python FastAPI orchestrator, bundled **[CrispASR](https://github.com/CrispStrobe/CrispASR)** (C++ CPU/CUDA, persistent `--server` VRAM mode), optional **`pytts`** Python environment, and native CPU **eSpeak NG** (`espeakng-loader`). Windows 10/11 (x64) is the primary platform; Linux and macOS packages are also published. Native capture, UI Automation and engine availability vary by platform.
 
 ![Speech Studio banner](docs/assets/banner.svg)
 
 ![Speech Studio interface](docs/assets/screenshot.png)
+
+## Studio sections
+
+The proposed navigation brings the complete audio workflow into one studio. Transcriber and the currently separate Subtitles tab are planned to become one section with Files and Live modes. The table distinguishes features already present from planned sections and expansions; planned features are not yet part of the current release.
+
+| Section | Purpose | Features and direction | Status |
+| --- | --- | --- | --- |
+| **Synthesize** | Text to speech | Text editor, model/voice/language selection, chunked generation, playback and audio export. | Available |
+| **Reader** | Listen to documents and long texts | PDF/EPUB/TXT/DOCX import, synchronized highlighting, chapters, bookmarks, speed, voice and resume position. | Planned |
+| **Live** | Real-time voice conversations | Voice calls, conversation profiles, duplex audio, Infinity, optional memory, captions and history. Additional conversational providers are planned. | Available · expanding |
+| **Transcriber** | Audio to text, from files or live | **Files:** local/external STT, timestamps, editing/export. **Live:** desktop audio capture, real-time captions and floating overlay. Planned: unified screen, speaker identification where supported, optional translation and expanded history/export. | Available as two sections · unification planned |
+| **Editor** | Build complete audio projects | Multitrack timeline, clips, multiple narrators, generated/imported audio, transitions, effects, mixing, captions and final export. | Planned |
+| **Crafter** | Process and transform audio | Format conversion, trimming, joining, normalization, silence removal, voice isolation and batch operations. Preserve source files. | Planned |
+| **Persona** | Discover voices | Voice catalog, previews and language/provider filters; a unified multi-provider catalog and favorites are planned. | Available · expanding |
+| **Profiles** | Manage my custom voices | Create, clone, design, edit and preview voice profiles; import and share where supported. | Available |
+| **Models** | Manage engines and connections | Live/STT/TTS/LLM catalogs, installation, quantization, VRAM, Explore Hub and local/endpoint choices. A dedicated **Providers** area is planned here (not a separate sidebar tab). | Available · expanding |
+| **Settings** | Configure Speech Studio | Appearance, audio, local storage, device selection, shortcuts, privacy, updates and diagnostics; optional account sign-in is planned. | Available · expanding |
+
+**Workflow:** Synthesize → Reader → Live → Transcriber → Editor → Crafter → Persona → Profiles; Models and Settings remain at the bottom of the sidebar.
+
+Providers will expose their complete supported voice and language catalogs, with explicit capabilities, authentication, remote processing and quota information. Local workflows will remain usable without an account. A shared local audio library and direct **Send to…** actions are planned, so the user can move between sections without repeated exports/imports or unnecessary file copies. For example: send a transcript to Reader, synthesized audio to Editor, a voice from Persona to Profiles, or an edited clip to Crafter. Handoffs will preserve relevant metadata and original files; remote processing remains explicit.
 
 ![Architecture: Tauri shell, orchestrator, and workers](docs/assets/architecture.svg)
 
@@ -29,18 +50,18 @@ Speech Studio (`0.2.4` target) is a [Tauri 2](https://tauri.app/) desktop shell 
 - **Optional OpenAI-compatible Local API & External Endpoints** — `POST /v1/audio/speech` (supporting user profiles and `pack:xyz-ioquendo/...` voices) and `POST /v1/audio/transcriptions` (`127.0.0.1` or `0.0.0.0` with required Bearer token), plus presets for OpenAI, Groq, ElevenLabs, and Deepgram with connection testing and cURL snippet generation.
 - **Desktop shell & Update** — resizable/maximizable window (`880×580` default), system tray, close confirmation popup (**Minimize App** vs **Close & Shut Down**), system autostart toggle, NVIDIA VRAM meter, GPU/CPU device toggles, global UI Automation read-selection hotkey, architecture-aware verified release updater (**launched** vs **completed** feedback), and download toast alerts via `scripts/notify.ps1`.
 
-### Supported TTS & STT Engines (`0.2.4` target)
+### TTS & STT engines
 
 | Runtime | Engines | Notes |
 | --- | --- | --- |
 | **CrispASR** (C++ CPU bundled; optional CUDA via installer/in-app fetch) | **Qwen3-TTS** (`1.7B Base`, `0.6B Base`, `CustomVoice`, `VoiceDesign`), **Kokoro 82M** (GGUF), **Piper** (GGUF), **Chatterbox / Turbo**, **CosyVoice3 0.5B**, **IndexTTS 1.5**, **Orpheus 3B**, **Whisper** (GGML) | Persistent `--server` mode frees VRAM on **Eject**; `xyz-Ioquendo` uses Qwen3-TTS Base references (`manifest.vertical.v1.json` bundled for vertical verification) |
 | **Optional Python (`pytts` / `faster-whisper`)** | **Coqui XTTS v2**, **F5-TTS**, **Fish Speech 1.5**, **KittenTTS 2 Mini**, **faster-whisper** (`int8` / `int8_float16` / `float16`) | Uninstalled `post_quantize` / ONNX ASR (`Parakeet`, `Moonshine`) stay blocked from activation until supported by the runtime |
 | **Native CPU** | **eSpeak NG** (`espeak-ng.dll` via `espeakng-loader` / `ctypes`) | Works out of the box on clean installs inside standalone `runtime/python` with zero weights download |
-| **Windows SAPI 5** | **SAPI 5 / Loquendo**, IVONA, and OneCore voices | Uses voices already installed on Windows |
+| **Windows SAPI 5** | **SAPI 5 / Loquendo**, IVONA, and OneCore voices | Optional Hub integration (disabled on new installs); uses voices already installed on Windows |
 
 ## Requirements
 
-- **End users (Windows 10/11 x64):** run **`SpeechStudio_0.2.4_Setup.exe`** (or latest GitHub Release). Bundles standalone Python 3.12 (`runtime/python`), CrispASR CPU (`runtime/bin/cpu/`), and eSpeak NG — **no system Python, `uv`, or Vite required**. Optional CUDA binaries are fetched on demand (`scripts/fetch-crispasr.ps1`). Portable Mode supported (`/PORTABLE=1`).
+- **End users (Windows 10/11 x64):** run **`SpeechStudio_0.3.0_Setup.exe`** (or latest GitHub Release). Bundles standalone Python 3.12 (`runtime/python`), CrispASR CPU (`runtime/bin/cpu/`), and eSpeak NG — **no system Python, `uv`, or Vite required**. Optional CUDA binaries are fetched on demand (`scripts/fetch-crispasr.ps1`). Portable Mode supported (`/PORTABLE=1`).
 - **From source / development only:** [`uv`](https://docs.astral.sh/uv/), 64-bit Python 3.12, [Node.js](https://nodejs.org/) 20+, Rust stable, and [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/).
 - Optional: NVIDIA GPU + driver (`nvidia-smi` / NVML) for CUDA acceleration & VRAM meter; [BurntToast](https://github.com/Windos/BurntToast) PowerShell module for Windows toast notifications.
 
@@ -54,11 +75,14 @@ sudo apt install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
   libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 ```
 
-`installer/setup-env.ps1` is Windows-only. On Linux, create `core` and `pytts` with `uv` (`bin/python` instead of `Scripts/python.exe`):
+`installer/setup-env.ps1` is Windows-only. On Linux, create `core`, `stt` and `pytts` with `uv` (`bin/python` instead of `Scripts/python.exe`):
 
 ```bash
 uv venv --python 3.12 runtime/envs/core
 uv pip install --python runtime/envs/core/bin/python -r installer/requirements-core.txt
+
+uv venv --python 3.12 runtime/envs/stt
+uv pip install --python runtime/envs/stt/bin/python -r installer/requirements-stt.txt
 
 uv venv --python 3.12 runtime/envs/pytts
 uv pip install --python runtime/envs/pytts/bin/python torch torchaudio --torch-backend=auto
@@ -76,11 +100,12 @@ npm install
 powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\setup-env.ps1 -AppRoot (Get-Location).Path
 ```
 
-`setup-env.ps1` creates the two runtime environments under `runtime\envs\` (local dev trees also detect `.venvs\`):
+`setup-env.ps1` creates the three runtime environments under `runtime\envs\` (local dev trees also detect `.venvs\`):
 
 | Venv | Requirements | Used for |
 | --- | --- | --- |
 | `runtime\envs\core` | `installer/requirements-core.txt` | Orchestrator (`backend.orchestrator.main`) + native CPU **eSpeak NG** |
+| `runtime\envs\stt` | `installer/requirements-stt.txt` | Optional Python STT runtime (faster-whisper) |
 | `runtime\envs\pytts` | PyTorch + `installer/requirements-pytts.txt` | Unified Python TTS venv (**XTTS v2**, **F5-TTS**, **Fish Speech 1.5**, **KittenTTS 2 Mini**) |
 
 Model weights are not committed to git and are downloaded cleanly from the in-app **Models** (`+`) modal (`Featured`, `Explore Hub`, `Import`).
@@ -126,7 +151,7 @@ Settings live in `data/settings.json` (created on first run):
 | `models_dir`, `outputs_dir` | Custom folders; empty uses `data/models` and `data/outputs` |
 | `chunking_enabled`, `chunking_max_chars` | Split long TTS inputs into Play sections (`180 / 300 / 500` presets or slider) |
 | `model_runtimes` | Per-model runtime preference (`crispasr` or `python`) on dual-runtime models |
-| `tts_device`, `stt_device` | `gpu` or `cpu` |
+| `tts_device`, `stt_device` | `gpu` or `cpu`; new installations prefer GPU when NVIDIA telemetry detects a device, otherwise CPU. Saved choices are preserved. |
 | `tts_source`, `stt_source` | `local` or `endpoint` |
 | `active_tts_model`, `active_stt_model` | Catalog model ids |
 | `api_endpoint_enabled`, `api_bind_host`, `api_fixed_port`, `api_bearer_token` | OpenAI-compatible Local API |

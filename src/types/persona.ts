@@ -47,6 +47,9 @@ export interface PersonaRecord {
   description: string;
   author: string;
   tags: string[];
+  gender?: string;
+  accent?: string;
+  useCases?: string[];
   ref_text: string;
   audio: PersonaAudioSpec;
   consent: PersonaConsentRecord;
@@ -163,6 +166,7 @@ export interface PersonaRemoteInstallRequest {
   audio_format: PersonaAudioSpec["format"];
   expected_size_bytes?: number;
   auth_header?: string;
+  persona_metadata?: NonNullable<VoiceProfile["persona_metadata"]>;
 }
 
 export interface PersonaRemoteInstallResponse {

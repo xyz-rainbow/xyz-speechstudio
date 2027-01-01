@@ -4,6 +4,7 @@
   --bg-surface: rgba(12, 13, 20, 0.72);
   --bg-surface-strong: rgba(16, 18, 28, 0.88);
   --bg-elevated: rgba(24, 26, 38, 0.78);
+  --bg-filter-menu: rgba(24, 26, 38, 0.98);
   --bg-input: rgba(8, 9, 14, 0.78);
   --text-primary: #f4f4f8;
   --text-secondary: #a1a1b5;
@@ -26,6 +27,7 @@
   --bg-surface: rgba(255, 255, 255, 0.78);
   --bg-surface-strong: rgba(255, 255, 255, 0.92);
   --bg-elevated: rgba(241, 245, 252, 0.88);
+  --bg-filter-menu: rgba(241, 245, 252, 0.98);
   --bg-input: rgba(255, 255, 255, 0.90);
   --text-primary: #0f172a;
   --text-secondary: #475569;

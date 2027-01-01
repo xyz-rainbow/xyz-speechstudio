@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
-  CheckCircle2,
   Edit3,
   FileAudio,
   Loader2,
@@ -10,6 +8,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Users,
   Share2,
   Sparkles,
@@ -38,6 +37,15 @@ import {
   getEngineAudioRequirement,
 } from "../utils/personaCompatibility";
 import { buildLocalSttOptions } from "../utils/sttOptions";
+import { DEFAULT_PERSONA_FILTERS, activePersonaFilterCount, type PersonaFilters } from "../utils/personaFilters";
+import {
+  filterVoiceProfiles,
+  profileToFilterRecord,
+  profileSource,
+  profileReferenceIndicator,
+  type ProfileSource,
+} from "../utils/profileFilters";
+import { PersonaFilterPanel } from "./PersonaFilterPanel";
 import { AudioFragmentWaveform } from "./AudioFragmentWaveform";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
@@ -75,9 +83,6 @@ const STT_CODE_TO_LABEL: Record<string, string> = {
 const STT_LABEL_TO_CODE: Record<string, string> = Object.fromEntries(
   Object.entries(STT_CODE_TO_LABEL).map(([code, label]) => [label.toLowerCase(), code])
 );
-
-/** Above this, card shows yellow Needs-adjust + Ajustar (no silent trim). */
-const RECOMMENDED_REF_MAX_S = 15;
 
 /** Map profile UI language labels (Spanish) to Faster-Whisper ISO codes (es). */
 function profileLanguageToSttCode(lang: string): string | undefined {
@@ -153,13 +158,19 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
 }) => {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"all" | "ready" | "attention">("all");
-  const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const q = normalize(query.trim());
-  const matching = profiles.filter(p => {
-    const ready = p.ready && (p.ref_duration_s ?? 0) <= RECOMMENDED_REF_MAX_S;
-    return (status === "all" || (status === "ready" ? ready : !ready)) && [p.name,p.language,p.engine,p.ref_text].some(value => normalize(value).includes(q));
-  });
+  const [sources, setSources] = useState<ProfileSource[]>(["local", "downloaded"]);
+  const [filters, setFilters] = useState<PersonaFilters>(DEFAULT_PERSONA_FILTERS);
+  const [draftFilters, setDraftFilters] = useState<PersonaFilters>(DEFAULT_PERSONA_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilters = activePersonaFilterCount(filters);
+  const filterItems = React.useMemo(
+    () => profiles.filter(p => sources.includes(profileSource(p))).map(profileToFilterRecord),
+    [profiles, sources]
+  );
+  const matching = React.useMemo(
+    () => filterVoiceProfiles(profiles, sources, query, filters),
+    [profiles, sources, query, filters]
+  );
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
   const [voiceDesignOpen, setVoiceDesignOpen] = useState(false);
   const [name, setName] = useState("");
@@ -834,12 +845,29 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
   return (
     <div className="profiles-frame relative flex h-full min-h-0 flex-1 flex-col">
       <div className="ss-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-      <GlassCard translucent className="profiles-surface shrink-0 flex flex-col gap-2.5 p-3">
+      <GlassCard translucent className={clsx("profiles-surface shrink-0 flex flex-col gap-2.5 p-3",filtersOpen && "z-50")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users aria-hidden="true" className="h-4 w-4 text-cyan-400" />
             <h1 className="text-base font-semibold">{t("profiles.title")}</h1>
-            <span className="rounded-full border border-[var(--border-glass)] px-2 py-0.5 text-xs tabular-nums" style={{ color: "var(--text-secondary)" }}>{profiles.length}</span>
+            <span className="rounded-full border border-[var(--border-glass)] px-2 py-0.5 text-xs tabular-nums" style={{ color: "var(--text-secondary)" }}>{matching.length}/{profiles.length}</span>
+            <div className="flex items-center gap-1">
+              {(["local", "downloaded"] as const).map(source => {
+                const enabled = sources.includes(source);
+                return (
+                  <button
+                    key={source}
+                    type="button"
+                    aria-pressed={enabled}
+                    onClick={() => setSources(previous => enabled ? previous.filter(value => value !== source) : [...previous, source])}
+                    className={clsx("rounded-xl border px-2.5 py-1 text-[11px] font-medium",
+                      enabled ? "border-cyan-400/50 text-cyan-200 bg-cyan-500/10" : "border-white/10")}
+                  >
+                    {source === "local" ? t("profiles.sourceLocal") : t("profiles.sourceDownloaded")}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           {!editingId && <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setVoiceDesignOpen(true)} className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/45 bg-purple-500/15 px-3.5 py-2 text-xs font-medium text-purple-200 hover:bg-purple-500/25">
@@ -848,18 +876,38 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
           </div>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex min-w-0 grow basis-40 items-center gap-2 rounded-full border border-[var(--border-glass)] bg-[var(--bg-input)] px-3 py-1.5 focus-within:border-cyan-400/60">
-            <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-400"/>
-            <input aria-label={t("profiles.searchProfiles")} placeholder={t("profiles.searchProfiles")} value={query} onChange={e=>setQuery(e.target.value)} className="w-full min-w-0 bg-transparent text-sm outline-none"/>
-          </label>
-          <div role="group" aria-label={t("profiles.filterStatus")} className="flex flex-wrap gap-1">
-            {([["all",t("models.filterAll")],["ready",t("profiles.ready")],["attention",t("profiles.needsReview")]] as const).map(([id,label])=>
-              <button key={id} type="button" aria-pressed={status===id} onClick={()=>setStatus(id)}
-                className={clsx("rounded-full border px-2.5 py-1.5 text-xs font-medium transition-colors",status===id?"border-violet-400/55 bg-violet-500/20":"border-[var(--border-glass)] bg-[var(--bg-input)] hover:border-violet-400/55")}>
-                {label}
-              </button>)}
+          <div className="relative flex-[0_1_260px] min-w-[130px]">
+            <Search aria-hidden="true" className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-muted)" }} />
+            <input
+              value={query} onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("profiles.searchProfiles")} aria-label={t("profiles.searchProfiles")}
+              className="w-full rounded-xl border pl-8 pr-8 py-1.5 text-xs outline-none"
+              style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
+            />
+            {query && (
+              <button type="button" aria-label={t("persona.clearFilters")} onClick={() => setQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 opacity-70 hover:opacity-100">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
+          <button type="button" aria-expanded={filtersOpen}
+            onClick={() => { if (!filtersOpen) setDraftFilters({ ...filters }); setFiltersOpen(!filtersOpen); }}
+            className={clsx("inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium",
+              filtersOpen || activeFilters ? "border-cyan-400/50 text-cyan-200" : "border-white/10")}>
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            {t("persona.filters")}{activeFilters > 0 && <span className="font-mono">· {activeFilters}</span>}
+          </button>
         </div>
+        {filtersOpen && (
+          <PersonaFilterPanel
+            items={filterItems}
+            draftFilters={draftFilters}
+            setDraftFilters={setDraftFilters}
+            onReset={() => { setDraftFilters({ ...DEFAULT_PERSONA_FILTERS }); setFilters({ ...DEFAULT_PERSONA_FILTERS }); }}
+            onApply={() => { setFilters({ ...draftFilters }); setFiltersOpen(false); }}
+          />
+        )}
       </GlassCard>
 
       {error && (
@@ -1179,13 +1227,25 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
       )}
 
       <div className={clsx("profiles-grid grid grid-cols-1 gap-2.5", editingId ? "pb-4" : "pb-20")}>
-        {matching.length === 0 && <GlassCard translucent className="profiles-surface col-span-full p-4 text-sm"><p role="status">{t("profiles.noProfilesMatch")}</p></GlassCard>}
+        {matching.length === 0 && (
+          <GlassCard translucent className="profiles-surface col-span-full flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+            <p role="status">{t("profiles.noProfilesMatch")}</p>
+            {(query || activeFilters > 0 || sources.length !== 2) && (
+              <button type="button" className="rounded-xl border border-white/10 px-3 py-1.5 text-xs"
+                onClick={() => {
+                  setQuery("");
+                  setSources(["local", "downloaded"]);
+                  setFilters({ ...DEFAULT_PERSONA_FILTERS });
+                  setDraftFilters({ ...DEFAULT_PERSONA_FILTERS });
+                }}>{t("persona.clearFilters")}</button>
+            )}
+          </GlassCard>
+        )}
         {matching.map((p) => {
           const active = p.id === selectedProfileId;
-          const dur = p.ref_duration_s || 0;
-          const needsAdjust = dur > RECOMMENDED_REF_MAX_S;
           const cardPreviewKey = `card-${p.id}`;
-          const statusReady = p.ready && !needsAdjust;
+          const engineInfo = catalog.find(entry => entry.kind === "tts" && entry.engine === p.engine);
+          const indicator = profileReferenceIndicator(p, engineInfo?.capabilities);
           return (
             <GlassCard translucent key={p.id} className={clsx("profiles-surface profiles-card min-w-0 w-full p-3 flex flex-col gap-2", active && "profiles-card-active")}>
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1196,40 +1256,14 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                   </span>
                   <span className="rounded-full border border-[var(--border-glass)] px-2 py-0.5 text-[10px] font-mono">{p.engine}</span>
                 </div>
-                {needsAdjust ? (
-                  <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200 flex flex-wrap items-center gap-1.5 shrink-0 max-w-[min(100%,22rem)]">
-                    <span className="inline-flex items-center gap-1 min-w-0">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                      <span className="truncate">
-                        {t("profiles.needsAdjustHint")}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => openEdit(p)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-medium hover:bg-amber-500/30 shrink-0"
-                    >
-                      {t("profiles.adjustBtn")}
-                    </button>
-                  </div>
-                ) : (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono border shrink-0 whitespace-nowrap"
-                    style={{
-                      borderColor: statusReady
-                        ? "rgba(16,185,129,0.4)"
-                        : "rgba(245,158,11,0.4)",
-                      color: statusReady ? "#34d399" : "#fbbf24",
-                    }}
-                  >
-                    {statusReady ? (
-                      <CheckCircle2 className="w-3 h-3" />
-                    ) : (
-                      <AlertTriangle className="w-3 h-3" />
-                    )}
-                    {p.ready ? t("profiles.ready") : t("profiles.notBuilt")}
-                  </span>
-                )}
+                <span
+                  role="img"
+                  aria-label={t(`profiles.${indicator.reason}`)}
+                  title={t(`profiles.${indicator.reason}`)}
+                  className={clsx("h-2.5 w-2.5 shrink-0 rounded-full self-start mt-1",
+                    indicator.color === "green" ? "bg-emerald-400" :
+                    indicator.color === "yellow" ? "bg-amber-400" : "bg-rose-400")}
+                />
               </div>
 
               <p className="text-xs line-clamp-2" style={{ color: "var(--text-secondary)" }}>
@@ -1283,7 +1317,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                   </button>
                 )}
                 <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-                  {onShareToPersona && (
+                  {onShareToPersona && profileSource(p) === "local" && (
                     <button
                       type="button"
                       onClick={() => onShareToPersona(p)}
@@ -1292,7 +1326,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                       className="inline-flex items-center justify-center rounded-xl border px-2 py-1 text-xs hover:border-purple-400/50"
                       style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }}
                     >
-                      <Share2 className="w-3 h-3" />
+                      <Share2 className="w-3 h-3" /><span className="ms-1">{t("persona.shareProfileBtn")}</span>
                     </button>
                   )}
                   <button

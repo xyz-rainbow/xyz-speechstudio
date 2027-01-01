@@ -277,13 +277,38 @@ def test_local_persona_catalog_audio_and_install(isolated_app, monkeypatch: pyte
     monkeypatch.setattr(persona_routes, "resolved_models_dir", lambda _s: prof_dir.parent / "models")
     # This fixture exercises local Persona audio, not installed Qwen artifacts.
     monkeypatch.setattr(main, "resolve_qwen_gguf", lambda _s: (prof_dir / "model.gguf", prof_dir / "tokenizer.gguf", "test-qwen"))
+    # The bundled samples are retired from discovery; no personal profiles are touched.
+    monkeypatch.setattr(persona_routes.voice_packs, "load_installed", lambda _p, *args: None)
+    empty = client.get("/api/persona/local-catalog")
+    assert empty.status_code == 200
+    assert empty.json() == {"items": [], "total": 0}
+    assert client.get("/api/persona/local-audio/alfie").status_code == 404
+    assert client.get("/api/persona/local-audio/alvaro").status_code == 404
+
+    # An independently provided local reference still supports preview and import.
+    ref = prof_dir.parent / "reference.wav"
+    ref.write_bytes(_make_wav_bytes(sr=24000, channels=1, seconds=2))
+    text = ref.with_suffix(".txt")
+    text.write_text("Test reference.", encoding="utf-8")
+    monkeypatch.setattr(persona_routes.voice_packs, "load_installed", lambda _p, *args: {
+        "voices": [
+            {"id": "xyz-ioquendo/en-GB/alfie", "name": "Alfie", "slug": "alfie",
+             "locale": "en-GB", "audio_path": str(ref), "text_path": str(text)},
+            {"id": "xyz-ioquendo/es-ES/alvaro", "name": "Alvaro", "slug": "alvaro",
+             "locale": "es-ES", "audio_path": str(ref), "text_path": str(text)},
+            {"id": "test/es-ES/reference", "name": "Test Reference", "slug": "reference",
+             "locale": "es-ES", "audio_path": str(ref), "text_path": str(text),
+             "audio_sha256": hashlib.sha256(ref.read_bytes()).hexdigest()},
+        ]
+    })
     cat = client.get("/api/persona/local-catalog")
     assert cat.status_code == 200
     items = cat.json()["items"]
-    assert len(items) >= 2
+    assert len(items) == 1
+    assert items[0]["id"] == "local:test/es-ES/reference"
     first = items[0]
     assert first["audio"]["local_path"]
-    assert first["audio"]["preview_url"] == f"/api/persona/local-audio/{first['slug']}"
+    assert first["audio"]["preview_url"] == f"/api/persona/local-audio/{first['locale']}--{first['slug']}"
 
     aud = client.get(first["audio"]["preview_url"])
     assert aud.status_code == 200 and len(aud.content) > 100

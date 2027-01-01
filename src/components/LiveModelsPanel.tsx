@@ -1,4 +1,5 @@
 import { CatalogModelCard } from "./CatalogModelCard";
+import { ModelLanguagesPill } from "./ModelLanguagesPill";
 import { liveFit, liveQuantOptions } from "../utils/liveQuants";
 import React, { useMemo } from "react";
 import { Cpu, Download, Loader2, Plus, Power, Radio, Trash2 } from "lucide-react";
@@ -304,20 +305,7 @@ export const LiveModelsPanel: React.FC<LiveModelsPanelProps> = ({
                     ? t("models.liveCapabilitiesText")
                     : t("models.liveCapabilitiesAudioOnly")}
                 </span>
-                {entry.capabilities.languages.length > 0 && (
-                  <span
-                    className="rounded-full px-2 py-0.5 text-[10px] font-mono border"
-                    style={{
-                      borderColor: "var(--border-glass)",
-                      color: "var(--text-muted)",
-                    }}
-                  >
-                    {entry.capabilities.languages.slice(0, 4).join(" · ").toUpperCase()}
-                    {entry.capabilities.languages.length > 4
-                      ? ` +${entry.capabilities.languages.length - 4}`
-                      : ""}
-                  </span>
-                )}
+                <ModelLanguagesPill languages={entry.capabilities.languages} />
               </div>
 
               {chosenQ?.speech_quality_warning && (

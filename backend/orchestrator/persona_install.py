@@ -45,6 +45,7 @@ class RemotePersonaInstallRequest(BaseModel):
     audio_format: str = "wav"
     expected_size_bytes: Optional[int] = None
     auth_header: Optional[str] = None
+    persona_metadata: Optional[profiles.PersonaProfileMetadata] = None
 
 
 class RemotePersonaInstallResult(BaseModel):
@@ -549,6 +550,8 @@ def install_remote_persona(
             engine=canonical_engine,
             ref_audio_path=str(staged_audio),
             ref_text=req.ref_text,
+            source="persona_download",
+            persona_metadata=req.persona_metadata,
         )
 
         _emit(

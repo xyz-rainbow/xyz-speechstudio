@@ -1,31 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 240" role="img" color="#1c1917">
-  <title>Flow from setup-env bootstrap to synthesis and transcription</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="780" viewBox="0 0 1120 780" role="img" aria-labelledby="flow-title flow-desc">
+  <title id="flow-title">Speech Studio — bootstrap and execution flow</title>
+  <desc id="flow-desc">A packaged install or development setup starts the same desktop shell and Python orchestrator. The shell waits for the local handshake, then settings and catalog are loaded. User-selected sources route to synthesis, transcription, Live dialogue or configured providers; results can be played, saved or displayed, and generation can be stopped.</desc>
   <style>
-    svg { color: #1c1917; }
+    svg { font-family: "Space Grotesk", "Segoe UI", Arial, sans-serif; --canvas:#f7f9fc; --surface:#ffffff; --panel:#edf3f9; --text:#1b263b; --muted:#475569; --line:#b5c3d6; --arrow:#647e9b; --cyan:#0e7490; --cyan-bg:#e6f6fa; --violet:#6d28d9; --violet-bg:#f3edff; --green:#0f766e; --green-bg:#e7f7f3; --amber:#92400e; --amber-bg:#fff4e5; }
     @media (prefers-color-scheme: dark) {
-      svg { color: #f5f5f4; }
+      svg { --canvas:#0c1220; --surface:#141e31; --panel:#101929; --text:#eef2ff; --muted:#b6c3d8; --line:#40536e; --arrow:#7e92ad; --cyan:#67d8ee; --cyan-bg:#142b38; --violet:#c4a7ff; --violet-bg:#251f40; --green:#74e1c4; --green-bg:#15332f; --amber:#f5c27b; --amber-bg:#35291f; }
     }
+    .canvas { fill:var(--canvas); stroke:var(--line); stroke-width:1; }
+    .card { fill:var(--surface); stroke:var(--line); stroke-width:1.4; }
+    .panel { fill:var(--panel); stroke:var(--line); stroke-width:1.4; }
+    .core { fill:var(--cyan-bg); stroke:var(--cyan); stroke-width:1.8; }
+    .live { fill:var(--violet-bg); stroke:var(--violet); stroke-width:1.5; }
+    .result { fill:var(--green-bg); stroke:var(--green); stroke-width:1.5; }
+    .network { fill:var(--amber-bg); stroke:var(--amber); stroke-width:1.5; }
+    .heading { fill:var(--text); font-size:30px; font-weight:700; letter-spacing:-.5px; }
+    .title { fill:var(--text); font-size:20px; font-weight:700; }
+    .label { fill:var(--muted); font-size:12px; font-weight:700; letter-spacing:1.3px; }
+    .body { fill:var(--muted); font-size:16px; }
+    .detail { fill:var(--muted); font-size:14px; }
+    .cyan { fill:var(--cyan); }
+    .purple { fill:var(--violet); }
+    .teal { fill:var(--green); }
+    .ochre { fill:var(--amber); }
+    .arrow { stroke:var(--arrow); fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; marker-end:url(#flow-arrow); }
+    .spine { stroke:var(--arrow); fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+    .arrow-fill { fill:var(--arrow); }
   </style>
-  <g fill="none" stroke="currentColor" stroke-width="2">
-    <rect x="24" y="36" width="200" height="88" rx="14"/>
-    <rect x="268" y="36" width="200" height="88" rx="14"/>
-    <rect x="512" y="36" width="200" height="88" rx="14"/>
-    <rect x="756" y="36" width="180" height="88" rx="14"/>
-    <path d="M224 80 H268"/>
-    <path d="M468 80 H512"/>
-    <path d="M712 80 H756"/>
-  </g>
-  <path d="M256 74 L268 80 L256 86" fill="currentColor"/>
-  <path d="M500 74 L512 80 L500 86" fill="currentColor"/>
-  <path d="M744 74 L756 80 L744 86" fill="currentColor"/>
-  <text x="124" y="70" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="16" font-weight="700">setup-env.ps1</text>
-  <text x="124" y="94" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="13">requirements-*.txt</text>
-  <text x="368" y="70" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="16" font-weight="700">Four venvs</text>
-  <text x="368" y="94" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="13">core qwen stt xtts</text>
-  <text x="612" y="70" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="16" font-weight="700">Load today</text>
-  <text x="612" y="94" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="13">Qwen + Whisper</text>
-  <text x="846" y="70" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="16" font-weight="700">XTTS</text>
-  <text x="846" y="94" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="13">still validating</text>
-  <text x="480" y="180" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="16">Parakeet, Moonshine, and Fish Audio stay runtime_supported false</text>
-  <text x="480" y="206" text-anchor="middle" fill="currentColor" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="14">Live captions have not been heard with real audio</text>
+  <defs>
+    <marker id="flow-arrow" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto-start-reverse"><path class="arrow-fill" d="M0 0 L9 4.5 0 9 Z"/></marker>
+  </defs>
+
+  <rect class="canvas" x=".5" y=".5" width="1119" height="779" rx="22"/>
+  <text class="heading" x="32" y="47">Speech Studio · bootstrap &amp; execution flow</text>
+  <text class="body" x="32" y="75">Packaged and development paths converge on the same orchestrator.</text>
+
+  <!-- Bootstrap alternatives -->
+  <rect class="card" x="32" y="100" width="518" height="111" rx="15"/>
+  <text class="label" x="50" y="124">01A · PACKAGED APP</text>
+  <text class="title" x="50" y="151">Launch the desktop executable</text>
+  <text class="detail" x="50" y="175">Bundled Python core · CrispASR CPU · app resources</text>
+  <text class="detail" x="50" y="196">Optional CUDA / model runtimes acquired separately</text>
+
+  <rect class="card" x="570" y="100" width="518" height="111" rx="15"/>
+  <text class="label" x="588" y="124">01B · DEVELOPMENT</text>
+  <text class="title" x="588" y="151">Install toolchain and run Tauri dev</text>
+  <text class="detail" x="588" y="175">Node / Rust · setup-env on Windows or platform setup</text>
+  <text class="detail" x="588" y="196">Windows setup: runtime/envs/core, stt and pytts</text>
+
+  <path class="arrow" d="M291 211 V247"/>
+  <path class="arrow" d="M829 211 V247"/>
+
+  <rect class="core" x="32" y="247" width="1056" height="101" rx="15"/>
+  <text class="label cyan" x="50" y="271">02 · DESKTOP STARTUP</text>
+  <text class="title" x="50" y="298">Window opens → sidecar starts → port/PID handshake</text>
+  <text class="body" x="50" y="322">Resolve packaged or development Python · load settings and local data · wait for backend readiness</text>
+  <text class="detail" x="50" y="340">If startup fails, display the error and retry; the UI does not need to wait to become visible.</text>
+
+  <path class="arrow" d="M560 348 V382"/>
+  <rect class="panel" x="32" y="382" width="1056" height="87" rx="15"/>
+  <text class="label" x="50" y="405">03 · SELECT AND VALIDATE</text>
+  <text class="title" x="50" y="431">Catalog + user selection determine the route</text>
+  <text class="detail" x="50" y="454">Models / Hub · check installed weights, supported runtime and capabilities · choose voice, language, device and source</text>
+
+  <path class="spine" d="M560 469 V488 H158 M560 488 H962"/>
+  <path class="arrow" d="M158 488 V508"/>
+  <path class="arrow" d="M426 488 V508"/>
+  <path class="arrow" d="M694 488 V508"/>
+  <path class="arrow" d="M962 488 V508"/>
+
+  <!-- Request dispatch routes -->
+  <rect class="card" x="32" y="508" width="252" height="133" rx="14"/>
+  <text class="label cyan" x="50" y="532">04A · SYNTHESIZE</text>
+  <text class="title" x="50" y="559">Text → speech</text>
+  <text class="detail" x="50" y="584">Selected local TTS runtime</text>
+  <text class="detail" x="50" y="604">Profiles / built-in voices</text>
+  <text class="detail" x="50" y="624">Chunked playback or export</text>
+
+  <rect class="card" x="300" y="508" width="252" height="133" rx="14"/>
+  <text class="label cyan" x="318" y="532">04B · TRANSCRIBE</text>
+  <text class="title" x="318" y="559">Audio → text</text>
+  <text class="detail" x="318" y="584">Files or desktop captions</text>
+  <text class="detail" x="318" y="604">Supported local STT model</text>
+  <text class="detail" x="318" y="624">Pinned / continuity paths: CPU</text>
+
+  <rect class="live" x="568" y="508" width="252" height="133" rx="14"/>
+  <text class="label purple" x="586" y="532">04C · LIVE</text>
+  <text class="title" x="586" y="559">Dialogue</text>
+  <text class="detail" x="586" y="584">Haru speech.cpp session</text>
+  <text class="detail" x="586" y="604">or Live Call STT → LLM → TTS</text>
+  <text class="detail" x="586" y="624">Selected local / endpoint sources</text>
+
+  <rect class="network" x="836" y="508" width="252" height="133" rx="14"/>
+  <text class="label ochre" x="854" y="532">04D · EXPLICIT SOURCE</text>
+  <text class="title" x="854" y="559">Provider route</text>
+  <text class="detail" x="854" y="584">TTS / STT / LLM endpoint</text>
+  <text class="detail" x="854" y="604">Ollama / LM Studio or cloud</text>
+  <text class="detail" x="854" y="624">No automatic local-to-cloud switch</text>
+
+  <path class="spine" d="M158 641 V661 H962 M426 641 V661 M694 641 V661 M962 641 V661"/>
+  <path class="arrow" d="M560 661 V679"/>
+
+  <rect class="result" x="32" y="679" width="1056" height="79" rx="15"/>
+  <text class="label teal" x="50" y="703">05 · RESULTS AND CONTROL</text>
+  <text class="title" x="50" y="729">Play / save WAV · transcript / subtitles · local history</text>
+  <text class="detail" x="50" y="749">Stop or cancel generation · eject runtimes to release resources · persistent settings and user data stay separate.</text>
 </svg>

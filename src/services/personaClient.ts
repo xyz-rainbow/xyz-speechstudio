@@ -23,6 +23,13 @@ export const DEFAULT_PERSONA_CONFIG: PersonaConfig = {
   library_url: "",
 };
 
+/** Public catalog endpoint owned by Speech Studio; never reuse an old custom auth header. */
+export const MANAGED_PERSONA_SERVER = "https://persona.rainbowtechnology.xyz";
+
+export function managedPersonaConfig(mode: PersonaConfig["source_mode"]): PersonaConfig {
+  return { source_mode: mode, library_url: mode === "remote" ? MANAGED_PERSONA_SERVER : "" };
+}
+
 export type PersonaClientErrorCode =
   | "UNCONFIGURED_URL"
   | "INVALID_URL"
@@ -531,7 +538,7 @@ export async function fetchPersonaCatalog(
   fetchImpl: typeof fetch = fetch
 ): Promise<PersonaCatalogResponse> {
   if (config.source_mode === "local_preview") {
-    const items = filterPersonas(LOCAL_PREVIEW_PERSONAS, query);
+    const items: PersonaRecord[] = []; // No synthetic cards when no library is connected.
     return {
       source_mode: "local_preview",
       server_url: null,
@@ -852,7 +859,8 @@ export async function fetchLocalBackendPersonas(
   if (!body || !Array.isArray(body.items)) return [];
   return body.items.filter(
     (x): x is PersonaRecord =>
-      Boolean(x && typeof x === "object" && typeof (x as PersonaRecord).id === "string" && (x as PersonaRecord).audio)
+      Boolean(x && typeof x === "object" && typeof (x as PersonaRecord).id === "string" && (x as PersonaRecord).audio &&
+        !["local:xyz-ioquendo/en-GB/alfie", "local:xyz-ioquendo/es-ES/alvaro"].includes((x as PersonaRecord).id))
   );
 }
 

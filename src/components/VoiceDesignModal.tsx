@@ -6,10 +6,13 @@ import {
   generateVoiceDesignPreview,
   saveVoiceDesignProfile,
   type VoiceDesignStatus,
+  VOICE_DESIGN_MODELS,
 } from "../services/voiceDesignApi";
 import type { VoiceProfile } from "../types";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
+import { StudioSelect } from "./StudioSelect";
+import "./synthesizeComposer.css";
 
 const VD_LANGUAGES = [
   "Spanish",
@@ -43,6 +46,9 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
 }) => {
   const { t } = useI18n();
   const [status, setStatus] = useState<VoiceDesignStatus | null>(null);
+  const [modelId, setModelId] = useState(VOICE_DESIGN_MODELS[0].id);
+  const selectedModel = VOICE_DESIGN_MODELS.find(m=>m.id===modelId) ?? VOICE_DESIGN_MODELS[0];
+  const modelReady = status?.model_id===selectedModel.id && status.ready;
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [instructions, setInstructions] = useState(
     "Calm, warm Spanish narrator, clear articulation, mid-low register."
@@ -69,6 +75,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
     if (!open || !baseUrl) return;
     let cancelled = false;
     setError(null);
+    setStatus(null);
     setLoadingStatus(true);
     void fetchVoiceDesignStatus(baseUrl)
       .then((s) => {
@@ -97,7 +104,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
   if (!open) return null;
 
   const handleGenerate = async () => {
-    if (!baseUrl || !instructions.trim() || !sampleText.trim()) return;
+    if (!baseUrl || !modelReady || !instructions.trim() || !sampleText.trim()) return;
     setGenerating(true);
     setError(null);
     try {
@@ -127,7 +134,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
         language,
         sample_text: sampleText.trim(),
         instructions: instructions.trim(),
-        engine: "qwen",
+        engine: selectedModel.engine,
       });
       onSaved(prof);
       onClose();
@@ -145,13 +152,13 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
       aria-modal="true"
       aria-label={t("voiceDesign.title")}
     >
-      <GlassCard className="w-full max-w-xl p-5 flex flex-col gap-3.5 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-purple-400" />
+      <GlassCard translucent className="studio-modal-surface w-full max-w-xl p-5 flex flex-col gap-3.5 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3 border-b pb-3" style={{borderColor:"var(--border-glass)"}}>
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border" style={{color:"var(--accent-primary)",backgroundColor:"var(--bg-input)",borderColor:"var(--border-glass)"}}><Sparkles className="w-4 h-4" /></span>
             <div>
-              <h3 className="text-sm font-semibold">{t("voiceDesign.title")}</h3>
-              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+              <h3 className="text-base font-semibold leading-tight" style={{color:"var(--text-primary)"}}>{t("voiceDesign.title")}</h3>
+              <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                 {t("voiceDesign.subtitle")}
               </p>
             </div>
@@ -166,29 +173,35 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
           </button>
         </div>
 
-        {loadingStatus ? (
-          <div className="flex items-center gap-2 text-xs py-2" style={{ color: "var(--text-secondary)" }}>
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span>{t("voiceDesign.checkingModel")}</span>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[12px] font-semibold" style={{color:"var(--text-primary)"}}>{t("voiceDesign.modelLabel")}</label>
+          <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
+            <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch className="w-full"
+              value={modelId} onChange={setModelId}
+              options={VOICE_DESIGN_MODELS.map(m=>({value:m.id,label:m.label,subtitle:status?.model_id===m.id ? status.quant_id ?? undefined : undefined}))}
+              ariaLabel={t("voiceDesign.modelLabel")} searchPlaceholder={t("synthesize.searchModel")} emptyLabel={t("synthesize.noSearchResults")}
+              disabled={generating || saving}
+            />
+            {loadingStatus ? (
+              <div role="status" className="flex items-center gap-2 text-xs" style={{color:"var(--text-secondary)"}}>
+                <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                <span>{t("voiceDesign.checkingModel")}</span>
+              </div>
+            ) : status && !modelReady ? (
+              <div role="status" className="min-w-0 rounded-xl border border-amber-400/30 px-2 py-1 flex flex-wrap items-center justify-between gap-1.5 text-xs" style={{backgroundColor:"var(--bg-input)",color:"var(--text-primary)"}}>
+                <span className="min-w-0 flex-1 leading-snug" title={t(status.installed ? "voiceDesign.runtimeUnavailable" : "voiceDesign.notInstalledHint")}>
+                  {t(status.installed ? "voiceDesign.runtimeUnavailableShort" : "voiceDesign.notInstalledShort")}
+                </span>
+                {onOpenModels && (
+                  <button type="button" onClick={() => { onClose(); onOpenModels(); }}
+                    className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20">
+                    {t("synthesize.installInModels")}
+                  </button>
+                )}
+              </div>
+            ) : null}
           </div>
-        ) : status && !status.ready ? (
-          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
-            <span>{t("voiceDesign.notInstalledHint")}</span>
-            {onOpenModels && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenModels();
-                }}
-                className="rounded-xl border border-amber-400/50 bg-amber-500/20 px-3 py-1 text-xs font-medium hover:bg-amber-500/30"
-              >
-                {t("synthesize.installInModels")}
-              </button>
-            )}
-          </div>
-        ) : null}
-
+        </div>
         {error && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
             {error}
@@ -196,7 +209,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
         )}
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+          <label className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
             {t("voiceDesign.instructionsLabel")}
           </label>
           <textarea
@@ -204,49 +217,38 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             placeholder={t("voiceDesign.instructionsPlaceholder")}
-            className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+            className="w-full rounded-2xl border px-3 py-2 text-[13px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+            <label className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
               {t("voiceDesign.languageLabel")}
             </label>
-            <select
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="rounded-xl border px-3 py-2 text-xs outline-none"
-              style={{
-                backgroundColor: "var(--bg-input)",
-                borderColor: "var(--border-glass)",
-                color: "var(--text-primary)",
-              }}
-            >
-              {VD_LANGUAGES.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
+            <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch className="w-full" preferBelow
+              value={language} onChange={setLanguage}
+              options={VD_LANGUAGES.map(l => ({value:l,label:l}))}
+              ariaLabel={t("voiceDesign.languageLabel")} searchPlaceholder={t("synthesize.searchLanguage")} emptyLabel={t("synthesize.noSearchResults")}
+            />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+            <label className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
               {t("voiceDesign.nameLabel")}
             </label>
             <input
               value={voiceName}
               onChange={(e) => setVoiceName(e.target.value)}
               placeholder={t("voiceDesign.namePlaceholder")}
-              className="rounded-xl border px-3 py-2 text-xs outline-none"
+              className="h-8 w-full rounded-xl border px-3 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
             />
           </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+          <label className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
             {t("voiceDesign.sampleTextLabel")}
           </label>
           <textarea
@@ -254,14 +256,14 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             value={sampleText}
             onChange={(e) => setSampleText(e.target.value)}
             placeholder={t("voiceDesign.sampleTextPlaceholder")}
-            className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+            className="w-full rounded-2xl border px-3 py-2 text-[13px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <BorderBeamButton
-            disabled={generating || !instructions.trim() || !sampleText.trim()}
+            disabled={generating || !modelReady || !instructions.trim() || !sampleText.trim()}
             onClick={handleGenerate}
           >
             {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Volume2 className="w-3.5 h-3.5" />}

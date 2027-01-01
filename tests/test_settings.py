@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -13,6 +14,7 @@ if str(ROOT) not in sys.path:
 import pytest  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
+from backend.orchestrator import config, supervisor  # noqa: E402
 from backend.orchestrator.config import (  # noqa: E402
     AppSettings,
     reject_public_bind_without_token,
@@ -33,8 +35,8 @@ def test_default_settings() -> None:
     settings = AppSettings()
     assert settings.language == "en"
     assert settings.theme == "dark"
-    assert settings.tts_device == "cpu"
-    assert settings.stt_device == "cpu"
+    assert settings.tts_device == "gpu"
+    assert settings.stt_device == "gpu"
     assert settings.tts_source == "local"
     assert settings.stt_source == "local"
     assert settings.api_endpoint_enabled is False
@@ -48,6 +50,80 @@ def test_explicit_gpu_settings_are_preserved() -> None:
     settings = AppSettings.model_validate({"tts_device": "gpu", "stt_device": "gpu"})
     assert settings.tts_device == "gpu"
     assert settings.stt_device == "gpu"
+
+
+
+@pytest.fixture
+def isolated_settings(tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(config, "SETTINGS_PATH", path)
+    monkeypatch.setattr(config, "ensure_data_dirs", lambda: None)
+    return path
+
+
+@pytest.mark.parametrize(("memory", "expected"), [
+    ((8192, 4096), "gpu"),
+    ((8192, 0), "gpu"),  # Busy VRAM is not missing hardware.
+    ((0, 0), "cpu"),
+])
+def test_initial_hardware_default_is_persisted_once(memory, expected, isolated_settings, monkeypatch):
+    calls = []
+    monkeypatch.setattr(supervisor, "query_nvidia_vram", lambda: calls.append(True) or memory)
+    loaded = config.load_settings()
+    assert (loaded.tts_device, loaded.stt_device) == (expected, expected)
+    assert (loaded.tts_source, loaded.stt_source) == ("local", "local")
+    persisted = json.loads(isolated_settings.read_text(encoding="utf-8"))
+    assert (persisted["tts_device"], persisted["stt_device"]) == (expected, expected)
+    assert config.load_settings() == loaded
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ({}, ("cpu", "cpu")),
+    ({"tts_device": "cpu", "stt_device": "gpu"}, ("cpu", "gpu")),
+    ({"tts_device": "gpu", "stt_device": "cpu"}, ("gpu", "cpu")),
+    ({"tts_device": "gpu"}, ("gpu", "cpu")),
+    ({"stt_device": "gpu"}, ("cpu", "gpu")),
+])
+def test_legacy_and_explicit_device_choices_are_not_replaced(raw, expected, isolated_settings, monkeypatch):
+    isolated_settings.write_text(json.dumps(raw), encoding="utf-8")
+    monkeypatch.setattr(supervisor, "query_nvidia_vram", lambda: pytest.fail("Existing settings must not probe"))
+    loaded = config.load_settings()
+    assert (loaded.tts_device, loaded.stt_device) == expected
+    config.save_settings(loaded)
+    assert config.load_settings() == loaded
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError("nvidia-smi"), subprocess.TimeoutExpired("nvidia-smi", 3)])
+def test_missing_or_timed_out_gpu_probe_defaults_to_cpu(error, isolated_settings, monkeypatch):
+    def unavailable(cmd, **kwargs):
+        assert cmd[0] == "nvidia-smi"
+        assert kwargs["timeout"] == 3
+        raise error
+
+    monkeypatch.setattr(supervisor.subprocess, "check_output", unavailable)
+    loaded = config.load_settings()
+    assert (loaded.tts_device, loaded.stt_device) == ("cpu", "cpu")
+
+
+def test_get_settings_api_reports_detected_gpu_and_respects_manual_toggle(isolated_settings, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.orchestrator.main import app
+
+    monkeypatch.setattr(supervisor, "query_nvidia_vram", lambda: (8192, 4096))
+    client = TestClient(app, client=("127.0.0.1", 50000))
+    initial = client.get("/api/settings")
+    assert initial.status_code == 200
+    settings = initial.json()["settings"]
+    assert (settings["tts_device"], settings["stt_device"]) == ("gpu", "gpu")
+    settings["tts_device"] = "cpu"
+    changed = client.put("/api/settings", json=settings)
+    assert changed.status_code == 200
+    monkeypatch.setattr(supervisor, "query_nvidia_vram", lambda: pytest.fail("Manual settings must not probe"))
+    loaded = client.get("/api/settings").json()["settings"]
+    assert (loaded["tts_device"], loaded["stt_device"]) == ("cpu", "gpu")
+    assert (loaded["tts_source"], loaded["stt_source"]) == ("local", "local")
+    assert not loaded["active_tts_endpoint_id"] and not loaded["active_stt_endpoint_id"]
 
 
 def test_public_bind_requires_bearer_token() -> None:

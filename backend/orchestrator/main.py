@@ -543,13 +543,18 @@ from . import persona_routes
 from . import voice_design_routes
 
 from .routes_history import router as history_router
+from .routes_reader import build_reader_router
 from .routes_updates import router as updates_router
+from .reader_store import ReaderStore
+
+_reader_store = ReaderStore(DEFAULT_TMP_DIR.parent / "reader")
 
 app.include_router(persona_routes.router)
 app.include_router(voice_design_routes.router)
 app.include_router(live_routes.router)
 app.include_router(updates_router)
 app.include_router(history_router)
+app.include_router(build_reader_router(lambda: _reader_store))
 
 
 @app.get("/health")
@@ -1810,6 +1815,8 @@ def list_tts_builtin_voices(model_id: Optional[str] = None, language: Optional[s
 
 @app.post("/api/tts/sapi5/refresh")
 def refresh_sapi5_voices():
+    if not load_settings().windows_sapi5_enabled:
+        raise HTTPException(status_code=409, detail="Windows SAPI 5 is disabled in Speech Studio.")
     from . import sapi5_engine
 
     sapi5_engine.discover_voices(force_refresh=True)

@@ -537,7 +537,11 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
     entries: list[CatalogModelEntry] = []
 
     for m in BUILTIN_MODELS:
-        installed, q_id, install_dir, is_ext, disk_mb = _detect_builtin_install(m, settings)
+        app_disabled = m["id"] == "windows-sapi5" and not settings.windows_sapi5_enabled
+        if app_disabled:
+            installed, q_id, install_dir, is_ext, disk_mb = False, None, None, False, 0
+        else:
+            installed, q_id, install_dir, is_ext, disk_mb = _detect_builtin_install(m, settings)
         installed_quants = []
         if m["engine"] == "qwen":
             installed_quants = [
@@ -574,7 +578,7 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
         rec_q = next((q for q in quants if q.recommended), quants[0] if quants else None)
         active_q = next((q for q in quants if q.id == q_id), rec_q)
         caps = capabilities_from_spec(m)
-        if m["engine"] == "sapi5":
+        if m["engine"] == "sapi5" and not app_disabled:
             from . import sapi5_engine
 
             if m["id"] == "loquendo-tts7":
@@ -597,9 +601,6 @@ def build_catalog(settings: AppSettings) -> list[CatalogModelEntry]:
         rt_supported = _runtime_supported_for_builtin(m)
         is_download_only = bool(m.get("download_only")) and not rt_supported
         avail_rt, active_rt = ([], "") if is_download_only else _runtimes_for_model(m, settings)
-        app_disabled = m["id"] == "windows-sapi5" and not settings.windows_sapi5_enabled
-        if app_disabled:
-            installed, q_id, installed_quants = False, None, []
         param_schema = default_parameter_schema_for_engine(m["engine"]) if m["kind"] in ("live", "llm") else []
         entries.append(
             CatalogModelEntry(

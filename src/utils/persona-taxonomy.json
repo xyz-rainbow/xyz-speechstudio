@@ -1,0 +1,1553 @@
+{
+  "schemaVersion": "1.2.0-candidate",
+  "locales": [
+    "es",
+    "en"
+  ],
+  "qualityGroups": [
+    {
+      "id": "timbre_texture",
+      "i18n": {
+        "es": "Timbre y textura",
+        "en": "Timbre & texture"
+      }
+    },
+    {
+      "id": "diction_rhythm",
+      "i18n": {
+        "es": "Dicción y ritmo",
+        "en": "Diction & rhythm"
+      }
+    },
+    {
+      "id": "expression_emotion",
+      "i18n": {
+        "es": "Expresión y emoción",
+        "en": "Expression & emotion"
+      }
+    },
+    {
+      "id": "personality",
+      "i18n": {
+        "es": "Personalidad",
+        "en": "Personality"
+      }
+    },
+    {
+      "id": "interpretive_style",
+      "i18n": {
+        "es": "Estilo interpretativo",
+        "en": "Interpretive style"
+      }
+    }
+  ],
+  "qualities": [
+    {
+      "id": "warm",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Cálida",
+        "en": "Warm"
+      },
+      "exact_aliases": [
+        "warm",
+        "Cálida",
+        "Warm",
+        "calida",
+        "calido",
+        "warmth",
+        "calidez",
+        "calorosa",
+        "caloroso",
+        "chaleureux",
+        "chaleureuse"
+      ],
+      "search_terms": [
+        "acolhedora"
+      ]
+    },
+    {
+      "id": "bright",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Brillante",
+        "en": "Bright"
+      },
+      "exact_aliases": [
+        "bright",
+        "Brillante",
+        "Bright",
+        "brillante"
+      ],
+      "search_terms": [
+        "luminous"
+      ]
+    },
+    {
+      "id": "deep",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Profunda",
+        "en": "Deep"
+      },
+      "exact_aliases": [
+        "deep",
+        "Profunda",
+        "Deep",
+        "profunda",
+        "grave",
+        "profundo",
+        "profonde",
+        "profond",
+        "tief",
+        "low_pitched"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "light",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Ligera",
+        "en": "Light"
+      },
+      "exact_aliases": [
+        "light",
+        "Ligera",
+        "Light",
+        "ligera",
+        "liviana"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "soft",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Suave",
+        "en": "Soft"
+      },
+      "exact_aliases": [
+        "soft",
+        "Suave",
+        "Soft",
+        "suave",
+        "gentle"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "round",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Redonda",
+        "en": "Round"
+      },
+      "exact_aliases": [
+        "round",
+        "Redonda",
+        "Round",
+        "redonda"
+      ],
+      "search_terms": [
+        "full_bodied",
+        "velvety"
+      ]
+    },
+    {
+      "id": "resonant",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Resonante",
+        "en": "Resonant"
+      },
+      "exact_aliases": [
+        "resonant",
+        "Resonante",
+        "Resonant",
+        "resonante"
+      ],
+      "search_terms": [
+        "rich"
+      ]
+    },
+    {
+      "id": "whispery",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Susurrante",
+        "en": "Whispery"
+      },
+      "exact_aliases": [
+        "whispery",
+        "Susurrante",
+        "Whispery",
+        "susurrante"
+      ],
+      "search_terms": [
+        "breathy",
+        "airy"
+      ]
+    },
+    {
+      "id": "raspy",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Rasposa",
+        "en": "Raspy"
+      },
+      "exact_aliases": [
+        "raspy",
+        "Rasposa",
+        "Raspy",
+        "rasposa",
+        "gravelly"
+      ],
+      "search_terms": [
+        "textured",
+        "husky"
+      ]
+    },
+    {
+      "id": "crystalline",
+      "group": "timbre_texture",
+      "i18n": {
+        "es": "Cristalina",
+        "en": "Crystalline"
+      },
+      "exact_aliases": [
+        "crystalline",
+        "Cristalina",
+        "Crystalline",
+        "cristalina"
+      ],
+      "search_terms": [
+        "crisp"
+      ]
+    },
+    {
+      "id": "clear",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Clara",
+        "en": "Clear"
+      },
+      "exact_aliases": [
+        "clear",
+        "Clara",
+        "Clear",
+        "clara",
+        "claro",
+        "claire",
+        "clair",
+        "klar",
+        "deutlich",
+        "crisp"
+      ],
+      "search_terms": [
+        "clean"
+      ]
+    },
+    {
+      "id": "articulate",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Articulada",
+        "en": "Articulate"
+      },
+      "exact_aliases": [
+        "articulate",
+        "Articulada",
+        "Articulate",
+        "articulada",
+        "enunciated"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "fluid",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Fluida",
+        "en": "Fluid"
+      },
+      "exact_aliases": [
+        "fluid",
+        "Fluida",
+        "Fluid",
+        "fluida"
+      ],
+      "search_terms": [
+        "smooth"
+      ]
+    },
+    {
+      "id": "measured",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Pausada",
+        "en": "Measured"
+      },
+      "exact_aliases": [
+        "measured",
+        "Pausada",
+        "Measured",
+        "pausada",
+        "unhurried",
+        "slow"
+      ],
+      "search_terms": [
+        "steady"
+      ]
+    },
+    {
+      "id": "agile",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Ágil",
+        "en": "Agile"
+      },
+      "exact_aliases": [
+        "agile",
+        "Ágil",
+        "Agile",
+        "agil"
+      ],
+      "search_terms": [
+        "brisk",
+        "nimble"
+      ]
+    },
+    {
+      "id": "rhythmic",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Rítmica",
+        "en": "Rhythmic"
+      },
+      "exact_aliases": [
+        "rhythmic",
+        "Rítmica",
+        "Rhythmic",
+        "ritmica",
+        "cadenced"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "precise",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Precisa",
+        "en": "Precise"
+      },
+      "exact_aliases": [
+        "precise",
+        "Precisa",
+        "Precise",
+        "precisa",
+        "exact"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "melodic",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Melódica",
+        "en": "Melodic"
+      },
+      "exact_aliases": [
+        "melodic",
+        "Melódica",
+        "Melodic",
+        "melodica",
+        "melodious"
+      ],
+      "search_terms": [
+        "musical"
+      ]
+    },
+    {
+      "id": "dynamic",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Dinámica",
+        "en": "Dynamic"
+      },
+      "exact_aliases": [
+        "dynamic",
+        "Dinámica",
+        "Dynamic",
+        "dinamica"
+      ],
+      "search_terms": [
+        "lively"
+      ]
+    },
+    {
+      "id": "natural",
+      "group": "diction_rhythm",
+      "i18n": {
+        "es": "Natural",
+        "en": "Natural"
+      },
+      "exact_aliases": [
+        "natural",
+        "Natural"
+      ],
+      "search_terms": [
+        "organic"
+      ]
+    },
+    {
+      "id": "expressive",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Expresiva",
+        "en": "Expressive"
+      },
+      "exact_aliases": [
+        "expressive",
+        "Expresiva",
+        "Expressive",
+        "expresiva",
+        "expressivo",
+        "expresivo",
+        "expressif",
+        "ausdrucksstark"
+      ],
+      "search_terms": [
+        "animated"
+      ]
+    },
+    {
+      "id": "cheerful",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Alegre",
+        "en": "Cheerful"
+      },
+      "exact_aliases": [
+        "cheerful",
+        "Alegre",
+        "Cheerful",
+        "alegre",
+        "happy"
+      ],
+      "search_terms": [
+        "upbeat"
+      ]
+    },
+    {
+      "id": "serene",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Serena",
+        "en": "Serene"
+      },
+      "exact_aliases": [
+        "serene",
+        "Serena",
+        "Serene",
+        "serena",
+        "calm",
+        "tranquila",
+        "sereno",
+        "tranquilo",
+        "calmo",
+        "calma",
+        "calme",
+        "ruhig",
+        "relaxed",
+        "composed"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "energetic",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Enérgica",
+        "en": "Energetic"
+      },
+      "exact_aliases": [
+        "energetic",
+        "Enérgica",
+        "Energetic",
+        "energica",
+        "enthusiastic"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "emotive",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Emotiva",
+        "en": "Emotive"
+      },
+      "exact_aliases": [
+        "emotive",
+        "Emotiva",
+        "Emotive",
+        "emotiva",
+        "emotional",
+        "heartfelt"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "dramatic",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Dramática",
+        "en": "Dramatic"
+      },
+      "exact_aliases": [
+        "dramatic",
+        "Dramática",
+        "Dramatic",
+        "dramatica"
+      ],
+      "search_terms": [
+        "cinematic"
+      ]
+    },
+    {
+      "id": "sweet",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Dulce",
+        "en": "Sweet"
+      },
+      "exact_aliases": [
+        "sweet",
+        "Dulce",
+        "Sweet",
+        "dulce",
+        "tender"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "intense",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Intensa",
+        "en": "Intense"
+      },
+      "exact_aliases": [
+        "intense",
+        "Intensa",
+        "Intense",
+        "intensa"
+      ],
+      "search_terms": [
+        "powerful"
+      ]
+    },
+    {
+      "id": "playful",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Juguetona",
+        "en": "Playful"
+      },
+      "exact_aliases": [
+        "playful",
+        "Juguetona",
+        "Playful",
+        "juguetona",
+        "quirky"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "soothing",
+      "group": "expression_emotion",
+      "i18n": {
+        "es": "Relajante",
+        "en": "Soothing"
+      },
+      "exact_aliases": [
+        "soothing",
+        "Relajante",
+        "Soothing",
+        "relajante",
+        "relaxing",
+        "calming"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "approachable",
+      "group": "personality",
+      "i18n": {
+        "es": "Cercana",
+        "en": "Approachable"
+      },
+      "exact_aliases": [
+        "approachable",
+        "Cercana",
+        "Approachable",
+        "cercana",
+        "cercano",
+        "relatable"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "friendly",
+      "group": "personality",
+      "i18n": {
+        "es": "Amigable",
+        "en": "Friendly"
+      },
+      "exact_aliases": [
+        "friendly",
+        "Amigable",
+        "Friendly",
+        "amigable",
+        "amistoso",
+        "amistosa",
+        "amigavel",
+        "freundlich"
+      ],
+      "search_terms": [
+        "welcoming"
+      ]
+    },
+    {
+      "id": "empathetic",
+      "group": "personality",
+      "i18n": {
+        "es": "Empática",
+        "en": "Empathetic"
+      },
+      "exact_aliases": [
+        "empathetic",
+        "Empática",
+        "Empathetic",
+        "empatica"
+      ],
+      "search_terms": [
+        "caring",
+        "compassionate"
+      ]
+    },
+    {
+      "id": "confident",
+      "group": "personality",
+      "i18n": {
+        "es": "Segura",
+        "en": "Confident"
+      },
+      "exact_aliases": [
+        "confident",
+        "Segura",
+        "Confident",
+        "segura",
+        "assured",
+        "seguro",
+        "confiante",
+        "selbstbewusst"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "firm",
+      "group": "personality",
+      "i18n": {
+        "es": "Firme",
+        "en": "Firm"
+      },
+      "exact_aliases": [
+        "firm",
+        "Firme",
+        "Firm",
+        "firme",
+        "decisive",
+        "assertive"
+      ],
+      "search_terms": [
+        "steady"
+      ]
+    },
+    {
+      "id": "charismatic",
+      "group": "personality",
+      "i18n": {
+        "es": "Carismática",
+        "en": "Charismatic"
+      },
+      "exact_aliases": [
+        "charismatic",
+        "Carismática",
+        "Charismatic",
+        "carismatica"
+      ],
+      "search_terms": [
+        "engaging"
+      ]
+    },
+    {
+      "id": "elegant",
+      "group": "personality",
+      "i18n": {
+        "es": "Elegante",
+        "en": "Elegant"
+      },
+      "exact_aliases": [
+        "elegant",
+        "Elegante",
+        "Elegant",
+        "elegante",
+        "classy"
+      ],
+      "search_terms": [
+        "poised",
+        "refined"
+      ]
+    },
+    {
+      "id": "sophisticated",
+      "group": "personality",
+      "i18n": {
+        "es": "Sofisticada",
+        "en": "Sophisticated"
+      },
+      "exact_aliases": [
+        "sophisticated",
+        "Sofisticada",
+        "Sophisticated",
+        "sofisticada"
+      ],
+      "search_terms": [
+        "polished"
+      ]
+    },
+    {
+      "id": "spontaneous",
+      "group": "personality",
+      "i18n": {
+        "es": "Espontánea",
+        "en": "Spontaneous"
+      },
+      "exact_aliases": [
+        "spontaneous",
+        "Espontánea",
+        "Spontaneous",
+        "espontanea"
+      ],
+      "search_terms": [
+        "casual"
+      ]
+    },
+    {
+      "id": "commanding",
+      "group": "personality",
+      "i18n": {
+        "es": "Imponente",
+        "en": "Commanding"
+      },
+      "exact_aliases": [
+        "commanding",
+        "Imponente",
+        "Commanding",
+        "imponente"
+      ],
+      "search_terms": [
+        "authoritative",
+        "autoritaria"
+      ]
+    },
+    {
+      "id": "conversational",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Conversacional",
+        "en": "Conversational"
+      },
+      "exact_aliases": [
+        "conversational",
+        "Conversacional",
+        "Conversational",
+        "conversacional",
+        "chatty"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "narrative",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Narrativa",
+        "en": "Narrative"
+      },
+      "exact_aliases": [
+        "narrative",
+        "Narrativa",
+        "Narrative",
+        "narrativa",
+        "narrative_story",
+        "narrativo",
+        "narration",
+        "narrativ",
+        "narratif",
+        "storytelling"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "professional",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Profesional",
+        "en": "Professional"
+      },
+      "exact_aliases": [
+        "professional",
+        "Profesional",
+        "Professional",
+        "profesional",
+        "profissional",
+        "professionnel",
+        "professionnelle",
+        "professionell",
+        "professionally_spoken"
+      ],
+      "search_terms": [
+        "business"
+      ]
+    },
+    {
+      "id": "persuasive",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Persuasiva",
+        "en": "Persuasive"
+      },
+      "exact_aliases": [
+        "persuasive",
+        "Persuasiva",
+        "Persuasive",
+        "persuasiva",
+        "convincing"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "authentic",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Auténtica",
+        "en": "Authentic"
+      },
+      "exact_aliases": [
+        "authentic",
+        "Auténtica",
+        "Authentic",
+        "autentica",
+        "genuine",
+        "sincere"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "versatile",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Versátil",
+        "en": "Versatile"
+      },
+      "exact_aliases": [
+        "versatile",
+        "Versátil",
+        "Versatile",
+        "versatil",
+        "adaptable",
+        "polyvalent",
+        "polyvalente"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "intimate",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Íntima",
+        "en": "Intimate"
+      },
+      "exact_aliases": [
+        "intimate",
+        "Íntima",
+        "Intimate",
+        "intima"
+      ],
+      "search_terms": [
+        "close_mic"
+      ]
+    },
+    {
+      "id": "theatrical",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Teatral",
+        "en": "Theatrical"
+      },
+      "exact_aliases": [
+        "theatrical",
+        "Teatral",
+        "Theatrical",
+        "teatral"
+      ],
+      "search_terms": [
+        "stage"
+      ]
+    },
+    {
+      "id": "formal",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Formal",
+        "en": "Formal"
+      },
+      "exact_aliases": [
+        "formal",
+        "Formal"
+      ],
+      "search_terms": [
+        "solemn",
+        "serious"
+      ]
+    },
+    {
+      "id": "humorous",
+      "group": "interpretive_style",
+      "i18n": {
+        "es": "Humorística",
+        "en": "Humorous"
+      },
+      "exact_aliases": [
+        "humorous",
+        "Humorística",
+        "Humorous",
+        "humoristica",
+        "comedic"
+      ],
+      "search_terms": [
+        "witty"
+      ]
+    }
+  ],
+  "useCaseGroups": [
+    {
+      "id": "narration_media",
+      "i18n": {
+        "es": "Narración y medios",
+        "en": "Narration & media"
+      }
+    },
+    {
+      "id": "audiovisual",
+      "i18n": {
+        "es": "Audiovisual",
+        "en": "Audiovisual"
+      }
+    },
+    {
+      "id": "interactive_entertainment",
+      "i18n": {
+        "es": "Entretenimiento y directo",
+        "en": "Entertainment & live"
+      }
+    },
+    {
+      "id": "commercial_communication",
+      "i18n": {
+        "es": "Comunicación y marca",
+        "en": "Communication & brand"
+      }
+    },
+    {
+      "id": "education_conversation",
+      "i18n": {
+        "es": "Educación y conversación",
+        "en": "Education & conversation"
+      }
+    },
+    {
+      "id": "creation_accessibility",
+      "i18n": {
+        "es": "Creación, bienestar y accesibilidad",
+        "en": "Creation, wellness & accessibility"
+      }
+    }
+  ],
+  "useCases": [
+    {
+      "id": "audiobooks",
+      "group": "narration_media",
+      "i18n": {
+        "es": "Audiolibros",
+        "en": "Audiobooks"
+      },
+      "exact_aliases": [
+        "audiobooks",
+        "Audiolibros",
+        "Audiobooks",
+        "audiobook_narration",
+        "audiobook",
+        "thriller_audiobook",
+        "fantasy_audiobook"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "stories",
+      "group": "narration_media",
+      "i18n": {
+        "es": "Historias",
+        "en": "Stories"
+      },
+      "exact_aliases": [
+        "stories",
+        "Historias",
+        "Stories",
+        "bedtime_story",
+        "children_story",
+        "horror_story",
+        "storytelling",
+        "narrative_story",
+        "mystery_story",
+        "children_storytelling",
+        "immersive_storytelling"
+      ],
+      "search_terms": [
+        "fiction"
+      ]
+    },
+    {
+      "id": "documentary",
+      "group": "narration_media",
+      "i18n": {
+        "es": "Documental",
+        "en": "Documentary"
+      },
+      "exact_aliases": [
+        "documentary",
+        "Documental",
+        "Documentary",
+        "documentary_narration",
+        "documentary_voiceover",
+        "youtube_documentary"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "news",
+      "group": "narration_media",
+      "i18n": {
+        "es": "Noticias",
+        "en": "News"
+      },
+      "exact_aliases": [
+        "news",
+        "Noticias",
+        "News",
+        "news_broadcast",
+        "news_report",
+        "news_anchor",
+        "breaking_news",
+        "news_reading"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "radio",
+      "group": "narration_media",
+      "i18n": {
+        "es": "Radio",
+        "en": "Radio"
+      },
+      "exact_aliases": [
+        "radio",
+        "Radio",
+        "radio_hosting",
+        "radio_host"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "podcast",
+      "group": "audiovisual",
+      "i18n": {
+        "es": "Podcast",
+        "en": "Podcast"
+      },
+      "exact_aliases": [
+        "podcast",
+        "Podcast",
+        "podcast_hosting",
+        "podcast_host",
+        "podcast_intro",
+        "true_crime_podcast",
+        "podcasts",
+        "podcast_narration"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "dubbing",
+      "group": "audiovisual",
+      "i18n": {
+        "es": "Doblaje",
+        "en": "Dubbing"
+      },
+      "exact_aliases": [
+        "dubbing",
+        "Doblaje",
+        "Dubbing",
+        "anime_dubbing"
+      ],
+      "search_terms": [
+        "voice_over",
+        "localization"
+      ]
+    },
+    {
+      "id": "animation",
+      "group": "audiovisual",
+      "i18n": {
+        "es": "Animación",
+        "en": "Animation"
+      },
+      "exact_aliases": [
+        "animation",
+        "Animación",
+        "Animation",
+        "cartoons",
+        "anime",
+        "character_animation",
+        "characters_animation"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "cinema",
+      "group": "audiovisual",
+      "i18n": {
+        "es": "Cine",
+        "en": "Cinema"
+      },
+      "exact_aliases": [
+        "cinema",
+        "Cine",
+        "Cinema"
+      ],
+      "search_terms": [
+        "film",
+        "movies"
+      ]
+    },
+    {
+      "id": "explainer_video",
+      "group": "audiovisual",
+      "i18n": {
+        "es": "Vídeos explicativos",
+        "en": "Explainer videos"
+      },
+      "exact_aliases": [
+        "explainer_video",
+        "Vídeos explicativos",
+        "Explainer videos",
+        "explainer"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "trailers",
+      "group": "audiovisual",
+      "i18n": {
+        "es": "Tráileres",
+        "en": "Trailers"
+      },
+      "exact_aliases": [
+        "trailers",
+        "Tráileres",
+        "Trailers",
+        "movie_trailers",
+        "trailer",
+        "movie_trailer"
+      ],
+      "search_terms": [
+        "teasers"
+      ]
+    },
+    {
+      "id": "characters",
+      "group": "interactive_entertainment",
+      "i18n": {
+        "es": "Personajes",
+        "en": "Characters"
+      },
+      "exact_aliases": [
+        "characters",
+        "Personajes",
+        "Characters",
+        "character_voices",
+        "character",
+        "character_voice",
+        "character_acting",
+        "character_dialogue",
+        "anime_character"
+      ],
+      "search_terms": [
+        "roleplay"
+      ]
+    },
+    {
+      "id": "gaming",
+      "group": "interactive_entertainment",
+      "i18n": {
+        "es": "Videojuegos",
+        "en": "Video games"
+      },
+      "exact_aliases": [
+        "gaming",
+        "Videojuegos",
+        "Video games",
+        "video_games",
+        "video_game",
+        "game_npc",
+        "game_character",
+        "game"
+      ],
+      "search_terms": [
+        "npc"
+      ]
+    },
+    {
+      "id": "streaming",
+      "group": "interactive_entertainment",
+      "i18n": {
+        "es": "Streaming",
+        "en": "Streaming"
+      },
+      "exact_aliases": [
+        "streaming",
+        "Streaming",
+        "live_stream"
+      ],
+      "search_terms": [
+        "alerts"
+      ]
+    },
+    {
+      "id": "social_media",
+      "group": "interactive_entertainment",
+      "i18n": {
+        "es": "Redes sociales",
+        "en": "Social media"
+      },
+      "exact_aliases": [
+        "social_media",
+        "Redes sociales",
+        "Social media",
+        "vlog",
+        "vlogs",
+        "social_media_content",
+        "youtube",
+        "youtube_content",
+        "youtube_video",
+        "casual_vlog",
+        "reels",
+        "shorts"
+      ],
+      "search_terms": [
+        "tiktok"
+      ]
+    },
+    {
+      "id": "advertising",
+      "group": "commercial_communication",
+      "i18n": {
+        "es": "Publicidad",
+        "en": "Advertising"
+      },
+      "exact_aliases": [
+        "advertising",
+        "Publicidad",
+        "Advertising",
+        "commercials",
+        "ads",
+        "commercial",
+        "advertisement",
+        "tv_commercial",
+        "promo",
+        "promotional",
+        "promotion",
+        "promotional_content",
+        "brand_narration",
+        "marketing"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "corporate",
+      "group": "commercial_communication",
+      "i18n": {
+        "es": "Corporativo",
+        "en": "Corporate"
+      },
+      "exact_aliases": [
+        "corporate",
+        "Corporativo",
+        "Corporate",
+        "business_presentations",
+        "corporate_video",
+        "corporate_presentation",
+        "corporate_training",
+        "business_presentation",
+        "corporate_narration",
+        "institutional_video"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "customer_support",
+      "group": "commercial_communication",
+      "i18n": {
+        "es": "Atención al cliente",
+        "en": "Customer support"
+      },
+      "exact_aliases": [
+        "customer_support",
+        "Atención al cliente",
+        "Customer support",
+        "helpdesk",
+        "customer_service",
+        "customer_care"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "telephony",
+      "group": "commercial_communication",
+      "i18n": {
+        "es": "Telefonía",
+        "en": "Telephony"
+      },
+      "exact_aliases": [
+        "telephony",
+        "Telefonía",
+        "Telephony",
+        "ivr",
+        "call_center"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "audio_guides",
+      "group": "commercial_communication",
+      "i18n": {
+        "es": "Audioguías",
+        "en": "Audio guides"
+      },
+      "exact_aliases": [
+        "audio_guides",
+        "Audioguías",
+        "Audio guides",
+        "museum_guide"
+      ],
+      "search_terms": [
+        "tourism"
+      ]
+    },
+    {
+      "id": "announcements",
+      "group": "commercial_communication",
+      "i18n": {
+        "es": "Avisos",
+        "en": "Announcements"
+      },
+      "exact_aliases": [
+        "announcements",
+        "Avisos",
+        "Announcements",
+        "pa_system",
+        "announcement",
+        "public_address"
+      ],
+      "search_terms": [
+        "notifications"
+      ]
+    },
+    {
+      "id": "education",
+      "group": "education_conversation",
+      "i18n": {
+        "es": "Educación",
+        "en": "Education"
+      },
+      "exact_aliases": [
+        "education",
+        "Educación",
+        "Education",
+        "e_learning_course",
+        "e_learning",
+        "educational",
+        "educational_content",
+        "online_course",
+        "lecture",
+        "elearning",
+        "informative_educational",
+        "educational_video",
+        "language_learning",
+        "instructional"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "tutorials",
+      "group": "education_conversation",
+      "i18n": {
+        "es": "Tutoriales",
+        "en": "Tutorials"
+      },
+      "exact_aliases": [
+        "tutorials",
+        "Tutoriales",
+        "Tutorials",
+        "how_to",
+        "walkthrough",
+        "tutorial",
+        "instructional_video"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "conversation",
+      "group": "education_conversation",
+      "i18n": {
+        "es": "Conversación",
+        "en": "Conversation"
+      },
+      "exact_aliases": [
+        "conversation",
+        "Conversación",
+        "Conversation",
+        "dialogue",
+        "chat",
+        "conversational",
+        "casual_chat",
+        "casual_conversation"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "assistants",
+      "group": "education_conversation",
+      "i18n": {
+        "es": "Asistentes",
+        "en": "Assistants"
+      },
+      "exact_aliases": [
+        "assistants",
+        "Asistentes",
+        "Assistants",
+        "voice_assistant",
+        "ai_agent",
+        "assistant",
+        "virtual_assistant",
+        "conversational_ai",
+        "voice_agent",
+        "chatbot"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "relaxation",
+      "group": "creation_accessibility",
+      "i18n": {
+        "es": "Relajación",
+        "en": "Relaxation"
+      },
+      "exact_aliases": [
+        "relaxation",
+        "Relajación",
+        "Relaxation",
+        "sleep"
+      ],
+      "search_terms": [
+        "sleep_stories",
+        "ambient"
+      ]
+    },
+    {
+      "id": "meditation",
+      "group": "creation_accessibility",
+      "i18n": {
+        "es": "Meditación",
+        "en": "Meditation"
+      },
+      "exact_aliases": [
+        "meditation",
+        "Meditación",
+        "Meditation",
+        "mindfulness",
+        "guided_meditation",
+        "meditation_guide"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "asmr",
+      "group": "creation_accessibility",
+      "i18n": {
+        "es": "ASMR",
+        "en": "ASMR"
+      },
+      "exact_aliases": [
+        "asmr",
+        "ASMR",
+        "whisper_asmr"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "poetry",
+      "group": "creation_accessibility",
+      "i18n": {
+        "es": "Poesía",
+        "en": "Poetry"
+      },
+      "exact_aliases": [
+        "poetry",
+        "Poesía",
+        "Poetry",
+        "spoken_word"
+      ],
+      "search_terms": []
+    },
+    {
+      "id": "assistive_reading",
+      "group": "creation_accessibility",
+      "i18n": {
+        "es": "Lectores de pantalla y documentos",
+        "en": "Screen & document reading"
+      },
+      "exact_aliases": [
+        "assistive_reading",
+        "Lectores de pantalla y documentos",
+        "Screen & document reading",
+        "screen_reader",
+        "document_reading"
+      ],
+      "search_terms": [
+        "accessibility"
+      ]
+    }
+  ]
+}
