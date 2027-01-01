@@ -68,6 +68,7 @@ def test_install_remote_persona_success_and_preserves_original(isolated_profiles
         sha256=digest,
         audio_format="wav",
         expected_size_bytes=len(wav_bytes),
+        persona_metadata=profiles.PersonaProfileMetadata(locale="es-ES", gender="male", tags=["Warm"], use_cases=["audiobooks"]),
     )
 
     res = persona_install.install_remote_persona(
@@ -81,6 +82,11 @@ def test_install_remote_persona_success_and_preserves_original(isolated_profiles
     assert res.sha256 == digest
     assert res.size_bytes == len(wav_bytes)
     assert res.name_disambiguated is False
+    assert res.profile.source == "persona_download"
+    assert res.profile.persona_metadata is not None
+    assert res.profile.persona_metadata.locale == "es-ES"
+    assert res.profile.persona_metadata.tags == ["Warm"]
+    assert profiles.list_profiles()[0].persona_metadata == res.profile.persona_metadata
     assert res.profile.name == "Álvaro Remoto"
     assert Path(res.profile.ref_original_path).is_file()
     assert hashlib.sha256(Path(res.profile.ref_original_path).read_bytes()).hexdigest() == digest

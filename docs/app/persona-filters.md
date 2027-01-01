@@ -1,29 +1,19 @@
-# Persona — Filtros de catálogo
+# Persona y Perfiles — filtros de catálogo
 
-## Diseño
+## Diseño compartido
+Persona y Voice Profiles reutilizan PersonaFilterPanel: búsqueda compacta, ocho controles de cuatro columnas (dos en espacios estrechos), menús coherentes, botón Filters, Reset y Apply. Persona: Official/Community independientes y Online/Local. Voice Profiles: Local/Downloaded independientes; el indicador circular verde/amarillo/rojo refleja preparación de referencia y requisitos del motor, no calidad acústica medida. Share Profile se inicia solo desde perfiles locales, sujeto a consentimiento; no se ofrece para referencias marcadas como descargadas.
 
-- Búsqueda compacta por nombre, descripción, autor, idioma, región y etiquetas originales.
-- Oficial y Comunidad son controles independientes; ambos activos muestran todo, ninguno activo no muestra registros.
-- Panel Filtros con Aplicar, Restablecer y contador de selecciones activas.
-- Biblioteca en línea y biblioteca local conservan el mismo esquema, sin una URL ni cabeceras introducidas por el usuario.
+## Filtros
+- Language, Region, Accent: dependientes y dinámicos, con metadatos declarados; región sin código regional se considera sin especificar.
+- Gender: female, male, neutral, androgynous.
+- Vocal Age: child, teen, young, adult, middle_aged, mature.
+- Vocal Quality: 50 categorías en cinco grupos.
+- Use Case: 30 categorías en seis grupos.
+- Sort: nombre ascendente/descendente, más recientes, audio más corto.
+- Any no filtra; Unspecified selecciona registros sin valor clasificado. Para Sort, Any usa orden alfabético por defecto y Unspecified conserva el orden original.
 
-## Taxonomía
+La taxonomía canónica src/utils/persona-taxonomy.json reúne IDs estables, traducciones ES/EN, alias exactos y términos ambiguos de búsqueda. Cualidades y usos permiten OR dentro de la dimensión; las ocho dimensiones se combinan con AND. Menús agrupados con búsqueda y recuentos en los datos recibidos. Categorías con cero coincidencias se ocultan si hay registros disponibles; se conservan en el esquema.
 
-| Dimensión | Valores |
-|---|---|
-| Idioma | Código principal BCP47, etiqueta localizada; dinámico |
-| Región | Locale específico, dinámico y dependiente del idioma |
-| Acento | Metadato declarado, dinámico y dependiente del idioma |
-| Género | female, male, neutral |
-| Edad vocal | young, adult, middle_aged, mature |
-| Cualidad | warm, natural, clear, calm, professional, friendly, deep, expressive, confident, energetic, soft, conversational, narrative, elegant, authoritative, persuasive, cheerful, dramatic, versatile, textured |
-| Uso | audiobook, podcast, documentary, education, conversation, advertising, social, corporate, characters, relaxation, news |
-| Orden | name_asc, name_desc, newest, duration |
+Los nuevos perfiles descargados guardan source=persona_download y los metadatos de facetas declarados. Los perfiles antiguos sin marca se tratan como Local sin atribuirles procedencia o cualidades desconocidas. El catálogo remoto y la publicación no se activarán hasta disponer de infraestructura y autorización.
 
-Claves estables e independientes del idioma; los textos de las categorías controladas se localizan en el sistema i18n. Idiomas y regiones se muestran mediante Intl.DisplayNames. Las etiquetas libres de los autores se conservan; aliases explícitos agrupan formatos y sinónimos reconocidos sin inventar atributos para voces sin metadatos.
-
-Las dimensiones se combinan con AND y los dos orígenes con OR. Las variantes regionales se conservan aunque se agrupen por idioma. Los campos opcionales gender, accent y useCases siguen siendo opcionales en registros antiguos.
-
-La duración como filtro, compatibilidad del motor, instalación, favoritos, popularidad y licencia son ampliaciones futuras que requieren datos verificables. No debe inferirse edad, género o identidad de una voz por su nombre, ni tratar etiquetas descriptivas como mediciones acústicas.
-
-La implementación actual filtra los registros recibidos por el cliente. Antes de activar la biblioteca pública se requiere paginación y facetas globales en el servidor (no contar solo la primera página), y verificar permisos de publicación y descarga.
+La internacionalización completa de la app (16 locales previstos, RTL árabe) es una fase separada; no confundir idioma de interfaz con idioma del motor. El filtrado actual opera en los registros recibidos: antes de activar la biblioteca pública se requiere paginación y facetas globales del servidor. No se distribuyen referencias sin derechos verificados.

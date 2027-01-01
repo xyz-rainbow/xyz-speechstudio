@@ -166,6 +166,7 @@ export interface PersonaRemoteInstallRequest {
   audio_format: PersonaAudioSpec["format"];
   expected_size_bytes?: number;
   auth_header?: string;
+  persona_metadata?: NonNullable<VoiceProfile["persona_metadata"]>;
 }
 
 export interface PersonaRemoteInstallResponse {

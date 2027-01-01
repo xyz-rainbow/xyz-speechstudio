@@ -137,6 +137,7 @@ export interface VoiceProfile {
   ready: boolean;
   /** "voice_design" when created via Personalizada (Qwen VoiceDesign). */
   source?: string;
+  persona_metadata?: { locale?: string; gender?: string; accent?: string; tags?: string[]; use_cases?: string[] } | null;
   /** CrispASR --instruct text for VoiceDesign synthesis. */
   design_instruct?: string;
   /** Soft multi-engine assets (adapted WAVs, etc.). */

@@ -6,9 +6,9 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .audio_adaptation import (
     adapt_audio_for_engine,
@@ -38,6 +38,14 @@ INLINE_CLONE_ENGINES = frozenset({
 })
 
 
+class PersonaProfileMetadata(BaseModel):
+    locale: str = Field(default="", max_length=64)
+    gender: str = Field(default="", max_length=64)
+    accent: str = Field(default="", max_length=128)
+    tags: list[Annotated[str, Field(max_length=128)]] = Field(default_factory=list, max_length=128)
+    use_cases: list[Annotated[str, Field(max_length=128)]] = Field(default_factory=list, max_length=128)
+
+
 class VoiceProfile(BaseModel):
     id: str
     name: str
@@ -57,6 +65,7 @@ class VoiceProfile(BaseModel):
     # "voice_design" = created via Personalizada (Qwen VoiceDesign --instruct); empty = clone/upload.
     source: str = ""
     design_instruct: str = ""
+    persona_metadata: Optional[PersonaProfileMetadata] = None
     # Soft SpeakerProfile multi-engine fields (Fase 6 datos). Populated lazily.
     assets: list[dict] = []
     ready_for: dict[str, bool] = {}
@@ -229,6 +238,7 @@ def create_profile(
     ref_text: str = "",
     source: str = "",
     design_instruct: str = "",
+    persona_metadata: Optional[PersonaProfileMetadata] = None,
 ) -> VoiceProfile:
     profiles = _read_all()
     base_id = _slugify(name)
@@ -275,6 +285,7 @@ def create_profile(
         rvq_path=str(pdir / "voice.rvq"),
         ready=_is_inline_clone_ready((engine or "").strip(), stored_audio),
         source=(source or "").strip(),
+        persona_metadata=persona_metadata,
         design_instruct=(design_instruct or "").strip(),
         assets=[],
         ready_for={},

@@ -15,7 +15,6 @@ import {
   Search,
   ShieldCheck,
   Trash2,
-  UploadCloud,
   X,
   XCircle,
 } from "lucide-react";
@@ -50,11 +49,12 @@ import type {
   PersonaPublishDraft,
   PersonaRecord,
 } from "../types/persona";
-import { DEFAULT_PERSONA_FILTERS, filterPersonaRecords, languageKey, languageName, normalizeFacet, QUALITIES, USE_CASES } from "../utils/personaFilters";
+import { DEFAULT_PERSONA_FILTERS, filterPersonaRecords, activePersonaFilterCount } from "../utils/personaFilters";
 import type { PersonaFilters } from "../utils/personaFilters";
 import { evaluatePersonaAgainstCatalog } from "../utils/personaCompatibility";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
+import { PersonaFilterPanel } from "./PersonaFilterPanel";
 import "./persona-surface.css";
 
 interface PersonaViewProps {
@@ -142,7 +142,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
   onConsumeInitialPublishProfile,
   notificationsEnabled,
 }) => {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
 
   const [config, setConfig] = useState<PersonaConfig>(() => managedPersonaConfig("remote"));
 
@@ -239,6 +239,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
   };
 
   const prefillFromVoiceProfile = useCallback((profile: VoiceProfile) => {
+    if (profile.source === "persona_download") return;
     setPublishDraft({
       name: profile.name,
       language: profile.language || "Spanish",
@@ -259,33 +260,14 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!initialPublishProfile) return;
+    if (!initialPublishProfile || initialPublishProfile.source === "persona_download") return;
     prefillFromVoiceProfile(initialPublishProfile);
     setPublishOpen(true);
     onConsumeInitialPublishProfile?.();
   }, [initialPublishProfile, onConsumeInitialPublishProfile, prefillFromVoiceProfile]);
 
-  const availableLanguages = useMemo(() =>
-    [...new Set(items.map(languageKey).filter(Boolean))].sort((a,b) => languageName(a,lang).localeCompare(languageName(b,lang))),
-    [items, lang]);
-  const languageItems = useMemo(() => items.filter(item => !draftFilters.language || languageKey(item) === draftFilters.language), [items, draftFilters.language]);
-  const availableLocales = useMemo(() => [...new Set(languageItems.map(item => item.locale).filter(Boolean))].sort(), [languageItems]);
-  const availableAccents = useMemo(() => [...new Set(languageItems.map(item => normalizeFacet(item.accent ?? "")).filter(Boolean))].sort(), [languageItems]);
-  const activeFilters = Object.entries(filters).filter(([key, value]) => value !== DEFAULT_PERSONA_FILTERS[key as keyof PersonaFilters]).length;
+  const activeFilters = activePersonaFilterCount(filters);
   const filteredItems = useMemo(() => filterPersonaRecords(items, origins, search, filters), [items, origins, search, filters]);
-  const filterSelect = (key: keyof PersonaFilters, options: { value: string; label: string }[]) => (
-    <label key={key} className="flex flex-col gap-1 min-w-0">
-      <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>{t(`persona.filter_${key}`)}</span>
-      <select value={draftFilters[key]} onChange={event => {
-        const value = event.target.value;
-        setDraftFilters(previous => ({ ...previous, [key]: value, ...(key === "language" ? { locale: "", accent: "" } : {}) }));
-      }} className="rounded-xl border px-2.5 py-1.5 text-xs outline-none min-w-0" style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)", color: "var(--text-primary)" }}>
-        {key !== "sort" && <option value="">{t("persona.filterAny")}</option>}
-        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
-    </label>
-  );
-  const localizedOptions = (values: string[]) => values.map(value => ({ value, label: t(`persona.facet_${value}`) }));
 
   const mapInstallError = useCallback(
     (err: unknown): string => {
@@ -407,6 +389,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
           language: persona.language || "Spanish",
           engine: installedClone.engine,
           ref_text: persona.ref_text,
+          persona_metadata: {locale:persona.locale,gender:persona.gender,accent:persona.accent,tags:persona.tags,use_cases:persona.useCases},
           library_url: config.library_url,
           download_url: persona.audio.download_url,
           sha256: persona.audio.sha256,
@@ -529,7 +512,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
 
   return (
     <div className="persona-frame flex flex-col gap-2.5 pb-4">
-      <GlassCard translucent className="persona-surface persona-toolbar p-3 flex flex-col gap-2.5">
+      <GlassCard translucent className={clsx("persona-surface persona-toolbar p-3 flex flex-col gap-2.5",filtersOpen && "z-50")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Compass className="w-4 h-4 persona-mark shrink-0" />
@@ -565,14 +548,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
             >
               <RefreshCw className={clsx("w-3.5 h-3.5", loading && "animate-spin")} />
             </button>
-            <button
-              type="button"
-              onClick={() => setPublishOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-purple-400/50 bg-purple-500/15 px-3 py-1.5 text-xs font-medium text-purple-200 hover:bg-purple-500/25"
-            >
-              <UploadCloud className="w-3.5 h-3.5" />
-              {t("persona.shareProfileBtn")}
-            </button>
+
           </div>
         </div>
 
@@ -630,24 +606,10 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
             })}
           </div>
         </div>
-        {filtersOpen && (
-          <div className="rounded-2xl border p-3 flex flex-col gap-3" style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }} aria-label={t("persona.filters")}>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-              {filterSelect("language", availableLanguages.map(value => ({ value, label: languageName(value, lang) })))}
-              {filterSelect("locale", availableLocales.map(value => ({ value, label: languageName(value, lang) })))}
-              {filterSelect("accent", availableAccents.map(value => ({ value, label: value })))}
-              {filterSelect("gender", localizedOptions(["female", "male", "neutral"]))}
-              {filterSelect("age", localizedOptions(["young","adult","middle_aged","mature"]))}
-              {filterSelect("quality", localizedOptions(Object.keys(QUALITIES)))}
-              {filterSelect("useCase", localizedOptions(Object.keys(USE_CASES)))}
-              {filterSelect("sort", localizedOptions(["name_asc","name_desc","newest","duration"]))}
-            </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => { setDraftFilters({...DEFAULT_PERSONA_FILTERS}); setFilters({...DEFAULT_PERSONA_FILTERS}); }} className="rounded-xl border border-white/10 px-3 py-1.5 text-xs">{t("persona.filterReset")}</button>
-              <button type="button" onClick={() => {setFilters({...draftFilters}); setFiltersOpen(false);}} className="rounded-xl border border-cyan-400/50 bg-cyan-500/10 px-3 py-1.5 text-xs text-cyan-200">{t("persona.filterApply")}</button>
-            </div>
-          </div>
-        )}
+        {filtersOpen && <PersonaFilterPanel items={items.filter(item=>origins.includes(item.origin))}
+          draftFilters={draftFilters} setDraftFilters={setDraftFilters}
+          onReset={()=>{ setDraftFilters({...DEFAULT_PERSONA_FILTERS}); setFilters({...DEFAULT_PERSONA_FILTERS}); }}
+          onApply={()=>{setFilters({...draftFilters}); setFiltersOpen(false);}} />}
       </GlassCard>
 
       {notice && (
@@ -1180,7 +1142,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
               <span>{t("persona.publishBackendBoundaryNotice")}</span>
             </div>
 
-            {profiles.length > 0 && (
+            {profiles.some(p=>p.source !== "persona_download") && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span style={{ color: "var(--text-secondary)" }}>
                   {t("persona.prefillFromProfile")}:
@@ -1188,7 +1150,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                 <select
                   value={publishDraft.source_profile_id || ""}
                   onChange={(e) => {
-                    const prof = profiles.find((p) => p.id === e.target.value);
+                    const prof = profiles.find((p) => p.id === e.target.value && p.source !== "persona_download");
                     if (prof) prefillFromVoiceProfile(prof);
                   }}
                   className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
@@ -1199,7 +1161,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
                   }}
                 >
                   <option value="">{t("persona.chooseLocalProfile")}</option>
-                  {profiles.map((p) => (
+                  {profiles.filter(p=>p.source !== "persona_download").map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name} ({p.engine} · {p.language})
                     </option>

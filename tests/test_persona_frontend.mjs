@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { DEFAULT_PERSONA_FILTERS, filterPersonaRecords, languageKey, languageName, QUALITIES, USE_CASES } from "../src/utils/personaFilters.ts";
+import { DEFAULT_PERSONA_FILTERS, filterPersonaRecords, languageKey, languageName, QUALITIES, USE_CASES, UNSPECIFIED, qualityIds, useCaseIds, regionKey, accentKey, activePersonaFilterCount } from "../src/utils/personaFilters.ts";
 import crypto from "node:crypto";
 import http from "node:http";
 import test from "node:test";
@@ -635,7 +635,7 @@ test("persona catalog filters independently select origins and preserve language
   const rows = [
     { ...base, id: "official", name: "Álvaro", language: "es", locale: "es-PE", origin: "prebuilt", gender: "male", accent: "peruvian", tags: ["Cálido","MiddleAged"], useCases: ["audiobook_narration"] },
     { ...base, id: "community", name: "Amelia", language: "Spanish", locale: "es-MX", origin: "shared", gender: "female", accent: "mexican", tags: ["warm","middle_aged"], useCases: ["podcast_hosting"] },
-    { ...base, id: "portuguese", name: "Mariana", language: "pt", locale: "pt-BR", origin: "shared", gender: "female", accent: "brazilian", tags: ["acolhedora"], useCases: ["podcast"] },
+    { ...base, id: "portuguese", name: "Mariana", language: "pt", locale: "pt-BR", origin: "shared", gender: "female", accent: "brazilian", tags: ["calorosa"], useCases: ["podcast"] },
     { ...base, id: "zh", name: "Zhi", language: "cmn", locale: "cmn-TW", origin: "prebuilt", tags: ["Professional"], useCases: ["education"] },
   ];
   const origins = ["prebuilt","shared"];
@@ -644,12 +644,37 @@ test("persona catalog filters independently select origins and preserve language
   assert.deepEqual(run([]),[]);
   assert.deepEqual(new Set(run(["prebuilt"])), new Set(["official","zh"]));
   assert.deepEqual(new Set(run(["shared"])), new Set(["community","portuguese"]));
-  assert.deepEqual(new Set(run(origins,"",{language:"es",quality:"warm",age:"middle_aged"})), new Set(["official","community"]));
-  assert.deepEqual(run(origins,"",{language:"es",locale:"es-PE",accent:"peruvian",gender:"male",useCase:"audiobook"}),["official"]);
+  assert.deepEqual(new Set(run(origins,"",{language:"es",quality:["warm"],age:"middle_aged"})), new Set(["official","community"]));
+  assert.deepEqual(run(origins,"",{language:"es",locale:"es-PE",accent:"peruvian",gender:"male",useCase:["audiobooks"]}),["official"]);
   assert.deepEqual(run(origins,"alvaro"),["official"]);
-  assert.deepEqual(run(origins,"",{language:"pt",quality:"warm"}),["portuguese"]);
+  assert.deepEqual(run(origins,"",{language:"pt",quality:["warm"]}),["portuguese"]);
   assert.equal(languageKey(rows[3]),"zh");
   assert.notEqual(languageName("es","en"),languageName("es","es"));
-  assert.equal(Object.keys(QUALITIES).length,20);
-  assert.equal(Object.keys(USE_CASES).length,11);
+  assert.equal(Object.keys(QUALITIES).length,50);
+  assert.equal(Object.keys(USE_CASES).length,30);
+});
+
+test("Persona facets include Any/Unspecified, OR within a facet, AND across facets", () => {
+  const b=LOCAL_PREVIEW_PERSONAS[0];
+  const rows=[
+    {...b,id:"z",name:"Z",language:"en",locale:"en",gender:"androgynous",accent:"",tags:["airy"],useCases:[]},
+    {...b,id:"a",name:"A",language:"en",locale:"en-US",gender:"female",accent:"american",tags:["Warm","Young"],useCases:["storytelling"]},
+    {...b,id:"b",name:"B",language:"es",locale:"es-ES",gender:"",accent:"spanish",tags:["Deep","Adolescent"],useCases:["news_broadcast"]}
+  ];
+  const origins=["prebuilt","shared"];
+  const run=(opts={})=>filterPersonaRecords(rows,origins,"",{...DEFAULT_PERSONA_FILTERS,...opts}).map(x=>x.id);
+  assert.deepEqual(run({sort:UNSPECIFIED}),["z","a","b"]);
+  assert.deepEqual(run({quality:["warm","deep"]}),["a","b"]);
+  assert.deepEqual(run({quality:["warm","deep"],useCase:["stories"]}),["a"]);
+  assert.deepEqual(run({quality:[UNSPECIFIED]}),["z"]);
+  assert.deepEqual(run({useCase:[UNSPECIFIED]}),["z"]);
+  assert.deepEqual(run({locale:UNSPECIFIED,accent:UNSPECIFIED}),["z"]);
+  assert.deepEqual(run({gender:"androgynous"}),["z"]);
+  assert.deepEqual(run({age:"teen"}),["b"]);
+  assert.deepEqual(qualityIds(rows[0]),[]);
+  assert.deepEqual(useCaseIds(rows[1]),["stories"]);
+  assert.equal(regionKey(rows[0]),"");
+  assert.equal(accentKey(rows[0]),"");
+  assert.equal(activePersonaFilterCount({...DEFAULT_PERSONA_FILTERS,quality:["warm","deep"],sort:"name_desc"}),2);
+  assert.equal(activePersonaFilterCount(DEFAULT_PERSONA_FILTERS),0);
 });
