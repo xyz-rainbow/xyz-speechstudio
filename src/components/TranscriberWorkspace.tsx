@@ -18,13 +18,14 @@ interface Props {
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onAfterGpuAction: () => void;
   onSendToSynthesize: (text: string) => void;
+  onSendToReader?: (text: string) => void;
   liveCaptionsSupported: boolean;
 }
 
 const ICONS = { files: FileAudio, live: Captions };
 
 export function TranscriberWorkspace({
-  active, mode, onModeChange, onSendToSynthesize, liveCaptionsSupported, ...shared
+  active, mode, onModeChange, onSendToSynthesize, onSendToReader, liveCaptionsSupported, ...shared
 }: Props) {
   const { t } = useI18n();
   const visible = transcriberVisibility(active, mode);
@@ -72,7 +73,7 @@ export function TranscriberWorkspace({
       <div id="transcriber-panel-files" role="tabpanel" aria-labelledby="transcriber-mode-files"
            className={visible.files ? "flex flex-1 min-h-0 flex-col" : "hidden"}
            inert={visible.files ? undefined : true} aria-hidden={!visible.files}>
-        <TranscriberView {...shared} active={visible.files} onSendToSynthesize={onSendToSynthesize} />
+        <TranscriberView {...shared} active={visible.files} onSendToSynthesize={onSendToSynthesize} onSendToReader={onSendToReader} />
       </div>
       <div id="transcriber-panel-live" role="tabpanel" aria-labelledby="transcriber-mode-live"
            className={visible.live ? "flex flex-1 min-h-0 flex-col overflow-y-auto" : "hidden"}

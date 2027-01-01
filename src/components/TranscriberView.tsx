@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Eraser,
+  BookOpen,
   FileAudio,
   Loader2,
   Sparkles,
@@ -29,6 +30,7 @@ interface TranscriberViewProps {
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onAfterGpuAction: () => void;
   onSendToSynthesize: (text: string) => void;
+  onSendToReader?: (text: string) => void;
 }
 
 const STT_LANGS = [
@@ -53,6 +55,7 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
   onSaveSettings,
   onAfterGpuAction,
   onSendToSynthesize,
+  onSendToReader,
 }) => {
   const { t } = useI18n();
   const [audioPath, setAudioPath] = useState("");
@@ -344,6 +347,14 @@ export const TranscriberView: React.FC<TranscriberViewProps> = ({
               style={{ backgroundColor: "var(--bg-surface-strong)", borderColor: "var(--border-glass)" }}>
               <Sparkles className="w-3.5 h-3.5" /> {t("transcriber.sendSynthesize")}
             </button>
+            {onSendToReader && (
+              <button type="button" disabled={!outputText.trim() || recording || starting || pending > 0}
+                onClick={() => onSendToReader(outputText)}
+                className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium disabled:opacity-40 hover:border-purple-400/50"
+                style={{ backgroundColor: "var(--bg-surface-strong)", borderColor: "var(--border-glass)" }}>
+                <BookOpen className="w-3.5 h-3.5" /> {t("transcriber.sendReader")}
+              </button>
+            )}
 
             {busy && (
               <button

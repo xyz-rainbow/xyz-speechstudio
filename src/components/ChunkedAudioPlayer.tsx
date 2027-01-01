@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useId, useMemo, useRef, useState } from "react";
-import { Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from "lucide-react";
 
 export interface AudioChunkItem {
   index: number;
@@ -27,6 +27,11 @@ export interface ChunkedAudioPlayerHandle {
   isPausedMidway: () => boolean;
 }
 
+export interface PlayerBookmarkMark {
+  pct: number;
+  label?: string;
+}
+
 interface ChunkedAudioPlayerProps {
   chunks: AudioChunkItem[];
   singleUrl?: string | null;
@@ -34,6 +39,15 @@ interface ChunkedAudioPlayerProps {
   /** Bumps on each new Play session — resets dual-buffer state and drops stale advances. */
   autoPlayNonce?: number;
   playbackGeneration?: number;
+  showChunkCount?: boolean;
+  bookmarks?: PlayerBookmarkMark[];
+  alwaysVisible?: boolean;
+  volume?: number;
+  muted?: boolean;
+  onVolumeChange?: (volume: number, muted: boolean) => void;
+  onPrevChunk?: () => void;
+  onNextChunk?: () => void;
+  onActiveChunkChange?: (index: number) => void;
   onPlaybackChange?: (state: PlaybackIslandState) => void;
   onEndedAll?: () => void;
 }
@@ -86,6 +100,15 @@ export const ChunkedAudioPlayer = React.forwardRef<
   isGenerating = false,
   autoPlayNonce = 0,
   playbackGeneration = 0,
+  showChunkCount = true,
+  bookmarks = [],
+  alwaysVisible = false,
+  volume: controlledVolume,
+  muted: controlledMuted,
+  onVolumeChange,
+  onPrevChunk,
+  onNextChunk,
+  onActiveChunkChange,
   onPlaybackChange,
   onEndedAll,
 }, ref) => {
@@ -119,13 +142,30 @@ export const ChunkedAudioPlayer = React.forwardRef<
   const playerId = useId();
   const [replayId, setReplayId] = useState(0);
   const [audible, setAudible] = useState<{ generation: number; index: number; slot: 0 | 1; url: string } | null>(null);
-  const [volume, setVolume] = useState(1);
-  const [muted, setMuted] = useState(false);
+  const [internalVolume, setInternalVolume] = useState(1);
+  const [internalMuted, setInternalMuted] = useState(false);
   const [speedIdx, setSpeedIdx] = useState(0);
+
+  const volume = controlledVolume ?? internalVolume;
+  const muted = controlledMuted ?? internalMuted;
+
+  const updateVolume = useCallback(
+    (nextVol: number, nextMuted: boolean) => {
+      const clamped = Math.round(Math.min(1, Math.max(0, nextVol)) * 100) / 100;
+      if (controlledVolume === undefined) setInternalVolume(clamped);
+      if (controlledMuted === undefined) setInternalMuted(nextMuted);
+      onVolumeChange?.(clamped, nextMuted);
+    },
+    [controlledVolume, controlledMuted, onVolumeChange]
+  );
 
   const speed = SPEED_STEPS[speedIdx];
   indexRef.current = currentIndex;
   slotRef.current = slot;
+
+  useEffect(() => {
+    onActiveChunkChange?.(currentIndex);
+  }, [currentIndex, onActiveChunkChange]);
 
   const nodeFor = (which: 0 | 1) => (which === 0 ? aRef.current : bRef.current);
 
@@ -544,7 +584,7 @@ export const ChunkedAudioPlayer = React.forwardRef<
     setAudible((snapshot) => snapshot?.slot === which ? null : snapshot);
   };
 
-  if (items.length === 0) return null;
+  if (items.length === 0 && !alwaysVisible) return null;
 
   return (
     <div
@@ -587,6 +627,18 @@ export const ChunkedAudioPlayer = React.forwardRef<
         }}
       />
 
+      {onPrevChunk && (
+        <button
+          type="button"
+          onClick={onPrevChunk}
+          aria-label="Previous chunk"
+          className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/10 shrink-0 transition-colors"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          <SkipBack className="w-3.5 h-3.5" />
+        </button>
+      )}
+
       <button
         type="button"
         onClick={togglePlay}
@@ -600,6 +652,18 @@ export const ChunkedAudioPlayer = React.forwardRef<
           <Play className="w-3.5 h-3.5 ml-0.5" />
         )}
       </button>
+
+      {onNextChunk && (
+        <button
+          type="button"
+          onClick={onNextChunk}
+          aria-label="Next chunk"
+          className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/10 shrink-0 transition-colors"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          <SkipForward className="w-3.5 h-3.5" />
+        </button>
+      )}
 
       <div className="flex-1 min-w-0 flex flex-col gap-1">
         <div
@@ -621,6 +685,14 @@ export const ChunkedAudioPlayer = React.forwardRef<
             className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-purple-500 to-cyan-400 transition-[width] duration-75"
             style={{ width: `${progressPct}%` }}
           />
+          {bookmarks.map((bm, idx) => (
+            <span
+              key={`${bm.pct}-${idx}`}
+              title={bm.label}
+              className="absolute top-0 bottom-0 w-[2.5px] bg-amber-400 pointer-events-none"
+              style={{ left: `${Math.min(100, Math.max(0, bm.pct))}%` }}
+            />
+          ))}
         </div>
       </div>
 
@@ -628,16 +700,25 @@ export const ChunkedAudioPlayer = React.forwardRef<
         {timeLabel}
       </span>
 
-      {chunkLabel && (
+      {showChunkCount && chunkLabel && (
         <span className="rounded-full px-1.5 py-0.5 text-[10px] font-mono bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 shrink-0">
           {chunkLabel}
         </span>
       )}
 
-      <div className="flex items-center gap-1 shrink-0">
+      <div
+        className="flex items-center gap-1 shrink-0"
+        onWheel={(e) => {
+          e.preventDefault();
+          const base = muted ? 0 : volume;
+          const next = base + (e.deltaY < 0 ? 0.05 : -0.05);
+          updateVolume(next, next <= 0);
+        }}
+        title="Volume (scroll wheel)"
+      >
         <button
           type="button"
-          onClick={() => setMuted((m) => !m)}
+          onClick={() => updateVolume(volume, !muted)}
           className="p-1 rounded-lg hover:bg-white/10 text-cyan-300 transition-colors"
           title={muted ? "Unmute" : "Mute"}
           aria-label={muted ? "Unmute" : "Mute"}
@@ -657,8 +738,7 @@ export const ChunkedAudioPlayer = React.forwardRef<
           aria-label="Playback volume"
           onChange={(e) => {
             const v = parseFloat(e.target.value);
-            setVolume(v);
-            if (v > 0 && muted) setMuted(false);
+            updateVolume(v, v <= 0 ? muted : false);
           }}
           className="w-12 h-1 accent-cyan-400 cursor-pointer"
         />

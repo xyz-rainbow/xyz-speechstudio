@@ -6,7 +6,7 @@ export const WORKSPACE_PRIMARY_TABS = [
 
 export const WORKSPACE_SECONDARY_TABS = ["models", "settings"] as const satisfies readonly AppTabId[];
 
-export const PLANNED_WORKSPACE_TABS = ["reader", "editor", "crafter"] as const;
+export const PLANNED_WORKSPACE_TABS = ["editor", "crafter"] as const;
 export type PlannedWorkspaceTab = (typeof PLANNED_WORKSPACE_TABS)[number];
 
 export function isPlannedWorkspace(tab: AppTabId): tab is PlannedWorkspaceTab {
