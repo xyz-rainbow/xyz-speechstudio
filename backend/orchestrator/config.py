@@ -61,7 +61,7 @@ class AppSettings(BaseModel):
     stt_device: Literal["gpu", "cpu"] = "gpu"
     tts_source: Literal["local", "endpoint"] = "local"
     stt_source: Literal["local", "endpoint"] = "local"
-    windows_sapi5_enabled: bool = True
+    windows_sapi5_enabled: bool = False
     active_tts_model: str = "qwen3-1.7b-base-Q8_0"
     active_stt_model: str = "faster-whisper-base"
     active_tts_endpoint_id: str = ""
@@ -117,6 +117,9 @@ def load_settings() -> AppSettings:
             # Never overwrite an explicit CPU or GPU choice during an upgrade.
             raw.setdefault("tts_device", "cpu")
             raw.setdefault("stt_device", "cpu")
+            # Earlier versions enabled the integration implicitly. Existing settings
+            # keep that behavior; only fresh/reset settings default to disabled.
+            raw.setdefault("windows_sapi5_enabled", True)
             try:
                 return AppSettings.model_validate(raw)
             except ValidationError:

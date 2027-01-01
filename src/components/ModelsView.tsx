@@ -69,6 +69,7 @@ interface ModelsViewProps {
   workers: WorkersSnapshot | null;
   vram: VramStatus | null;
   onSaveSettings: (next: AppSettings) => Promise<void>;
+  onActiveTtsModelChange: (activeTtsModel: string) => void;
   onWorkersChange: (next: WorkersSnapshot) => void;
   onCatalogChange?: (models: CatalogModelEntry[]) => void;
   onAfterGpuAction: () => void;
@@ -144,6 +145,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   workers,
   vram,
   onSaveSettings,
+  onActiveTtsModelChange,
   onWorkersChange,
   onCatalogChange,
   onAfterGpuAction,
@@ -1532,6 +1534,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
         installedLanguages={settings.installed_languages}
         onClose={() => setHubModalKind(null)}
         onRefreshCatalog={refreshCatalog}
+        onActiveTtsModelChange={onActiveTtsModelChange}
         onRequestRemove={(entry, quantId) => {
           setRemoveTarget(entry);
           setRemoveQuantId(quantId ?? null);

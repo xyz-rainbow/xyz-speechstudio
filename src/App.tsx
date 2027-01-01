@@ -695,6 +695,9 @@ function MainStudio() {
               workers={workers}
               vram={vram}
               onSaveSettings={handleSaveSettings}
+              onActiveTtsModelChange={(activeTtsModel) =>
+                setSettings((previous) => ({ ...previous, active_tts_model: activeTtsModel }))
+              }
               onWorkersChange={setWorkers}
               onCatalogChange={setCatalog}
               onAfterGpuAction={refreshSystem}

@@ -37,6 +37,7 @@
     "apiOffline": "Serve OFF"
   },
   "synthesize": {
+    "selectLocalModel": "Seleccionar modelo",
     "title": "Estudio TTS",
     "subtitle": "Síntesis con clonación de voz y vista previa temporal",
     "model": "Modelo",
@@ -367,14 +368,14 @@
       "large": "Equipos potentes"
     },
     "optionalIntegrations": "Integraciones y packs opcionales",
-    "systemVoiceIntegration": "Usa las voces de Windows ya instaladas mediante SAPI 5. No descarga ningún modelo.",
+    "systemVoiceIntegration": "Integración opcional de las voces de Windows instaladas mediante SAPI 5. No requiere descargar un modelo.",
     "sapiLocalOnly": "Esta opción solo está disponible en la app local.",
     "sapiUpdateFailed": "Speech Studio no pudo cambiar la integración.",
     "sapiNotConfirmed": "La app no confirmó el cambio.",
     "sapiConfirmHint": "Se quita solo de Speech Studio. Tus voces de Windows se conservan.",
-    "sapiRestore": "Restaurar en Speech Studio",
-    "sapiConfirmRemove": "Confirmar quitar",
-    "sapiRemove": "Quitar de Speech Studio",
+    "sapiRestore": "Activar en Speech Studio",
+    "sapiConfirmRemove": "Confirmar desactivación",
+    "sapiRemove": "Desactivar en Speech Studio",
     "thirdPartyVoiceIntegration": "Integración opcional de Loquendo TTS 7 mediante SAPI 5. Requiere tu instalador y una licencia válida; no viene preinstalada.",
     "title": "Modelos y Endpoints",
     "subtitle": "Secciones separadas TTS y STT con expulsión rápida y toggle Local / Endpoint",

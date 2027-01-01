@@ -406,6 +406,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
 
   const activeEntry = React.useMemo(() => {
     const raw = settings.active_tts_model || "";
+    if (!raw.trim()) return null;
     return (
       catalog.find((m) => m.id === raw) ||
       catalog.find((m) => m.id === activeModelId) ||
@@ -545,10 +546,13 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     });
   }, [catalog, catalogTts]);
 
-  const activeLocal =
-    localOptions.find((m) => m.id === settings.active_tts_model) ||
-    localOptions.find((m) => m.baseId === activeEntry?.id) ||
-    localOptions[0];
+  // Removing an active optional engine clears the saved selection. Do not
+  // present another engine as active until the user explicitly selects it.
+  const activeLocal = settings.active_tts_model?.trim()
+    ? localOptions.find((m) => m.id === settings.active_tts_model) ||
+      localOptions.find((m) => m.baseId === activeEntry?.id) ||
+      localOptions[0]
+    : undefined;
   const modelFamily = (() => {
     const eng = activeEntry?.engine || activeLocal?.engine || "";
     if (eng === "xtts" || (activeLocal?.id || activeModelId).startsWith("xtts")) return "xtts";
@@ -637,7 +641,9 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
     ? `${activeEp ? activeEp.name : t("transcriber.unconfigured")}`
     : activeLocal
       ? activeLocal.name
-      : t("models.noLocalInstalled");
+      : localOptions.length
+        ? t("synthesize.selectLocalModel")
+        : t("models.noLocalInstalled");
 
   const selectLocalModel = async (id: string) => {
     setMenuOpen(false);
@@ -785,6 +791,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   ) => {
     if (!baseUrl) return;
     if (isEndpointMode && !activeEp) return;
+    if (!isEndpointMode && !settings.active_tts_model?.trim()) return;
     if (!isEndpointMode && (usesCloneProfiles || usesVoiceDesignProfiles) && !selectedProfile) return;
     if (!isEndpointMode && usesBuiltinVoices && !activeLocal?.runtime_supported) return;
 
