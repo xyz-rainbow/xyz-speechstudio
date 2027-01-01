@@ -148,12 +148,12 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
       aria-label={t("voiceDesign.title")}
     >
       <GlassCard translucent className="synth-custom-modal w-full max-w-xl p-5 flex flex-col gap-3.5 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-purple-400" />
+        <div className="flex items-start justify-between gap-3 border-b pb-3" style={{borderColor:"var(--border-glass)"}}>
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border" style={{color:"var(--accent-primary)",backgroundColor:"var(--bg-input)",borderColor:"var(--border-glass)"}}><Sparkles className="w-4 h-4" /></span>
             <div>
-              <h3 className="text-sm font-semibold">{t("voiceDesign.title")}</h3>
-              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+              <h3 className="text-base font-semibold leading-tight" style={{color:"var(--text-primary)"}}>{t("voiceDesign.title")}</h3>
+              <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                 {t("voiceDesign.subtitle")}
               </p>
             </div>
@@ -198,7 +198,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
         )}
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+          <label className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
             {t("voiceDesign.instructionsLabel")}
           </label>
           <textarea
@@ -206,14 +206,14 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             placeholder={t("voiceDesign.instructionsPlaceholder")}
-            className="w-full rounded-2xl border px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            className="w-full rounded-2xl border px-3 py-2 text-[13px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+            <label className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
               {t("voiceDesign.languageLabel")}
             </label>
             <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch className="w-full"
@@ -223,21 +223,21 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+            <label className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
               {t("voiceDesign.nameLabel")}
             </label>
             <input
               value={voiceName}
               onChange={(e) => setVoiceName(e.target.value)}
               placeholder={t("voiceDesign.namePlaceholder")}
-              className="rounded-2xl border px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              className="h-8 w-full rounded-xl border px-3 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
             />
           </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+          <label className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
             {t("voiceDesign.sampleTextLabel")}
           </label>
           <textarea
@@ -245,7 +245,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             value={sampleText}
             onChange={(e) => setSampleText(e.target.value)}
             placeholder={t("voiceDesign.sampleTextPlaceholder")}
-            className="w-full rounded-2xl border px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            className="w-full rounded-2xl border px-3 py-2 text-[13px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
         </div>
