@@ -5,6 +5,21 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Protocol
+import zipfile
+
+MAX_UNCOMPRESSED_ARCHIVE_BYTES = 50 * 1024 * 1024
+
+
+def check_zip_uncompressed_size(zf: zipfile.ZipFile, *, max_bytes: int = MAX_UNCOMPRESSED_ARCHIVE_BYTES) -> None:
+    total = sum(info.file_size for info in zf.infolist())
+    if total > max_bytes:
+        raise ReaderAdapterError(f"Archive exceeds the {max_bytes // (1024 * 1024)} MB uncompressed limit.")
+
+
+def reject_xml_entities(raw: str | bytes) -> None:
+    head = raw[:64_000].decode("utf-8", errors="ignore") if isinstance(raw, bytes) else raw[:64_000]
+    if "<!ENTITY" in head.upper():
+        raise ReaderAdapterError("XML document contains disallowed entity declarations.")
 
 
 @dataclass

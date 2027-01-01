@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 from ..chunking import split_text_into_chunks
-from .base import ReaderAdapterError, ReaderChapter
+from .base import ReaderAdapterError, ReaderChapter, check_zip_uncompressed_size, reject_xml_entities
 
 _W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _TEXT_NS = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
@@ -23,10 +23,12 @@ class DocxAdapter:
         title = path.stem.replace("_", " ").strip() or "Document"
         try:
             with zipfile.ZipFile(path, "r") as zf:
+                check_zip_uncompressed_size(zf)
                 xml_bytes = zf.read("word/document.xml")
         except (zipfile.BadZipFile, KeyError) as exc:
             raise ReaderAdapterError(f"Invalid DOCX archive: {exc}") from exc
 
+        reject_xml_entities(xml_bytes)
         root = ET.fromstring(xml_bytes)
         chapters: list[ReaderChapter] = []
         current_title = title
@@ -63,10 +65,12 @@ class OdtAdapter:
         title = path.stem.replace("_", " ").strip() or "Document"
         try:
             with zipfile.ZipFile(path, "r") as zf:
+                check_zip_uncompressed_size(zf)
                 xml_bytes = zf.read("content.xml")
         except (zipfile.BadZipFile, KeyError) as exc:
             raise ReaderAdapterError(f"Invalid ODT archive: {exc}") from exc
 
+        reject_xml_entities(xml_bytes)
         root = ET.fromstring(xml_bytes)
         chapters: list[ReaderChapter] = []
         current_title = title

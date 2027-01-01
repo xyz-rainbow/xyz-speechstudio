@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 from ..chunking import split_text_into_chunks
-from .base import ReaderAdapterError, ReaderChapter
+from .base import ReaderAdapterError, ReaderChapter, check_zip_uncompressed_size, reject_xml_entities
 
 MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 
@@ -26,6 +26,7 @@ def _check_zip_size(zf: zipfile.ZipFile) -> None:
 
 
 def _extract_pptx_texts(xml_bytes: bytes) -> list[str]:
+    reject_xml_entities(xml_bytes)
     root = ET.fromstring(xml_bytes)
     lines: list[str] = []
     for para in root.iter(f"{_A_NS}p"):
@@ -45,7 +46,7 @@ class PptxAdapter:
         title = path.stem.replace("_", " ").strip() or "Presentation"
         try:
             with zipfile.ZipFile(path, "r") as zf:
-                _check_zip_size(zf)
+                check_zip_uncompressed_size(zf)
                 names = zf.namelist()
                 slides = [n for n in names if n.startswith("ppt/slides/slide") and n.endswith(".xml")]
 
@@ -85,11 +86,12 @@ class OdpAdapter:
         title = path.stem.replace("_", " ").strip() or "Presentation"
         try:
             with zipfile.ZipFile(path, "r") as zf:
-                _check_zip_size(zf)
+                check_zip_uncompressed_size(zf)
                 xml_bytes = zf.read("content.xml")
         except (zipfile.BadZipFile, KeyError) as exc:
             raise ReaderAdapterError(f"Invalid ODP archive: {exc}") from exc
 
+        reject_xml_entities(xml_bytes)
         root = ET.fromstring(xml_bytes)
         chapters: list[ReaderChapter] = []
         for idx, page in enumerate(root.iter(f"{_DRAW_NS}page"), start=1):
