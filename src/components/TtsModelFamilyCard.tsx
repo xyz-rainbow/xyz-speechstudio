@@ -82,7 +82,7 @@ export function TtsModelFamilyCard({family, choice, onChoice, baseUrl, downloads
       </div>
       <span tabIndex={0} title={fitLabel} aria-label={fitLabel} className={clsx("shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-mono flex items-center gap-1",fitClass[fit])}><span className="w-1.5 h-1.5 rounded-full bg-current" />{required > 0 ? "~" + sizeLabel(required) : "VRAM —"}</span>
     </div>
-    {languages.length > 0 && <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch preferBelow
+    {languages.length > 0 && <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch preferBelow className="w-full max-w-[135px]"
       value={activeLanguage} onChange={selectLanguage}
       ariaLabel={t("models.languages")} searchPlaceholder={t("synthesize.searchLanguage")} emptyLabel={t("synthesize.noSearchResults")}
       options={languages.map(code => ({value:code,label:languageLabel(code),compactLabel:shared ? languages.length + " " + t("models.languages").toLocaleLowerCase(lang) : languageLabel(code),
@@ -90,7 +90,7 @@ export function TtsModelFamilyCard({family, choice, onChoice, baseUrl, downloads
         subtitle:shared ? code.toUpperCase() : readyLanguages.has(code) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort")}))}
       renderOptionAction={shared ? undefined : (opt) => readyLanguages.has(opt.value) ? <button type="button" className="p-1 text-rose-300 hover:bg-rose-500/10 rounded" aria-label={t("models.removeLanguage")} title={t("models.removeLanguage")} onClick={()=>setRemoveLanguage(opt.value)}><Trash2 className="w-3 h-3" /></button> : null}
       disabled={locked} />}
-    <div className={clsx("grid gap-1.5",family.variants.length > 1 && mode !== "per_language_checkpoint" ? "grid-cols-2" : "grid-cols-1")}>
+    <div className={clsx("grid gap-1.5",family.variants.length > 1 && mode !== "per_language_checkpoint" ? "grid-cols-[minmax(0,1fr)_minmax(5.5rem,0.42fr)]" : "grid-cols-1")}>
       {family.variants.length > 1 && mode !== "per_language_checkpoint" && <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch preferBelow
         value={variant.id} onChange={id => onChoice({...choice,variantId:id,language:undefined})} disabled={locked}
         ariaLabel={t("models.variant")} searchPlaceholder={t("models.searchModels")} emptyLabel={t("synthesize.noSearchResults")}
