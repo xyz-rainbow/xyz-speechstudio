@@ -107,6 +107,17 @@ export async function importReaderText(
   });
 }
 
+export async function importReaderUrl(
+  baseUrl: string,
+  url: string,
+  maxChunkChars = 360
+): Promise<ReaderDocument> {
+  return readerJson<ReaderDocument>(baseUrl, "/api/reader/import", {
+    method: "POST",
+    body: JSON.stringify({ url, source: "url", max_chunk_chars: maxChunkChars }),
+  });
+}
+
 export async function updateReaderProgress(
   baseUrl: string,
   docId: string,

@@ -19,6 +19,7 @@ import {
   fetchReaderDocuments,
   importReaderFile,
   importReaderText,
+  importReaderUrl,
   updateReaderProgress,
   type ReaderAdapterInfo,
   type ReaderDocument,
@@ -139,6 +140,8 @@ export function ReaderWorkspace({
   const [chunkIdx, setChunkIdx] = useState(0);
   const [charOffset, setCharOffset] = useState(0);
   const [search, setSearch] = useState("");
+  const [familyFilter, setFamilyFilter] = useState<"all" | "documents" | "ebooks" | "web" | "subtitles">("all");
+  const [sortBy, setSortBy] = useState<"recent" | "progress" | "title">("recent");
   const [importOpen, setImportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [aaOpen, setAaOpen] = useState(false);
@@ -337,6 +340,22 @@ export function ReaderWorkspace({
     }
   };
 
+  const handleImportUrl = async (url: string) => {
+    setBusy(true);
+    try {
+      const doc = await importReaderUrl(baseUrl, url);
+      setActiveDoc(doc);
+      setChapterIdx(0);
+      setChunkIdx(0);
+      setCharOffset(0);
+      setImportOpen(false);
+      setTab("read");
+      setDocuments(await fetchReaderDocuments(baseUrl));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDeleteDoc = async (docId: string) => {
     try {
       await deleteReaderDocument(baseUrl, docId);
@@ -530,9 +549,55 @@ export function ReaderWorkspace({
 
   const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return documents;
-    return documents.filter((d) => d.title.toLowerCase().includes(q) || d.format.toLowerCase().includes(q));
-  }, [documents, search]);
+    const docFamily = (format: string): "documents" | "ebooks" | "web" | "subtitles" => {
+      const f = format.toLowerCase();
+      if (f === "epub" || f === "fb2" || f === "mobi" || f === "azw3") return "ebooks";
+      if (f === "html" || f === "htm") return "web";
+      if (f === "srt" || f === "vtt" || f === "ass") return "subtitles";
+      return "documents";
+    };
+    const next = documents.filter((d) => {
+      if (familyFilter !== "all" && docFamily(d.format) !== familyFilter) return false;
+      if (!q) return true;
+      return d.title.toLowerCase().includes(q) || d.format.toLowerCase().includes(q);
+    });
+    if (sortBy === "title") {
+      return [...next].sort((a, b) => a.title.localeCompare(b.title));
+    }
+    if (sortBy === "progress") {
+      return [...next].sort((a, b) => {
+        const pa = a.total_chars > 0 ? a.progress_chars / a.total_chars : 0;
+        const pb = b.total_chars > 0 ? b.progress_chars / b.total_chars : 0;
+        return pb - pa;
+      });
+    }
+    return next;
+  }, [documents, search, familyFilter, sortBy]);
+
+  const familyFilterOptions: StudioSelectOption[] = useMemo(
+    () => [
+      { value: "all", label: t("reader.filterAll") },
+      { value: "documents", label: t("reader.filterDocuments") },
+      { value: "ebooks", label: t("reader.filterEbooks") },
+      { value: "web", label: t("reader.filterWeb") },
+      { value: "subtitles", label: t("reader.filterSubtitles") },
+    ],
+    [t]
+  );
+
+  const sortOptions: StudioSelectOption[] = useMemo(
+    () => [
+      { value: "recent", label: t("reader.sortRecent") },
+      { value: "progress", label: t("reader.sortProgress") },
+      { value: "title", label: t("reader.sortTitle") },
+    ],
+    [t]
+  );
+
+  const lastResumableDoc = useMemo(
+    () => documents.find((d) => d.progress_chars > 0) || null,
+    [documents]
+  );
 
   const currentChapter = activeDoc?.chapters[chapterIdx] || null;
   const playerChunks = useMemo(
@@ -912,25 +977,54 @@ export function ReaderWorkspace({
 
         {tab === "library" && (
           <>
-            <div className="reader-panel-bar flex shrink-0 items-center justify-between">
-              <div className="flex flex-1 items-center gap-2 rounded-full border px-3 h-7 max-w-xs"
-                   style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
-                <Search className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={t("reader.searchPlaceholder")}
-                  className="w-full bg-transparent text-xs outline-none"
+            <div className="reader-panel-bar flex shrink-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div className="flex h-7 w-full max-w-[240px] items-center gap-2 rounded-full border px-3"
+                     style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
+                  <Search className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={t("reader.searchPlaceholder")}
+                    className="w-full bg-transparent text-xs outline-none"
+                  />
+                </div>
+                <StudioSelect
+                  className="w-[140px] shrink-0"
+                  appearance="compact"
+                  minMenuWidth={0}
+                  value={familyFilter}
+                  options={familyFilterOptions}
+                  onChange={(v) => setFamilyFilter(v as typeof familyFilter)}
+                />
+                <StudioSelect
+                  className="w-[130px] shrink-0"
+                  appearance="compact"
+                  minMenuWidth={0}
+                  value={sortBy}
+                  options={sortOptions}
+                  onChange={(v) => setSortBy(v as typeof sortBy)}
                 />
               </div>
-              <BorderBeamButton
-                onClick={() => setImportOpen(true)}
-                className="shrink-0 whitespace-nowrap"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{t("reader.import")}</span>
-              </BorderBeamButton>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {lastResumableDoc && (
+                  <button
+                    type="button"
+                    onClick={() => void openDocument(lastResumableDoc.id)}
+                    className="reader-pill-btn"
+                  >
+                    {t("reader.resumeLast")}
+                  </button>
+                )}
+                <BorderBeamButton
+                  onClick={() => setImportOpen(true)}
+                  className="shrink-0 whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{t("reader.import")}</span>
+                </BorderBeamButton>
+              </div>
             </div>
             <div className="ss-scroll flex-1 min-h-0 overflow-y-auto p-4">
               {filteredDocs.length === 0 ? (
@@ -1202,6 +1296,7 @@ export function ReaderWorkspace({
         onClose={() => setImportOpen(false)}
         onImportPath={handleImportPath}
         onImportText={handleImportText}
+        onImportUrl={handleImportUrl}
       />
     </div>
   );

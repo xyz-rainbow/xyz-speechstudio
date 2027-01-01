@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { FileUp, X } from "lucide-react";
+import { FileUp, Globe, X } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { pickFile } from "../../services/fileDialog";
-import { BorderBeamButton } from "../BorderBeamButton";
 import type { ReaderAdapterInfo } from "../../services/readerApi";
+import { BorderBeamButton } from "../BorderBeamButton";
 
 interface Props {
   open: boolean;
@@ -12,18 +12,29 @@ interface Props {
   onClose: () => void;
   onImportPath: (filePath: string) => Promise<void>;
   onImportText: (text: string, title: string) => Promise<void>;
+  onImportUrl: (url: string) => Promise<void>;
 }
 
-export function ReaderImportModal({ open, adapters, busy, onClose, onImportPath, onImportText }: Props) {
+export function ReaderImportModal({
+  open,
+  adapters,
+  busy,
+  onClose,
+  onImportPath,
+  onImportText,
+  onImportUrl,
+}: Props) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"file" | "paste">("file");
+  const [tab, setTab] = useState<"file" | "url" | "paste">("file");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
+  const [url, setUrl] = useState("");
+  const [urlError, setUrlError] = useState<string | null>(null);
 
   if (!open) return null;
 
   const supportedExts = adapters
-    .filter((a) => a.available)
+    .filter((a) => a.available && !a.extensions.some((e) => e.startsWith("http")))
     .flatMap((a) => a.extensions.map((e) => e.replace(/^\./, "")));
 
   const handleBrowse = async () => {
@@ -44,6 +55,21 @@ export function ReaderImportModal({ open, adapters, busy, onClose, onImportPath,
     await onImportText(clean, title.trim() || t("reader.pastedTitle"));
     setTitle("");
     setText("");
+  };
+
+  const handleUrlSubmit = async () => {
+    const clean = url.trim();
+    if (!/^https?:\/\//i.test(clean)) {
+      setUrlError(t("reader.urlInvalidScheme"));
+      return;
+    }
+    setUrlError(null);
+    try {
+      await onImportUrl(clean);
+      setUrl("");
+    } catch (err) {
+      setUrlError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   return (
@@ -79,22 +105,26 @@ export function ReaderImportModal({ open, adapters, busy, onClose, onImportPath,
             className="inline-flex w-fit items-center gap-1 rounded-full border p-1"
             style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
           >
-            <button
-              type="button"
-              onClick={() => setTab("file")}
-              className={tab === "file" ? "reader-pill-btn is-primary" : "reader-pill-btn"}
-              style={tab === "file" ? undefined : { borderColor: "transparent", backgroundColor: "transparent" }}
-            >
-              {t("reader.importFileTab")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("paste")}
-              className={tab === "paste" ? "reader-pill-btn is-primary" : "reader-pill-btn"}
-              style={tab === "paste" ? undefined : { borderColor: "transparent", backgroundColor: "transparent" }}
-            >
-              {t("reader.importPasteTab")}
-            </button>
+            {(
+              [
+                { id: "file", label: t("reader.importFileTab") },
+                { id: "url", label: t("reader.importUrlTab") },
+                { id: "paste", label: t("reader.importPasteTab") },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  setUrlError(null);
+                }}
+                className={tab === item.id ? "reader-pill-btn is-primary" : "reader-pill-btn"}
+                style={tab === item.id ? undefined : { borderColor: "transparent", backgroundColor: "transparent" }}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
 
           {tab === "file" ? (
@@ -131,6 +161,39 @@ export function ReaderImportModal({ open, adapters, busy, onClose, onImportPath,
                     {!adapter.available ? " · optional" : ""}
                   </span>
                 ))}
+              </div>
+            </div>
+          ) : tab === "url" ? (
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center gap-2 rounded-full border px-3 h-9"
+                   style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
+                <Globe className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                <input
+                  type="url"
+                  value={url}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    if (urlError) setUrlError(null);
+                  }}
+                  placeholder={t("reader.urlPlaceholder")}
+                  className="w-full bg-transparent text-xs outline-none"
+                />
+              </div>
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                {t("reader.urlHint")}
+              </p>
+              {urlError && (
+                <p className="text-xs text-rose-300" role="alert">
+                  {urlError}
+                </p>
+              )}
+              <div className="flex justify-end">
+                <BorderBeamButton
+                  disabled={busy || !url.trim()}
+                  onClick={() => void handleUrlSubmit()}
+                >
+                  {busy ? t("reader.importing") : t("reader.importUrlAction")}
+                </BorderBeamButton>
               </div>
             </div>
           ) : (

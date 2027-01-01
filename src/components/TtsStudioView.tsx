@@ -3,6 +3,7 @@ import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   ChevronRight,
   Eraser,
   FolderArchive,
@@ -84,6 +85,7 @@ interface TtsStudioViewProps {
   onInstalledLanguagesChange?: (next: Record<string, string[]>) => void;
   onPlaybackStateChange?: (state: PlaybackIslandState) => void;
   playerHandleRef?: React.MutableRefObject<ChunkedAudioPlayerHandle | null>;
+  onSendToReader?: (text: string) => void;
 }
 
 /** ISO/BCP-47 code → display label. Includes regional dialects for SAPI 5 / Loquendo. */
@@ -260,6 +262,7 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
   onInstalledLanguagesChange,
   onPlaybackStateChange,
   playerHandleRef,
+  onSendToReader,
 }) => {
   const { t } = useI18n();
   const [subView, setSubView] = useState<"editor" | "exported">("editor");
@@ -1369,35 +1372,53 @@ export const TtsStudioView: React.FC<TtsStudioViewProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            disabled={(!text.length && playChunks.length === 0) || !!busyMode}
-            onClick={() => {
-              synthTokenRef.current++;
-              prefetchAbortRef.current?.abort();
-              playerRef.current?.pause();
-              setText("");
-              setPlayChunks([]);
-              setIsGeneratingSession(false);
-              setPrefetchWarning(null);
-              sessionIdRef.current = null;
-              sessionSigRef.current = "";
-              beginNewPlaybackGeneration();
-              if (baseUrl) {
-                void cancelTtsSynthesis(baseUrl);
-                void clearPlaySession(baseUrl);
-              }
-            }}
-            className="synth-erase ml-auto mr-2 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-40 hover:border-rose-400/50"
-            style={{
-              backgroundColor: "var(--bg-surface-strong)",
-              borderColor: "var(--border-glass)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <Eraser className="w-4 h-4" />
-            {t("synthesize.erase")}
-          </button>
+          <div className="ml-auto flex items-center gap-2">
+            {onSendToReader && (
+              <button
+                type="button"
+                disabled={!text.trim() || !!busyMode}
+                onClick={() => onSendToReader(text)}
+                className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-40 hover:border-purple-400/50"
+                style={{
+                  backgroundColor: "var(--bg-surface-strong)",
+                  borderColor: "var(--border-glass)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <BookOpen className="w-4 h-4" />
+                {t("synthesize.sendReader")}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={(!text.length && playChunks.length === 0) || !!busyMode}
+              onClick={() => {
+                synthTokenRef.current++;
+                prefetchAbortRef.current?.abort();
+                playerRef.current?.pause();
+                setText("");
+                setPlayChunks([]);
+                setIsGeneratingSession(false);
+                setPrefetchWarning(null);
+                sessionIdRef.current = null;
+                sessionSigRef.current = "";
+                beginNewPlaybackGeneration();
+                if (baseUrl) {
+                  void cancelTtsSynthesis(baseUrl);
+                  void clearPlaySession(baseUrl);
+                }
+              }}
+              className="synth-erase mr-2 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-40 hover:border-rose-400/50"
+              style={{
+                backgroundColor: "var(--bg-surface-strong)",
+                borderColor: "var(--border-glass)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <Eraser className="w-4 h-4" />
+              {t("synthesize.erase")}
+            </button>
+          </div>
 
         </div>
       </GlassCard>
