@@ -36,7 +36,7 @@ Speech Studio (objetivo `0.2.4`) es un shell de escritorio [Tauri 2](https://tau
 | **CrispASR** (C++ CPU incluido; CUDA opcional vía instalador o app) | **Qwen3-TTS** (`1.7B Base`, `0.6B Base`, `CustomVoice`, `VoiceDesign`), **Kokoro 82M** (GGUF), **Piper** (GGUF), **Chatterbox / Turbo**, **CosyVoice3 0.5B**, **IndexTTS 1.5**, **Orpheus 3B**, **Whisper** (GGML) | Modo `--server` persistente libera VRAM al pulsar **Eject**; `xyz-Ioquendo` usa referencias sobre Qwen3-TTS Base (`manifest.vertical.v1.json` empaquetado para verificación vertical) |
 | **Python opcional (`pytts` / `faster-whisper`)** | **Coqui XTTS v2**, **F5-TTS**, **Fish Speech 1.5**, **KittenTTS 2 Mini**, **faster-whisper** (`int8` / `int8_float16` / `float16`) | Variantes `post_quantize` y ASR ONNX (`Parakeet`, `Moonshine`) permanecen bloqueadas hasta disponer de runtime real |
 | **Nativo en CPU** | **eSpeak NG** (`espeak-ng.dll` vía `espeakng-loader` / `ctypes`) | Funciona desde instalación limpia en el `runtime/python` autónomo sin descargar pesos |
-| **Windows SAPI 5** | **SAPI 5 / Loquendo**, IVONA y voces OneCore | Usa las voces ya instaladas en Windows |
+| **Windows SAPI 5** | **SAPI 5 / Loquendo**, IVONA y voces OneCore | Integración opcional del Hub (desactivada en instalaciones nuevas); usa las voces ya instaladas en Windows |
 
 ## Requisitos
 
