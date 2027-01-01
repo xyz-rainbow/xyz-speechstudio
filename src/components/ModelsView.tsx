@@ -1,4 +1,6 @@
 import { StudioSelect } from "./StudioSelect";
+import { TtsModelFamilyCard } from "./TtsModelFamilyCard";
+import { filterTtsFamilies, groupTtsFamilies, type TtsFamily, type TtsFamilyChoice } from "../utils/ttsModelFamilies";
 import { CatalogModelCard, ttsModelAccentKey } from "./CatalogModelCard";
 import "./modelsCatalogLayout.css";
 import React, { useCallback, useEffect, useState } from "react";
@@ -374,7 +376,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
     }
   };
 
-  const handleLoadModel = async (card: CatalogModelEntry) => {
+  const handleLoadModel = async (card: CatalogModelEntry, requestedQuant?: string) => {
     if (!baseUrl) return;
     setBusyKey(card.id);
     setError(null);
@@ -383,7 +385,8 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
         const currentQuant = card.quants.find(
           (q) => settings.active_tts_model === `${card.id}-${q.id}` && card.installed_quants.includes(q.id),
         );
-        const selectedQuant = currentQuant?.id ?? card.installed_quant;
+        if (requestedQuant && !card.installed_quants.includes(requestedQuant)) return;
+        const selectedQuant = requestedQuant ?? currentQuant?.id ?? card.installed_quant;
         const selectedId = selectedQuant && card.installed_quants.includes(selectedQuant)
           ? `${card.id}-${selectedQuant}`
           : card.id;
@@ -541,6 +544,48 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   const sttEndpoints = settings.external_endpoints.filter((e) => e.kind === "stt");
   const llmEndpoints = settings.external_endpoints.filter((e) => e.kind === "llm");
 
+  const [ttsFamilyChoices, setTtsFamilyChoices] = useState<Record<string, TtsFamilyChoice>>({});
+
+  const loadedTtsWorker = (entry: CatalogModelEntry, quantId?: string): string | undefined => {
+    const selected = settings.active_tts_model === entry.id || settings.active_tts_model === entry.id + "-" + quantId;
+    const exact = entry.id + "-" + quantId;
+    const crispLoaded = !!crispasrWorker?.running && selected && (
+      crispasrWorker.model_id === exact || crispasrWorker.model_id === entry.id ||
+      crispasrWorker.model_id === entry.engine ||
+      (entry.engine === "f5-tts" && crispasrWorker.model_id === "f5") ||
+      (entry.engine === "chatterbox" && crispasrWorker.model_id === "chatterbox-turbo")
+    );
+    if (crispLoaded) return "crispasr";
+    const workerFamily = entry.engine === "f5-tts" ? "f5" : entry.engine === "fish-audio" ? "fish" : entry.engine;
+    const worker = workers?.workers?.[workerFamily];
+    if (worker?.running && (worker.model_id === exact || (selected && worker.model_id === entry.id))) return workerFamily;
+    return undefined;
+  };
+
+  const renderTtsFamily = (family: TtsFamily) => <TtsModelFamilyCard
+    key={family.familyId} family={family}
+    choice={ttsFamilyChoices[family.familyId] ?? {}}
+    onChoice={choice => setTtsFamilyChoices(prev => ({...prev,[family.familyId]:choice}))}
+    baseUrl={baseUrl} downloads={downloads} vram={vram} activeModelId={settings.active_tts_model}
+    installedLanguages={settings.installed_languages ?? {}}
+    onInstalledLanguagesChange={next => void onSaveSettings({...settings, installed_languages:next})}
+    onRefresh={refreshCatalog} onLoad={handleLoadModel} loadedWorker={loadedTtsWorker} onEject={handleEjectSingle}
+    onRemove={(entry, quantId) => {setRemoveTarget(entry);setRemoveQuantId(quantId ?? null)}}
+    onRuntime={async (entry, rt) => {
+      const res = await setModelRuntime(baseUrl,entry.id,rt);
+      await onSaveSettings(res.settings); await refreshCatalog();
+    }}
+    runtimeNotice={entry => entry.engine === "phonon-40m-es" ? (
+      <div className="flex flex-col gap-1">
+        {pttsJob && ["queued","downloading","verifying","extracting"].includes(pttsJob.status) ? (
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-cyan-300"><Loader2 className="w-3 h-3 animate-spin" />{t("models.installingPttsRuntime").replace("{{pct}}",String(pttsJob.progress))}</span>
+        ) : <button type="button" disabled={!!busyKey} onClick={()=>void handleInstallPtts()} className="h-8 rounded-xl border px-3 text-xs text-cyan-300" style={{borderColor:"var(--border-glass)",backgroundColor:"var(--bg-elevated)"}}>{t("models.installPttsRuntime")}</button>}
+        {pttsJob?.status === "failed" && pttsJob.error && <span className="text-rose-300">{t("models.pttsInstallFailed").replace("{{error}}",pttsJob.error)}</span>}
+      </div>
+    ) : entry.engine === "fish-s2-pro-gguf" ? t("models.s2cppManualHint") : undefined}
+    onError={setError} busy={!!busyKey}
+  />;
+
   const renderSection = (opts: {
     kind: "tts" | "stt";
     title: string;
@@ -557,7 +602,9 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
   }) => {
     const isEndpoint = opts.source === "endpoint";
     const q = searchQuery.trim().toLowerCase();
+    const ttsFamilies = opts.kind === "tts" ? filterTtsFamilies(groupTtsFamilies(opts.localCards), searchQuery, filterMode, downloads) : [];
     const visibleLocalCards = opts.localCards.filter((card) => {
+      if (opts.kind === "tts" && !card.custom) return false;
       if (["loquendo-tts7", "xyz-ioquendo", "windows-sapi5"].includes(card.id)) return false;
       if (filterMode === "installed" && !card.installed && !activeJobFor(card.id)) {
         return false;
@@ -625,7 +672,8 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
           </div>
         </div>
 
-        <div className="models-card-grid grid gap-3 pb-2">
+        <div className={clsx("models-card-grid grid gap-3 pb-2", opts.kind === "tts" && !isEndpoint && "tts-family-grid")}>
+          {!isEndpoint && opts.kind === "tts" && ttsFamilies.map(renderTtsFamily)}
           {!isEndpoint
             ? visibleLocalCards.map((card) => {
                 const pyWorker =
@@ -1051,7 +1099,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                 );
               })}
 
-          {!isEndpoint && visibleLocalCards.length === 0 && (
+          {!isEndpoint && visibleLocalCards.length === 0 && ttsFamilies.length === 0 && (
             <div
               className="min-w-0 rounded-2xl border border-dashed px-4 py-3 flex items-center text-xs leading-relaxed"
               style={{
@@ -1521,6 +1569,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
       )}
 
       <ModelHubModal
+        renderTtsFamily={renderTtsFamily}
         translate={t}
         open={hubModalKind !== null}
         kind={hubModalKind ?? "tts"}

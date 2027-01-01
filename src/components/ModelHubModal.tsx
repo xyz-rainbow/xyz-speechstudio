@@ -39,11 +39,13 @@ import type {
   VramStatus,
 } from "../types";
 import { GlassCard } from "./GlassCard";
-import { CatalogModelCard, ttsModelAccentKey } from "./CatalogModelCard";
+import { CatalogModelCard } from "./CatalogModelCard";
+import { groupTtsFamilies, type TtsFamily } from "../utils/ttsModelFamilies";
 import { LoquendoInstallControl } from "./LoquendoInstallControl";
 import { XyzIoquendoInstallControl } from "./XyzIoquendoInstallControl";
 
 interface ModelHubModalProps {
+  renderTtsFamily: (family: TtsFamily) => React.ReactNode;
   translate: (key: string) => string;
   open: boolean;
   kind: ModelKind;
@@ -106,6 +108,7 @@ function variantForLanguage(
 }
 
 export const ModelHubModal: React.FC<ModelHubModalProps> = ({
+  renderTtsFamily,
   open,
   kind,
   opensOllama = false,
@@ -284,6 +287,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
     }
   }
   const families: FamilyGroup[] = useMemo(() => {
+    if (kind === "tts") return groupTtsFamilies(catalog);
     const map = new Map<string, FamilyGroup>();
     for (const m of catalog) {
       if (m.kind !== kind || m.custom || ["loquendo-tts7", "xyz-ioquendo", "windows-sapi5"].includes(m.id)) continue;
@@ -669,6 +673,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                     );
                   }
                   const fam = row.family;
+                  if (kind === "tts") return renderTtsFamily(fam);
                   const installMode =
                     fam.variants[0]?.capabilities?.install_mode ?? "shared_weights";
                   const langs = familyLanguages(fam.variants);
@@ -734,7 +739,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                   return (
                     <CatalogModelCard
                       key={fam.familyId}
-                      accentKey={kind === "tts" ? ttsModelAccentKey(variant.id) : undefined}
+
                       className={featuredCardClass}
                       style={{
                         borderColor: variant.installed

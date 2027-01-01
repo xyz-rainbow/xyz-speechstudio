@@ -47,3 +47,5 @@
   background-color: color-mix(in srgb, var(--bg-surface) 62%, transparent);
   background-image: radial-gradient(ellipse at 7% 0%, rgba(147, 97, 221, .16), transparent 55%), radial-gradient(ellipse at 100% 0%, rgba(50, 193, 214, .08), transparent 43%);
 }
+
+.models-catalog .tts-family-grid > :is(.tts-family-card, .model-add-card) { min-block-size: 0; }
