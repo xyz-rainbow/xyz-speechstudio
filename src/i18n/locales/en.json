@@ -147,21 +147,23 @@
     "referenceDurationLimit": "Reference exceeds engine duration limit"
   },
   "voiceDesign": {
-    "title": "Custom VoiceDesign (Qwen3-TTS)",
-    "subtitle": "Describe the voice, preview it, and save the audio as a cloning reference for Qwen Base Q4/Q8.",
-    "checkingModel": "Checking VoiceDesign model availability...",
-    "notInstalledHint": "Qwen3-TTS 1.7B VoiceDesign is not installed yet. Install it from Models (+).",
-    "instructionsLabel": "Voice Description / Instructions",
+    "title": "Voice Design",
+    "subtitle": "Describe a voice, listen to it, and save it as a reusable profile.",
+    "checkingModel": "Checking model availability…",
+    "notInstalledHint": "The selected model is not installed.",
+    "instructionsLabel": "Voice description",
     "instructionsPlaceholder": "e.g. Deep calm narrator, natural pacing, clear studio timbre",
     "languageLabel": "Language",
     "nameLabel": "Profile Name",
-    "namePlaceholder": "e.g. Custom Narrator",
-    "sampleTextLabel": "Sample Phrase",
-    "sampleTextPlaceholder": "Phrase used to generate the 6-12s cloning reference clip...",
+    "namePlaceholder": "e.g. Narrator",
+    "sampleTextLabel": "Sample text",
+    "sampleTextPlaceholder": "Enter a phrase to generate a voice sample.",
     "previewBtn": "Generate & Listen",
     "generating": "Designing voice...",
     "previewReady": "Designed reference ready",
-    "saveBtn": "Save as Profile"
+    "saveBtn": "Save as Profile",
+    "runtimeUnavailable": "The model is installed, but its runtime is unavailable.",
+    "modelLabel": "Voice design model"
   },
   "persona": {
     "title": "Persona",

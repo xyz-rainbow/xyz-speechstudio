@@ -1,5 +1,10 @@
 import type { EngineKind, VoiceProfile } from "../types";
 
+// The current server route resolves this model internally; future engines require explicit backend support.
+export const VOICE_DESIGN_MODELS: ReadonlyArray<{id:string; label:string; engine:EngineKind}> = [
+  {id:"qwen3-1.7b-voicedesign", label:"Qwen3-TTS 1.7B VoiceDesign", engine:"qwen"},
+];
+
 export interface VoiceDesignStatus {
   installed: boolean;
   crispasr_available: boolean;

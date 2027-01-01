@@ -147,21 +147,23 @@
     "referenceDurationLimit": "La referencia excede el límite de duración del motor"
   },
   "voiceDesign": {
-    "title": "Diseño de Voz (Qwen3-TTS VoiceDesign)",
-    "subtitle": "Describe la voz con instrucciones, escúchala y guárdala como referencia clonable para Qwen Base Q4/Q8.",
-    "checkingModel": "Comprobando disponibilidad de VoiceDesign...",
-    "notInstalledHint": "Qwen3-TTS 1.7B VoiceDesign no está instalado todavía. Descárgalo desde Modelos (+).",
-    "instructionsLabel": "Instrucciones / Descripción de voz",
+    "title": "Diseño de Voz",
+    "subtitle": "Describe una voz, escúchala y guárdala como perfil reutilizable.",
+    "checkingModel": "Comprobando disponibilidad del modelo…",
+    "notInstalledHint": "El modelo seleccionado no está instalado.",
+    "instructionsLabel": "Descripción de la voz",
     "instructionsPlaceholder": "Ej.: Narrador cálido y grave en español, ritmo natural y dicción clara",
     "languageLabel": "Idioma",
     "nameLabel": "Nombre del Perfil",
-    "namePlaceholder": "Ej.: Narrador Custom",
-    "sampleTextLabel": "Frase de prueba",
-    "sampleTextPlaceholder": "Frase para generar el audio de referencia clonable (6-12 s)...",
+    "namePlaceholder": "Ej.: Narrador",
+    "sampleTextLabel": "Texto de prueba",
+    "sampleTextPlaceholder": "Escribe una frase para generar una muestra de voz.",
     "previewBtn": "Generar y escuchar",
     "generating": "Diseñando voz...",
     "previewReady": "Referencia diseñada lista",
-    "saveBtn": "Guardar en Perfiles"
+    "saveBtn": "Guardar en Perfiles",
+    "runtimeUnavailable": "El modelo está instalado, pero el motor no está disponible.",
+    "modelLabel": "Modelo de diseño de voz"
   },
   "persona": {
     "title": "Persona",

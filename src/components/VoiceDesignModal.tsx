@@ -6,6 +6,7 @@ import {
   generateVoiceDesignPreview,
   saveVoiceDesignProfile,
   type VoiceDesignStatus,
+  VOICE_DESIGN_MODELS,
 } from "../services/voiceDesignApi";
 import type { VoiceProfile } from "../types";
 import { BorderBeamButton } from "./BorderBeamButton";
@@ -45,6 +46,9 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
 }) => {
   const { t } = useI18n();
   const [status, setStatus] = useState<VoiceDesignStatus | null>(null);
+  const [modelId, setModelId] = useState(VOICE_DESIGN_MODELS[0].id);
+  const selectedModel = VOICE_DESIGN_MODELS.find(m=>m.id===modelId) ?? VOICE_DESIGN_MODELS[0];
+  const modelReady = status?.model_id===selectedModel.id && status.ready;
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [instructions, setInstructions] = useState(
     "Calm, warm Spanish narrator, clear articulation, mid-low register."
@@ -71,6 +75,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
     if (!open || !baseUrl) return;
     let cancelled = false;
     setError(null);
+    setStatus(null);
     setLoadingStatus(true);
     void fetchVoiceDesignStatus(baseUrl)
       .then((s) => {
@@ -99,7 +104,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
   if (!open) return null;
 
   const handleGenerate = async () => {
-    if (!baseUrl || !instructions.trim() || !sampleText.trim()) return;
+    if (!baseUrl || !modelReady || !instructions.trim() || !sampleText.trim()) return;
     setGenerating(true);
     setError(null);
     try {
@@ -129,7 +134,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
         language,
         sample_text: sampleText.trim(),
         instructions: instructions.trim(),
-        engine: "qwen",
+        engine: selectedModel.engine,
       });
       onSaved(prof);
       onClose();
@@ -168,14 +173,24 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
           </button>
         </div>
 
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[12px] font-semibold" style={{color:"var(--text-primary)"}}>{t("voiceDesign.modelLabel")}</label>
+          <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch className="w-full max-w-[240px]"
+            value={modelId} onChange={setModelId}
+            options={VOICE_DESIGN_MODELS.map(m=>({value:m.id,label:m.label,subtitle:status?.model_id===m.id ? status.quant_id ?? undefined : undefined}))}
+            ariaLabel={t("voiceDesign.modelLabel")} searchPlaceholder={t("synthesize.searchModel")} emptyLabel={t("synthesize.noSearchResults")}
+            disabled={generating || saving}
+          />
+        </div>
+
         {loadingStatus ? (
           <div className="flex items-center gap-2 text-xs py-2" style={{ color: "var(--text-secondary)" }}>
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
             <span>{t("voiceDesign.checkingModel")}</span>
           </div>
-        ) : status && !status.ready ? (
-          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
-            <span>{t("voiceDesign.notInstalledHint")}</span>
+        ) : status && !modelReady ? (
+          <div className="rounded-xl border border-amber-400/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs" style={{backgroundColor:"var(--bg-input)",color:"var(--text-primary)"}}>
+            <span className="flex-1 min-w-[170px] leading-relaxed">{t(status.installed ? "voiceDesign.runtimeUnavailable" : "voiceDesign.notInstalledHint")}</span>
             {onOpenModels && (
               <button
                 type="button"
@@ -183,7 +198,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
                   onClose();
                   onOpenModels();
                 }}
-                className="rounded-xl border border-amber-400/50 bg-amber-500/20 px-3 py-1 text-xs font-medium hover:bg-amber-500/30"
+                className="shrink-0 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
               >
                 {t("synthesize.installInModels")}
               </button>
@@ -252,7 +267,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <BorderBeamButton
-            disabled={generating || !instructions.trim() || !sampleText.trim()}
+            disabled={generating || !modelReady || !instructions.trim() || !sampleText.trim()}
             onClick={handleGenerate}
           >
             {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Volume2 className="w-3.5 h-3.5" />}

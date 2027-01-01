@@ -1,6 +1,6 @@
 .synth-studio{container-type:inline-size}
 .synth-studio .synth-shell,.synth-custom-modal{border-color:var(--border-neon);background-color:color-mix(in srgb,var(--bg-surface) 62%,transparent)}
-.synth-custom-modal{--border-glass:color-mix(in srgb,var(--border-neon) 72%,transparent)}
+.synth-custom-modal{--border-glass:color-mix(in srgb,var(--border-neon) 60%,transparent);--bg-input:color-mix(in srgb,var(--bg-surface-strong) 72%,transparent)}
 @container(max-width: 505px){
   .synth-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding-left:0}
   .synth-model{grid-row:1;grid-column:1/-1;width:100%}
