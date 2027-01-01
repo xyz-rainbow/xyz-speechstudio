@@ -155,6 +155,11 @@
   "persona": {
     "title": "Persona",
     "subtitle": "Discover, download, and prepare prebuilt and shared voice profiles",
+    "libraryOnline": "Online",
+    "libraryLocal": "Local",
+    "servicePendingTitle": "Persona online library is not available yet",
+    "servicePending": "The official service is being prepared. Your local library is still available.",
+    "localEmptyHint": "No local voice references are installed.",
     "sourceRemoteBadge": "Remote library",
     "sourcePreviewBadge": "Local library",
     "configureSource": "Library Source",

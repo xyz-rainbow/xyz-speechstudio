@@ -155,6 +155,11 @@
   "persona": {
     "title": "Persona",
     "subtitle": "Descubre, descarga y prepara perfiles de voz prefabricados o compartidos",
+    "libraryOnline": "En línea",
+    "libraryLocal": "Local",
+    "servicePendingTitle": "Biblioteca Persona en línea aún no disponible",
+    "servicePending": "El servicio oficial está en preparación. Puedes seguir accediendo a tu biblioteca local.",
+    "localEmptyHint": "No hay referencias de voz locales instaladas.",
     "sourceRemoteBadge": "Biblioteca remota",
     "sourcePreviewBadge": "Biblioteca local",
     "configureSource": "Fuente",

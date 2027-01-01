@@ -23,6 +23,13 @@ export const DEFAULT_PERSONA_CONFIG: PersonaConfig = {
   library_url: "",
 };
 
+/** Public catalog endpoint owned by Speech Studio; never reuse an old custom auth header. */
+export const MANAGED_PERSONA_SERVER = "https://persona.rainbowtechnology.xyz";
+
+export function managedPersonaConfig(mode: PersonaConfig["source_mode"]): PersonaConfig {
+  return { source_mode: mode, library_url: mode === "remote" ? MANAGED_PERSONA_SERVER : "" };
+}
+
 export type PersonaClientErrorCode =
   | "UNCONFIGURED_URL"
   | "INVALID_URL"

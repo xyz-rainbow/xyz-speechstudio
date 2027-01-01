@@ -12,6 +12,7 @@ import {
   installRemotePersona,
   isPersonaDemoOnly,
   loadPersonaConfig,
+  managedPersonaConfig,
   LOCAL_PREVIEW_PERSONAS,
   PersonaClientError,
   resolvePersonaCatalogSource,
@@ -52,6 +53,11 @@ test("filterPersonas filters by search text, language, and origin", () => {
   const byTag = filterPersonas(LOCAL_PREVIEW_PERSONAS, { search: "flac" });
   assert.equal(byTag.length, 1);
   assert.equal(byTag[0].language, "French");
+});
+
+test("managed catalog uses a fixed first-party origin without custom auth headers", () => {
+  assert.deepEqual(managedPersonaConfig("remote"), { source_mode: "remote", library_url: "https://persona.rainbowtechnology.xyz" });
+  assert.deepEqual(managedPersonaConfig("local_preview"), { source_mode: "local_preview", library_url: "" });
 });
 
 test("fetchPersonaCatalog leaves unconfigured local catalog empty", async () => {

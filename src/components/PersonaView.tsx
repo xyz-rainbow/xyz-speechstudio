@@ -13,9 +13,7 @@ import {
   Play,
   RefreshCw,
   Search,
-  Server,
   ShieldCheck,
-  SlidersHorizontal,
   Trash2,
   UploadCloud,
   X,
@@ -27,28 +25,23 @@ import { createProfile, getPreviewAudioUrl, notify } from "../services/api";
 import { pickFile } from "../services/fileDialog";
 import {
   buildPublishApiPayload,
-  checkPersonaLibraryHealth,
   createLocalPublishDraft,
-  DEFAULT_PERSONA_CONFIG,
   fetchLocalBackendPersonas,
   fetchPersonaCatalog,
   fetchPersonaInstallProgress,
   installRemotePersona,
   isPersonaDemoOnly,
   loadLocalDrafts,
-  loadPersonaConfig,
+  managedPersonaConfig,
   PersonaClientError,
   resolvePersonaInstallStatus,
   saveLocalDrafts,
-  savePersonaConfig,
-  validatePersonaLibraryUrl,
   validatePublishDraft,
 } from "../services/personaClient";
 import type { AppSettings, CatalogModelEntry, EngineKind, VoiceProfile } from "../types";
 import type {
   EngineCompatibilityEvaluation,
   PersonaConfig,
-  PersonaHealthResult,
   PersonaInstallProgress,
   PersonaLicenseKind,
   PersonaLocalDraft,
@@ -73,6 +66,9 @@ interface PersonaViewProps {
   onConsumeInitialPublishProfile?: () => void;
   notificationsEnabled: boolean;
 }
+
+// Enable only after the actual first-party API has been deployed and verified.
+const PERSONA_SERVICE_ENABLED = (import.meta as ImportMeta & { env: { VITE_PERSONA_SERVICE_ENABLED?: string } }).env.VITE_PERSONA_SERVICE_ENABLED === "true";
 
 const EMPTY_PUBLISH_DRAFT: PersonaPublishDraft = {
   name: "",
@@ -146,13 +142,7 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
 }) => {
   const { t } = useI18n();
 
-  const [config, setConfig] = useState<PersonaConfig>(() => loadPersonaConfig());
-  const [urlDraft, setUrlDraft] = useState(config.library_url);
-  const [modeDraft, setModeDraft] = useState(config.source_mode);
-  const [authDraft, setAuthDraft] = useState(config.auth_token_header || "");
-  const [configOpen, setConfigOpen] = useState(false);
-  const [healthResult, setHealthResult] = useState<PersonaHealthResult | null>(null);
-  const [testingHealth, setTestingHealth] = useState(false);
+  const [config, setConfig] = useState<PersonaConfig>(() => managedPersonaConfig("remote"));
 
   const [search, setSearch] = useState("");
   const [languageFilter, setLanguageFilter] = useState("all");
@@ -184,13 +174,16 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      if (activeConfig.source_mode === "local_preview" && baseUrl) {
-        const localItems = await fetchLocalBackendPersonas(baseUrl).catch(() => []);
-        if (localItems.length > 0) {
-          setItems(localItems);
-          setSourceWarning("local_pack");
-          return;
-        }
+      if (activeConfig.source_mode === "local_preview") {
+        const localItems = baseUrl ? await fetchLocalBackendPersonas(baseUrl) : [];
+        setItems(localItems);
+        setSourceWarning("local_pack");
+        return;
+      }
+      if (!PERSONA_SERVICE_ENABLED) {
+        setItems([]);
+        setSourceWarning("service_pending");
+        return;
       }
       const res = await fetchPersonaCatalog(activeConfig);
       setItems(res.items);
@@ -329,68 +322,6 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
     },
     [t]
   );
-
-  const handleSaveSourceConfig = () => {
-    if (modeDraft === "remote") {
-      const check = validatePersonaLibraryUrl(urlDraft);
-      if (!check.valid) {
-        setError(check.error || t("persona.invalidUrl"));
-        return;
-      }
-      const saved = savePersonaConfig({
-        source_mode: "remote",
-        library_url: check.normalized,
-        auth_token_header: authDraft.trim() || undefined,
-      });
-      setConfig(saved);
-      setUrlDraft(saved.library_url);
-      setHealthResult(null);
-      setNotice(null);
-      return;
-    }
-    const saved = savePersonaConfig({
-      source_mode: "local_preview",
-      library_url: urlDraft.trim(),
-      auth_token_header: authDraft.trim() || undefined,
-    });
-    setConfig(saved);
-    setHealthResult(null);
-    setNotice(null);
-  };
-
-  const handleResetToPreview = () => {
-    const saved = savePersonaConfig({
-      ...DEFAULT_PERSONA_CONFIG,
-      library_url: urlDraft.trim(),
-    });
-    setModeDraft("local_preview");
-    setConfig(saved);
-    setError(null);
-    setHealthResult(null);
-  };
-
-  const handleTestHealth = async () => {
-    setTestingHealth(true);
-    setHealthResult(null);
-    try {
-      const candidate: PersonaConfig = {
-        source_mode: modeDraft,
-        library_url: urlDraft.trim(),
-        auth_token_header: authDraft.trim() || undefined,
-      };
-      const res = await checkPersonaLibraryHealth(candidate);
-      setHealthResult(res);
-    } catch (err) {
-      setHealthResult({
-        ok: false,
-        status: null,
-        detail: err instanceof Error ? err.message : String(err),
-        checked_url: urlDraft.trim() || "local://preview",
-      });
-    } finally {
-      setTestingHealth(false);
-    }
-  };
 
   const handleInstallPersona = async (
     persona: PersonaRecord,
@@ -607,56 +538,23 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <Compass className="w-4 h-4 persona-mark shrink-0" />
             <h1 className="text-sm font-semibold">{t("persona.title")}</h1>
-            <button
-              type="button"
-              onClick={() => setConfigOpen((v) => !v)}
-              title={t("persona.subtitle")}
-              className="rounded-full px-2 py-0.5 text-[10px] font-mono border truncate max-w-[200px] transition-colors hover:brightness-110"
-              style={{
-                borderColor:
-                  config.source_mode === "remote"
-                    ? "rgba(6, 182, 212, 0.45)"
-                    : sourceWarning === "local_pack"
-                      ? "rgba(16, 185, 129, 0.45)"
-                      : "rgba(245, 158, 11, 0.45)",
-                color:
-                  config.source_mode === "remote"
-                    ? "#67e8f9"
-                    : sourceWarning === "local_pack"
-                      ? "#6ee7b7"
-                      : "#fcd34d",
-                backgroundColor:
-                  config.source_mode === "remote"
-                    ? "rgba(6, 182, 212, 0.1)"
-                    : sourceWarning === "local_pack"
-                      ? "rgba(16, 185, 129, 0.1)"
-                      : "rgba(245, 158, 11, 0.1)",
-              }}
-            >
-              {config.source_mode === "remote"
-                ? `${t("persona.sourceRemoteBadge")}: ${config.library_url || "—"}`
-                : sourceWarning === "local_pack"
-                  ? t("models.local")
-                  : t("persona.sourcePreviewBadge")}
-            </button>
+            <div className="flex items-center gap-1">
+              {(["remote", "local_preview"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={config.source_mode === mode}
+                  onClick={() => { setNotice(null); setConfig(managedPersonaConfig(mode)); }}
+                  className={clsx("rounded-xl border px-2.5 py-1 text-[11px] font-medium",
+                    config.source_mode === mode ? "border-cyan-400/50 text-cyan-200 bg-cyan-500/10" : "border-white/10")}
+                >
+                  {mode === "remote" ? t("persona.libraryOnline") : t("persona.libraryLocal")}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setConfigOpen((v) => !v)}
-              className={clsx(
-                "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium hover:border-cyan-400/50",
-                configOpen && "border-cyan-400/50 text-cyan-200"
-              )}
-              style={{
-                borderColor: configOpen ? undefined : "var(--border-glass)",
-                backgroundColor: "var(--bg-elevated)",
-              }}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              {t("persona.configureSource")}
-            </button>
             <button
               type="button"
               disabled={loading}
@@ -682,125 +580,10 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
           </div>
         </div>
 
-        {sourceWarning === "preview_mode" && configOpen && (
+        {sourceWarning === "service_pending" && config.source_mode === "remote" && (
           <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200 flex items-center gap-2">
             <Info className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-            <span>{t("persona.previewNotice")}</span>
-          </div>
-        )}
-
-        {configOpen && (
-          <div
-            className="rounded-2xl border p-3 flex flex-col gap-2.5"
-            style={{
-              borderColor: "var(--border-glass)",
-              backgroundColor: "var(--bg-elevated)",
-            }}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold flex items-center gap-1.5">
-                <Server className="w-3.5 h-3.5 text-cyan-400" />
-                {t("persona.sourceConfigTitle")}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setModeDraft("local_preview")}
-                  className={clsx(
-                    "rounded-lg border px-2.5 py-1 text-[11px] font-medium",
-                    modeDraft === "local_preview"
-                      ? "border-amber-400/60 text-amber-200 bg-amber-500/15"
-                      : "border-white/10"
-                  )}
-                >
-                  {t("persona.modeLocalPreview")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setModeDraft("remote")}
-                  className={clsx(
-                    "rounded-lg border px-2.5 py-1 text-[11px] font-medium",
-                    modeDraft === "remote"
-                      ? "border-cyan-400/60 text-cyan-200 bg-cyan-500/15"
-                      : "border-white/10"
-                  )}
-                >
-                  {t("persona.modeRemote")}
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                  {t("persona.libraryUrlLabel")}
-                </label>
-                <input
-                  value={urlDraft}
-                  onChange={(e) => setUrlDraft(e.target.value)}
-                  placeholder="https://huggingface.co/datasets/owner/personas"
-                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
-                  style={{
-                    backgroundColor: "var(--bg-input)",
-                    borderColor: "var(--border-glass)",
-                  }}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                  {t("persona.authHeaderLabel")}
-                </label>
-                <input
-                  value={authDraft}
-                  onChange={(e) => setAuthDraft(e.target.value)}
-                  placeholder="Bearer ... (optional)"
-                  className="rounded-xl border px-3 py-1.5 text-xs font-mono outline-none"
-                  style={{
-                    backgroundColor: "var(--bg-input)",
-                    borderColor: "var(--border-glass)",
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSaveSourceConfig}
-                className="rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
-              >
-                {t("persona.saveAndLoad")}
-              </button>
-              <button
-                type="button"
-                disabled={testingHealth}
-                onClick={() => void handleTestHealth()}
-                className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium disabled:opacity-50"
-                style={{
-                  borderColor: "var(--border-glass)",
-                  backgroundColor: "var(--bg-input)",
-                }}
-              >
-                {testingHealth && <Loader2 className="w-3 h-3 animate-spin" />}
-                {t("persona.testConnection")}
-              </button>
-              <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                {t("persona.remoteNotDeployedHint")}
-              </span>
-            </div>
-
-            {healthResult && (
-              <div
-                className={clsx(
-                  "rounded-xl border px-3 py-2 text-[11px]",
-                  healthResult.ok
-                    ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
-                    : "border-rose-400/40 bg-rose-500/10 text-rose-200"
-                )}
-              >
-                {healthResult.detail} ({healthResult.checked_url})
-              </div>
-            )}
+            <span>{t("persona.servicePending")}</span>
           </div>
         )}
 
@@ -901,12 +684,9 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
               {t("persona.retry")}
             </button>
             {config.source_mode === "remote" && (
-              <button
-                type="button"
-                onClick={handleResetToPreview}
-                className="rounded-xl border border-amber-400/40 px-3 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
-              >
-                {t("persona.switchToPreview")}
+              <button type="button" onClick={() => setConfig(managedPersonaConfig("local_preview"))}
+                className="rounded-xl border border-amber-400/40 px-3 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20">
+                {t("persona.libraryLocal")}
               </button>
             )}
           </div>
@@ -922,9 +702,9 @@ export const PersonaView: React.FC<PersonaViewProps> = ({
 
       {!loading && !error && filteredItems.length === 0 && (
         <GlassCard className="p-6 flex flex-col items-center justify-center gap-2 text-center">
-          <span className="text-xs font-medium">{t("persona.emptyTitle")}</span>
+          <span className="text-xs font-medium">{t(sourceWarning === "service_pending" ? "persona.servicePendingTitle" : "persona.emptyTitle")}</span>
           <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-            {t("persona.emptyHint")}
+            {t(sourceWarning === "service_pending" ? "persona.servicePending" : config.source_mode === "local_preview" && items.length === 0 ? "persona.localEmptyHint" : "persona.emptyHint")}
           </span>
           {(search || languageFilter !== "all" || originFilter !== "all") && (
             <button
