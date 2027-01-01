@@ -12,9 +12,11 @@ import {
 } from "../../services/api";
 import {
   addReaderBookmark,
+  clearReaderCache,
   deleteReaderBookmark,
   deleteReaderDocument,
   fetchReaderAdapters,
+  fetchReaderCacheStats,
   fetchReaderDocument,
   fetchReaderDocuments,
   importReaderFile,
@@ -22,6 +24,7 @@ import {
   importReaderUrl,
   updateReaderProgress,
   type ReaderAdapterInfo,
+  type ReaderCacheStats,
   type ReaderDocument,
   type ReaderDocumentSummary,
 } from "../../services/readerApi";
@@ -143,8 +146,10 @@ export function ReaderWorkspace({
   const [familyFilter, setFamilyFilter] = useState<"all" | "documents" | "ebooks" | "web" | "subtitles">("all");
   const [sortBy, setSortBy] = useState<"recent" | "progress" | "title">("recent");
   const [importOpen, setImportOpen] = useState(false);
+  const [importInitialTab, setImportInitialTab] = useState<"file" | "url" | "paste">("file");
   const [busy, setBusy] = useState(false);
   const [aaOpen, setAaOpen] = useState(false);
+  const [cacheStats, setCacheStats] = useState<ReaderCacheStats | null>(null);
   const [audioChunks, setAudioChunks] = useState<AudioChunkItem[]>([]);
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [autoPlayNonce, setAutoPlayNonce] = useState(0);
@@ -208,12 +213,14 @@ export function ReaderWorkspace({
   const refreshLibrary = useCallback(async () => {
     if (!baseUrl) return;
     try {
-      const [list, adp] = await Promise.all([
+      const [list, adp, cStats] = await Promise.all([
         fetchReaderDocuments(baseUrl),
         fetchReaderAdapters(baseUrl),
+        fetchReaderCacheStats(baseUrl).catch(() => null),
       ]);
       setDocuments(list);
       setAdapters(adp);
+      if (cStats) setCacheStats(cStats);
       if (!activeDoc && list.length > 0) {
         const doc = await fetchReaderDocument(baseUrl, list[0].id);
         setActiveDoc(doc);
@@ -539,6 +546,38 @@ export function ReaderWorkspace({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [active, importOpen, stepChunk, prefs.muted, prefs.volume]);
 
+  // Direct Ctrl+V paste into Reader (when no input/textarea/modal is focused)
+  useEffect(() => {
+    if (!active || importOpen) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
+      const pasted = e.clipboardData?.getData("text/plain")?.trim();
+      if (!pasted) return;
+      e.preventDefault();
+      const firstLine = pasted.split(/\r?\n/, 1)[0].trim().slice(0, 60);
+      void handleImportText(pasted, firstLine || t("reader.pastedTitle"));
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  });
+
+  const handleQuickPaste = async () => {
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (clip) {
+        const firstLine = clip.split(/\r?\n/, 1)[0].trim().slice(0, 60);
+        await handleImportText(clip, firstLine || t("reader.pastedTitle"));
+        return;
+      }
+    } catch {
+      /* Fallback to paste tab if clipboard API is denied */
+    }
+    setImportInitialTab("paste");
+    setImportOpen(true);
+  };
+
   const bookmarkMarks: PlayerBookmarkMark[] = useMemo(() => {
     if (!activeDoc) return [];
     return activeDoc.bookmarks.map((bm) => ({
@@ -854,8 +893,14 @@ export function ReaderWorkspace({
                   )
                 )}
 
+                <button type="button" onClick={() => void handleQuickPaste()} className="reader-pill-btn">
+                  <span>{t("reader.importPasteTab")}</span>
+                </button>
                 <BorderBeamButton
-                  onClick={() => setImportOpen(true)}
+                  onClick={() => {
+                    setImportInitialTab("file");
+                    setImportOpen(true);
+                  }}
                   className="shrink-0 whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -963,8 +1008,14 @@ export function ReaderWorkspace({
                   )
                 )}
 
+                <button type="button" onClick={() => void handleQuickPaste()} className="reader-pill-btn">
+                  <span>{t("reader.importPasteTab")}</span>
+                </button>
                 <BorderBeamButton
-                  onClick={() => setImportOpen(true)}
+                  onClick={() => {
+                    setImportInitialTab("file");
+                    setImportOpen(true);
+                  }}
                   className="shrink-0 whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -1017,8 +1068,14 @@ export function ReaderWorkspace({
                     {t("reader.resumeLast")}
                   </button>
                 )}
+                <button type="button" onClick={() => void handleQuickPaste()} className="reader-pill-btn">
+                  <span>{t("reader.importPasteTab")}</span>
+                </button>
                 <BorderBeamButton
-                  onClick={() => setImportOpen(true)}
+                  onClick={() => {
+                    setImportInitialTab("file");
+                    setImportOpen(true);
+                  }}
                   className="shrink-0 whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -1231,6 +1288,27 @@ export function ReaderWorkspace({
                     {prefs.autoScroll ? "ON" : "OFF"}
                   </span>
                 </button>
+
+                <div
+                  className="flex h-9 w-full items-center justify-between gap-2 rounded-xl border px-3 text-xs"
+                  style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}
+                >
+                  <span className="truncate" style={{ color: "var(--text-secondary)" }}>
+                    Cache: {cacheStats ? `${(cacheStats.bytes / (1024 * 1024)).toFixed(1)} MB (${cacheStats.files})` : "0.0 MB"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!baseUrl) return;
+                      void clearReaderCache(baseUrl).then((res) => {
+                        setCacheStats({ bytes: res.bytes, files: res.files, max_bytes: cacheStats?.max_bytes ?? 500 * 1024 * 1024 });
+                      });
+                    }}
+                    className="reader-pill-btn text-[11px]"
+                  >
+                    {t("synthesize.erase")}
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-col gap-2 rounded-2xl border p-3.5" style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-elevated)" }}>
@@ -1287,10 +1365,22 @@ export function ReaderWorkspace({
             persistProgress(activeDoc.id, chapterIdx, targetCk, 0);
           }
         }}
+        onChunkProgress={(idx, ratio) => {
+          if (audioChunks.length > 0 && activeDoc && currentChapter) {
+            const targetCk = Math.min(currentChapter.chunks.length - 1, sessionStartChunkRef.current + idx);
+            const text = currentChapter.chunks[targetCk] || "";
+            if (text.length > 0) {
+              setChunkIdx(targetCk);
+              setCharOffset(Math.min(text.length - 1, Math.floor(ratio * text.length)));
+            }
+          }
+        }}
       />
 
       <ReaderImportModal
+        key={importOpen ? `open-${importInitialTab}` : "closed"}
         open={importOpen}
+        initialTab={importInitialTab}
         adapters={adapters}
         busy={busy}
         onClose={() => setImportOpen(false)}

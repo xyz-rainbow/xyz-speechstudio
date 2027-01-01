@@ -160,3 +160,17 @@ export async function deleteReaderBookmark(
 export async function deleteReaderDocument(baseUrl: string, docId: string): Promise<void> {
   await readerJson(baseUrl, `/api/reader/documents/${encodeURIComponent(docId)}`, { method: "DELETE" });
 }
+
+export interface ReaderCacheStats {
+  bytes: number;
+  files: number;
+  max_bytes: number;
+}
+
+export async function fetchReaderCacheStats(baseUrl: string): Promise<ReaderCacheStats> {
+  return readerJson<ReaderCacheStats>(baseUrl, "/api/reader/cache");
+}
+
+export async function clearReaderCache(baseUrl: string): Promise<{ removed: number; bytes: number; files: number }> {
+  return readerJson(baseUrl, "/api/reader/cache", { method: "DELETE" });
+}

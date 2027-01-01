@@ -5,12 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from .base import ReaderAdapter, ReaderAdapterError, ReaderChapter, ReaderDocument
+from .data_adapter import DataAdapter
 from .epub_adapter import EpubAdapter
 from .fb2_adapter import Fb2Adapter
 from .html_adapter import HtmlAdapter
 from .office_adapter import DocxAdapter, OdtAdapter
 from .pdf_adapter import PdfAdapter
 from .plain_text import MarkdownAdapter, PlainTextAdapter, parse_plain_text
+from .presentation_adapter import OdpAdapter, PptxAdapter
 from .rtf_adapter import RtfAdapter
 from .subtitle_adapter import SubtitleAdapter
 from .url_adapter import fetch_url_document, validate_public_url
@@ -26,6 +28,9 @@ _ADAPTERS: tuple[ReaderAdapter, ...] = (
     Fb2Adapter(),
     RtfAdapter(),
     SubtitleAdapter(),
+    DataAdapter(),
+    PptxAdapter(),
+    OdpAdapter(),
 )
 
 _BY_EXT: dict[str, ReaderAdapter] = {

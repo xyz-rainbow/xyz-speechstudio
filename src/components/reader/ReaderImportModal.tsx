@@ -7,6 +7,7 @@ import { BorderBeamButton } from "../BorderBeamButton";
 
 interface Props {
   open: boolean;
+  initialTab?: "file" | "url" | "paste";
   adapters: ReaderAdapterInfo[];
   busy: boolean;
   onClose: () => void;
@@ -17,6 +18,7 @@ interface Props {
 
 export function ReaderImportModal({
   open,
+  initialTab = "file",
   adapters,
   busy,
   onClose,
@@ -25,7 +27,7 @@ export function ReaderImportModal({
   onImportUrl,
 }: Props) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"file" | "url" | "paste">("file");
+  const [tab, setTab] = useState<"file" | "url" | "paste">(initialTab);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [url, setUrl] = useState("");

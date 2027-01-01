@@ -48,6 +48,7 @@ interface ChunkedAudioPlayerProps {
   onPrevChunk?: () => void;
   onNextChunk?: () => void;
   onActiveChunkChange?: (index: number) => void;
+  onChunkProgress?: (chunkIndex: number, ratio: number) => void;
   onPlaybackChange?: (state: PlaybackIslandState) => void;
   onEndedAll?: () => void;
 }
@@ -109,12 +110,12 @@ export const ChunkedAudioPlayer = React.forwardRef<
   onPrevChunk,
   onNextChunk,
   onActiveChunkChange,
+  onChunkProgress,
   onPlaybackChange,
   onEndedAll,
 }, ref) => {
   const aRef = useRef<HTMLAudioElement | null>(null);
   const bRef = useRef<HTMLAudioElement | null>(null);
-  const trackRef = useRef<HTMLDivElement | null>(null);
   const itemsRef = useRef<AudioChunkItem[]>([]);
   const indexRef = useRef(0);
   const slotRef = useRef<0 | 1>(0);
@@ -543,6 +544,10 @@ export const ChunkedAudioPlayer = React.forwardRef<
     const node = e.currentTarget;
     setChunkLocalTime(node.currentTime);
     const dur = knownDuration(node, itemsRef.current[indexRef.current]);
+    if (onChunkProgress && dur > 0.05) {
+      const ratio = Math.min(1, Math.max(0, node.currentTime / dur));
+      onChunkProgress(indexRef.current, ratio);
+    }
     if (wantPlayRef.current && dur > 0.2 && node.currentTime >= dur - 0.03) {
       advanceFrom(indexRef.current, generationRef.current);
     }

@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from .reader_adapters import ReaderAdapterError, list_adapters
+from .reader_cache import ReaderAudioCache
 from .reader_store import ReaderPayloadTooLargeError, ReaderStore
 
 
@@ -111,5 +112,15 @@ def build_reader_router(get_store: Callable[[], ReaderStore]) -> APIRouter:
         if not ok:
             raise HTTPException(status_code=404, detail="Document not found")
         return {"deleted": True, "id": doc_id}
+
+    @router.get("/cache")
+    async def api_reader_cache_stats() -> dict:
+        cache = ReaderAudioCache(get_store().reader_dir / "cache")
+        return cache.stats()
+
+    @router.delete("/cache")
+    async def api_reader_cache_clear() -> dict:
+        cache = ReaderAudioCache(get_store().reader_dir / "cache")
+        return cache.clear()
 
     return router
