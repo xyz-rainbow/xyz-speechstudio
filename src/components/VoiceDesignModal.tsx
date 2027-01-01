@@ -11,6 +11,7 @@ import type { VoiceProfile } from "../types";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
 import { StudioSelect } from "./StudioSelect";
+import "./synthesizeComposer.css";
 
 const VD_LANGUAGES = [
   "Spanish",
@@ -146,7 +147,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
       aria-modal="true"
       aria-label={t("voiceDesign.title")}
     >
-      <GlassCard className="w-full max-w-xl p-5 flex flex-col gap-3.5 max-h-[90vh] overflow-y-auto">
+      <GlassCard translucent className="synth-custom-modal w-full max-w-xl p-5 flex flex-col gap-3.5 max-h-[90vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-purple-400" />
