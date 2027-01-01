@@ -531,7 +531,7 @@ export async function fetchPersonaCatalog(
   fetchImpl: typeof fetch = fetch
 ): Promise<PersonaCatalogResponse> {
   if (config.source_mode === "local_preview") {
-    const items = filterPersonas(LOCAL_PREVIEW_PERSONAS, query);
+    const items: PersonaRecord[] = []; // No synthetic cards when no library is connected.
     return {
       source_mode: "local_preview",
       server_url: null,
@@ -852,7 +852,8 @@ export async function fetchLocalBackendPersonas(
   if (!body || !Array.isArray(body.items)) return [];
   return body.items.filter(
     (x): x is PersonaRecord =>
-      Boolean(x && typeof x === "object" && typeof (x as PersonaRecord).id === "string" && (x as PersonaRecord).audio)
+      Boolean(x && typeof x === "object" && typeof (x as PersonaRecord).id === "string" && (x as PersonaRecord).audio &&
+        !["local:xyz-ioquendo/en-GB/alfie", "local:xyz-ioquendo/es-ES/alvaro"].includes((x as PersonaRecord).id))
   );
 }
 

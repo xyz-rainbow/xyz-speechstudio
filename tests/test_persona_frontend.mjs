@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   buildPublishApiPayload,
   fetchPersonaCatalog,
+  fetchLocalBackendPersonas,
   fetchPersonaInstallProgress,
   filterPersonas,
   installRemotePersona,
@@ -53,12 +54,23 @@ test("filterPersonas filters by search text, language, and origin", () => {
   assert.equal(byTag[0].language, "French");
 });
 
-test("fetchPersonaCatalog returns clearly labeled local preview data", async () => {
+test("fetchPersonaCatalog leaves unconfigured local catalog empty", async () => {
   const res = await fetchPersonaCatalog({ source_mode: "local_preview", library_url: "" });
   assert.equal(res.source_mode, "local_preview");
   assert.equal(res.server_url, null);
   assert.equal(res.warning, "preview_mode");
-  assert.ok(res.items.length >= 4);
+  assert.equal(res.total, 0);
+  assert.deepEqual(res.items, []);
+});
+
+test("local catalog ignores retired samples from older backend instances", async () => {
+  const items = ["local:xyz-ioquendo/en-GB/alfie", "local:xyz-ioquendo/es-ES/alvaro", "local:other/alvaro"].map(id => ({
+    ...LOCAL_PREVIEW_PERSONAS[0], id
+  }));
+  const result = await fetchLocalBackendPersonas("http://127.0.0.1:8765", async () =>
+    new Response(JSON.stringify({ items }), { status: 200 })
+  );
+  assert.deepEqual(result.map(item => item.id), ["local:other/alvaro"]);
 });
 
 test("fetchPersonaCatalog handles remote success and typed errors cleanly", async () => {

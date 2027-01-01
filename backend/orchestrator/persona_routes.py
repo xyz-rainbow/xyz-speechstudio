@@ -13,6 +13,9 @@ from .config import load_settings, resolved_models_dir
 
 router = APIRouter(tags=["persona"])
 
+# Bundled vertical-slice samples are not part of the Persona discovery library.
+_RETIRED_DEMO_IDS = {"xyz-ioquendo/en-GB/alfie", "xyz-ioquendo/es-ES/alvaro"}
+
 
 def _local_persona_entries() -> list[tuple[dict, Path]]:
     models_dir = Path(resolved_models_dir(load_settings()))
@@ -21,6 +24,8 @@ def _local_persona_entries() -> list[tuple[dict, Path]]:
     if installed:
         version = str(installed.get("version") or voice_packs.PACK_VERSION)
         for voice in installed.get("voices") or []:
+            if voice.get("id") in _RETIRED_DEMO_IDS:
+                continue
             audio_p = Path(str(voice.get("audio_path") or ""))
             text_p = Path(str(voice.get("text_path") or ""))
             if not audio_p.is_file():
@@ -75,6 +80,8 @@ def _local_persona_entries() -> list[tuple[dict, Path]]:
     except FileNotFoundError:
         return []
     for v in manifest.voices:
+        if v.id in _RETIRED_DEMO_IDS:
+            continue
         audio_p = (bundle_dir / v.audio_relpath).resolve()
         text_p = (bundle_dir / v.text_relpath).resolve()
         if not audio_p.is_file():
