@@ -61,3 +61,11 @@ export function canDownloadTts(model: CatalogModelEntry, quant?: QuantOption) {
     (model.capabilities?.quant_policy !== "post_quantize" || quant.files.length > 0) &&
     (quant.files.length > 0 || model.quants.some(q => q.files.length > 0));
 }
+
+/** Keep presentation short without changing catalog IDs. Preserve suffixes when stripping would make siblings ambiguous. */
+export function compactVariantLabel<T extends {id:string; name:string; variant_label:string}>(model:T, variants: readonly T[]): string {
+  const full = model.variant_label || model.name;
+  const shorten = (name:string) => name.replace(/\s*\([^()]*\)\s*$/, "").trim() || name;
+  const short = shorten(full);
+  return variants.some(other => other.id !== model.id && shorten(other.variant_label || other.name) === short) ? full : short;
+}

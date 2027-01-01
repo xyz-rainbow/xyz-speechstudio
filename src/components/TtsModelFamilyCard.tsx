@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { Download, ExternalLink, Loader2, Play, Power, Trash2, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { CatalogModelEntry, DownloadJob, VramStatus, InstallMode } from "../types";
-import { canDownloadTts, quantInstalled, resolveTtsSelection, ttsVramFit, type TtsFamily, type TtsFamilyChoice } from "../utils/ttsModelFamilies";
+import { canDownloadTts, compactVariantLabel, quantInstalled, resolveTtsSelection, ttsVramFit, type TtsFamily, type TtsFamilyChoice } from "../utils/ttsModelFamilies";
 import { startModelDownload, cancelModelDownload, uninstallLanguagePack } from "../services/api";
 import { StudioSelect } from "./StudioSelect";
 import { CatalogModelCard, ttsModelAccentKey } from "./CatalogModelCard";
@@ -87,19 +87,19 @@ export function TtsModelFamilyCard({family, choice, onChoice, baseUrl, downloads
       ariaLabel={t("models.languages")} searchPlaceholder={t("synthesize.searchLanguage")} emptyLabel={t("synthesize.noSearchResults")}
       options={languages.map(code => ({value:code,label:languageLabel(code),compactLabel:shared ? languages.length + " " + t("models.languages").toLocaleLowerCase(lang) : languageLabel(code),
         statusColor:shared ? undefined : readyLanguages.has(code) ? "emerald" : "muted",
-        subtitle:shared ? code.toUpperCase() : readyLanguages.has(code) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort")}))}
+        ariaLabel:languageLabel(code) + (shared ? "" : " · " + (readyLanguages.has(code) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort")))}))}
       renderOptionAction={shared ? undefined : (opt) => readyLanguages.has(opt.value) ? <button type="button" className="p-1 text-rose-300 hover:bg-rose-500/10 rounded" aria-label={t("models.removeLanguage")} title={t("models.removeLanguage")} onClick={()=>setRemoveLanguage(opt.value)}><Trash2 className="w-3 h-3" /></button> : null}
       disabled={locked} />}
     <div className={clsx("grid gap-1.5",family.variants.length > 1 && mode !== "per_language_checkpoint" ? "grid-cols-[minmax(0,1fr)_minmax(5.5rem,0.42fr)]" : "grid-cols-1")}>
-      {family.variants.length > 1 && mode !== "per_language_checkpoint" && <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch preferBelow
+      {family.variants.length > 1 && mode !== "per_language_checkpoint" && <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
         value={variant.id} onChange={id => onChoice({...choice,variantId:id,language:undefined})} disabled={locked}
         ariaLabel={t("models.variant")} searchPlaceholder={t("models.searchModels")} emptyLabel={t("synthesize.noSearchResults")}
-        options={family.variants.map(v => ({value:v.id,label:v.variant_label || v.name, statusColor:v.installed ? "emerald" : "muted", subtitle:v.installed ? t("models.installedBadge") : t("voiceDesign.notInstalledShort")}))} />}
-      {variant.quants.length > 0 && <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch preferBelow
+        options={family.variants.map(v => ({value:v.id,label:compactVariantLabel(v,family.variants), statusColor:v.installed ? "emerald" : "muted", ariaLabel:(v.variant_label || v.name) + " · " + (v.installed ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))} />}
+      {variant.quants.length > 0 && <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
         value={selectedQuant ?? ""} onChange={id => onChoice({...choice,variantId:variant.id,quants:{...choice.quants,[variant.id]:id}})} disabled={locked}
         ariaLabel={quantLabel} searchPlaceholder={t("models.search")} emptyLabel={t("synthesize.noSearchResults")}
-        options={variant.quants.map(q => ({value:q.id,label:q.label,compactLabel:q.id,statusColor:quantInstalled(variant,q) ? "emerald" : "muted",
-          subtitle:(quantInstalled(variant,q) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort")) + " · " + sizeLabel(q.disk_mb)}))} />}
+        options={variant.quants.map(q => ({value:q.id,label:q.id,statusColor:quantInstalled(variant,q) ? "emerald" : "muted",
+          ariaLabel:q.label + " · " + (quantInstalled(variant,q) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))} />}
     </div>
     <div className="flex items-center justify-between flex-wrap gap-1 text-[10px] font-mono" style={{color:"var(--text-muted)"}}>
       <span title={t("models.quantHint")}>{sizeLabel(quant?.disk_mb || (installed ? variant.disk_mb : undefined))}</span>

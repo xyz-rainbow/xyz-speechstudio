@@ -838,10 +838,8 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                             {variantPills.length > 1 && card.runtime_supported ? (
                               <StudioSelect
                                 value={activeQuantDisplay}
-                                options={variantPills.map(qid => {
-                                  const q = card.quants.find(item => item.id === qid);
-                                  return { value: qid, label: qid, subtitle: q?.disk_mb ? formatDiskSize(q.disk_mb) : undefined };
-                                })}
+                                appearance="compact" minMenuWidth={0} searchable={false}
+                                options={variantPills.map(qid => ({ value: qid, label: qid }))}
                                 placeholder={t("models.quantization")}
                                 disabled={!!busyKey}
                                 className="w-full"

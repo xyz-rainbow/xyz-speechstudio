@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {groupTtsFamilies, filterTtsFamilies, resolveTtsSelection, quantInstalled, canDownloadTts, ttsVramFit} from "../src/utils/ttsModelFamilies.ts";
+import {compactVariantLabel, groupTtsFamilies, filterTtsFamilies, resolveTtsSelection, quantInstalled, canDownloadTts, ttsVramFit} from "../src/utils/ttsModelFamilies.ts";
 
 const q = (id, recommended = false, vram_mib=1100) => ({id, label:id, recommended, disk_mb:780, vram_mib, files:[id+".gguf"]});
 const base={kind:"tts",id:"qwen-base",name:"Qwen Base",family_id:"qwen",family_name:"Qwen",variant_label:"Base",repo_id:"qwen/base",installed:true,installed_quant:"Q4",installed_quants:["Q4"],quants:[q("Q8",true),q("Q4")],runtime_supported:true,capabilities:{install_mode:"shared_weights",languages:["es","en"]}};
@@ -15,3 +15,12 @@ test("catalog refresh after install enables only selected installed quant",()=>{
 test("invalid saved quant cannot download nonexistent ID; active job is visible",()=>{const job={model_id:base.id,quant:"Q8",status:"downloading",progress:31};const selection=resolveTtsSelection(family,{variantId:base.id,quants:{[base.id]:"missing"}},"",[job]);assert.equal(selection.quant.id,"Q8");assert.equal(selection.job,job);});
 test("blocked runtime, disabled model and unfinished post-quant cannot download",()=>{assert.equal(canDownloadTts({...design,runtime_supported:false},design.quants[0]),false);assert.equal(canDownloadTts({...design,app_disabled:true},design.quants[0]),false);const post={...design,capabilities:{quant_policy:"post_quantize"},quants:[{...design.quants[0],files:[]}]};assert.equal(canDownloadTts(post,post.quants[0]),false);});
 test("VRAM indicator reflects estimate, free memory and uncertainty",()=>{const gpu={available:true,total_mib:8192,free_mib:5000};assert.equal(ttsVramFit(1100,gpu),"fits");assert.equal(ttsVramFit(4300,gpu),"tight");assert.equal(ttsVramFit(5000,gpu),"busy");assert.equal(ttsVramFit(8000,gpu),"exceeds");assert.equal(ttsVramFit(0,gpu),"unknown");assert.equal(ttsVramFit(1100,null),"unknown");});
+
+test("short variant labels drop redundant descriptions, not distinct alternatives",()=>{
+  const a={...base,variant_label:"0.6B Base (Compact)"};
+  const b={...design,variant_label:"1.7B VoiceDesign (Prompt)"};
+  assert.equal(compactVariantLabel(a,[a,b]),"0.6B Base");
+  assert.equal(compactVariantLabel(b,[a,b]),"1.7B VoiceDesign");
+  const duplicate={...design,variant_label:"0.6B Base (Voice Clone)"};
+  assert.equal(compactVariantLabel(a,[a,duplicate]),a.variant_label);
+});

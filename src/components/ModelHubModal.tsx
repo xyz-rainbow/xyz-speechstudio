@@ -40,7 +40,8 @@ import type {
 } from "../types";
 import { GlassCard } from "./GlassCard";
 import { CatalogModelCard } from "./CatalogModelCard";
-import { groupTtsFamilies, type TtsFamily } from "../utils/ttsModelFamilies";
+import { groupTtsFamilies, compactVariantLabel, type TtsFamily } from "../utils/ttsModelFamilies";
+import { StudioSelect } from "./StudioSelect";
 import { LoquendoInstallControl } from "./LoquendoInstallControl";
 import { XyzIoquendoInstallControl } from "./XyzIoquendoInstallControl";
 
@@ -849,7 +850,12 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                             >
                               {t("models.variant")}
                             </span>
-                            <select
+                            {kind === "stt" ? <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
+                              value={variant.id}
+                              onChange={id => setVariantChoice(prev => ({...prev,[fam.familyId]:id}))}
+                              ariaLabel={t("models.variant")}
+                              options={fam.variants.map(v => ({value:v.id,label:compactVariantLabel(v,fam.variants),statusColor:v.installed ? "emerald" : "muted",ariaLabel:(v.variant_label || v.name) + " · " + (v.installed ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))}
+                            /> : <select
                               value={variant.id}
                               onChange={(e) =>
                                 setVariantChoice((prev) => ({
@@ -869,7 +875,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                                   {v.variant_label || v.name}
                                 </option>
                               ))}
-                            </select>
+                            </select>}
                           </div>
                         )}
 
@@ -887,7 +893,13 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                           >
                             {quantHeading}
                           </span>
-                          <select
+                          {kind === "stt" ? <StudioSelect appearance="compact" minMenuWidth={0} searchable={false} preferBelow
+                            value={chosenQId}
+                            onChange={id => setQuantChoice(prev => ({...prev,[variant.id]:id}))}
+                            ariaLabel={quantHeading}
+                            options={variant.quants.map(q => ({value:q.id,label:q.id,statusColor:variant.installed_quants.includes(q.id) ? "emerald" : "muted",ariaLabel:q.label + " · " + (variant.installed_quants.includes(q.id) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort"))}))}
+                            placeholder={quantHeading}
+                          /> : <select
                             value={chosenQId}
                             onChange={(e) =>
                               setQuantChoice((prev) => ({
@@ -909,7 +921,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                                 {q.vram_mib > 0 ? formatVramSize(q.vram_mib) + " VRAM" : "—"}
                               </option>
                             ))}
-                          </select>
+                          </select>}
                           {isPostQuantUnavailable && (
                             <span className="text-[10px] text-amber-300/90">
                               {t("models.postQuantUnavailable")}

@@ -10,6 +10,7 @@ export interface StudioSelectOption {
   subtitle?: string;
   compactLabel?: string;
   statusColor?: "emerald" | "cyan" | "amber" | "rose" | "muted";
+  ariaLabel?: string;
   disabled?: boolean;
   group?: string;
 }
@@ -30,6 +31,7 @@ interface StudioSelectProps {
   variant?: "pill" | "embedded";
   appearance?: "default" | "compact";
   alwaysSearch?: boolean;
+  searchable?: boolean;
   preferBelow?: boolean;
   ariaLabel?: string;
   renderOptionAction?: (option: StudioSelectOption) => React.ReactNode;
@@ -59,6 +61,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
   variant = "pill",
   appearance = "default",
   alwaysSearch = false,
+  searchable = true,
   preferBelow = false,
   ariaLabel,
   renderOptionAction,
@@ -77,7 +80,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
   );
 
   const compact = appearance === "compact";
-  const showSearch = alwaysSearch || options.length > 6;
+  const showSearch = searchable && (alwaysSearch || options.length > 6);
 
   const filtered = useMemo(() => {
     if (compact) return filterCompactOptions(options, query);
@@ -347,7 +350,7 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({
                           key={opt.value}
                           type="button"
                           aria-pressed={isSel}
-                          title={compact ? opt.label : undefined}
+                          title={compact ? opt.ariaLabel ?? opt.label : undefined} aria-label={opt.ariaLabel}
                           disabled={opt.disabled}
                           onMouseEnter={() => setHighlighted(index)}
                           onClick={() => {
