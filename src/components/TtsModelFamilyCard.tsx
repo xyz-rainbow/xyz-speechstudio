@@ -9,6 +9,7 @@ import { startModelDownload, cancelModelDownload, uninstallLanguagePack } from "
 import { StudioSelect } from "./StudioSelect";
 import { CatalogModelCard, ttsModelAccentKey } from "./CatalogModelCard";
 import { GlassCard } from "./GlassCard";
+import { ModelLanguagesPill } from "./ModelLanguagesPill";
 
 interface Props {
   family: TtsFamily;
@@ -82,10 +83,11 @@ export function TtsModelFamilyCard({family, choice, onChoice, baseUrl, downloads
       </div>
       <span tabIndex={0} title={fitLabel} aria-label={fitLabel} className={clsx("shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-mono flex items-center gap-1",fitClass[fit])}><span className="w-1.5 h-1.5 rounded-full bg-current" />{required > 0 ? "~" + sizeLabel(required) : "VRAM —"}</span>
     </div>
-    {languages.length > 0 && <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch preferBelow className="w-full max-w-[135px]"
+    <ModelLanguagesPill languages={languages} />
+    {!shared && languages.length > 0 && <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch preferBelow className="w-full max-w-[135px]"
       value={activeLanguage} onChange={selectLanguage}
       ariaLabel={t("models.languages")} searchPlaceholder={t("synthesize.searchLanguage")} emptyLabel={t("synthesize.noSearchResults")}
-      options={languages.map(code => ({value:code,label:languageLabel(code),compactLabel:shared ? languages.length + " " + t("models.languages").toLocaleLowerCase(lang) : languageLabel(code),
+      options={languages.map(code => ({value:code,label:languageLabel(code),compactLabel:languageLabel(code),
         statusColor:shared ? undefined : readyLanguages.has(code) ? "emerald" : "muted",
         ariaLabel:languageLabel(code) + (shared ? "" : " · " + (readyLanguages.has(code) ? t("models.installedBadge") : t("voiceDesign.notInstalledShort")))}))}
       renderOptionAction={shared ? undefined : (opt) => readyLanguages.has(opt.value) ? <button type="button" className="p-1 text-rose-300 hover:bg-rose-500/10 rounded" aria-label={t("models.removeLanguage")} title={t("models.removeLanguage")} onClick={()=>setRemoveLanguage(opt.value)}><Trash2 className="w-3 h-3" /></button> : null}

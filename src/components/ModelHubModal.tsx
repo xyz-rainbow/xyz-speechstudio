@@ -42,6 +42,7 @@ import { GlassCard } from "./GlassCard";
 import { CatalogModelCard } from "./CatalogModelCard";
 import { groupTtsFamilies, compactVariantLabel, type TtsFamily } from "../utils/ttsModelFamilies";
 import { StudioSelect } from "./StudioSelect";
+import { ModelLanguagesPill } from "./ModelLanguagesPill";
 import { LoquendoInstallControl } from "./LoquendoInstallControl";
 import { XyzIoquendoInstallControl } from "./XyzIoquendoInstallControl";
 
@@ -772,7 +773,8 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                         )}
                       </div>
 
-                      {langs.length > 0 && (
+                      <ModelLanguagesPill languages={installMode === "shared_weights" ? variant.capabilities?.languages : langs} />
+                      {installMode !== "shared_weights" && langs.length > 0 && (
                         <div className="flex flex-col gap-1.5">
                           <span
                             className="text-[10px] font-mono"
@@ -1323,6 +1325,7 @@ export const ModelHubModal: React.FC<ModelHubModalProps> = ({
                   <div className="models-card-grid grid gap-3">
                     {integrations.map(entry => <article key={entry.id} className="model-card rounded-2xl border p-3" style={{ borderColor: "var(--border-glass)", backgroundColor: "var(--bg-input)" }}>
                       <h4 className="text-sm font-semibold">{entry.name}</h4>
+                      <ModelLanguagesPill languages={entry.capabilities?.languages} />
                       <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                         {t(entry.id === "xyz-ioquendo" ? "xyzIoquendo.blurb" : entry.id === "windows-sapi5" ? "models.systemVoiceIntegration" : "models.thirdPartyVoiceIntegration")}
                       </p>

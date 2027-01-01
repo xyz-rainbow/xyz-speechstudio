@@ -1,5 +1,6 @@
 import { StudioSelect } from "./StudioSelect";
 import { TtsModelFamilyCard } from "./TtsModelFamilyCard";
+import { ModelLanguagesPill } from "./ModelLanguagesPill";
 import { filterTtsFamilies, groupTtsFamilies, type TtsFamily, type TtsFamilyChoice } from "../utils/ttsModelFamilies";
 import { CatalogModelCard, ttsModelAccentKey } from "./CatalogModelCard";
 import "./modelsCatalogLayout.css";
@@ -769,6 +770,7 @@ export const ModelsView: React.FC<ModelsViewProps> = ({
                       )}
                     </div>
 
+                    <ModelLanguagesPill languages={card.capabilities?.languages} />
                     {runtimes.length > 1 && (
                       <div className="flex items-center gap-1 pt-0.5">
                         {runtimes.map((rt) => {

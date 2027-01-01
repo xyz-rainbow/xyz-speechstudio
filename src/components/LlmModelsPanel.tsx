@@ -1,4 +1,5 @@
 import { CatalogModelCard } from "./CatalogModelCard";
+import { ModelLanguagesPill } from "./ModelLanguagesPill";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Cpu,
@@ -373,6 +374,7 @@ export const LlmModelsPanel: React.FC<LlmModelsPanelProps> = ({
                     )}
                   </div>
 
+                  <ModelLanguagesPill languages={entry.capabilities?.languages} />
                   {localQuants.length > 0 && (
                     <StudioSelect
                       value={defaultQuant}
