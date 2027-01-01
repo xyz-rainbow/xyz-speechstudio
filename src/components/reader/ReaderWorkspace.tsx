@@ -33,6 +33,13 @@ import { ChunkedAudioPlayer, type AudioChunkItem, type ChunkedAudioPlayerHandle,
 import { GlassCard } from "../GlassCard";
 import { StudioSelect, type StudioSelectOption } from "../StudioSelect";
 import { ReaderImportModal } from "./ReaderImportModal";
+import {
+  alignBackendChunksToSource,
+  buildSessionPayload,
+  decideNavigationAction,
+  resolvePlaybackPosition,
+  type ReaderPlaybackSession,
+} from "./readerPlayback";
 import "./readerStudio.css";
 
 type ReaderTab = "read" | "library" | "index" | "voice";
@@ -156,7 +163,8 @@ export function ReaderWorkspace({
   const [playbackGen, setPlaybackGen] = useState(0);
   const synthTokenRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
-  const sessionStartChunkRef = useRef(0);
+  const sessionRef = useRef<ReaderPlaybackSession | null>(null);
+  const playbackGenRef = useRef(0);
   const aaRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<ChunkedAudioPlayerHandle | null>(null);
   const progressTimerRef = useRef<number | null>(null);
@@ -298,7 +306,30 @@ export function ReaderWorkspace({
     [baseUrl]
   );
 
+  const stopSynthesis = useCallback(() => {
+    synthTokenRef.current++;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    sessionRef.current = null;
+    playerRef.current?.pause();
+    setAudioChunks([]);
+    setIsSynthesizing(false);
+    const nextGen = playbackGenRef.current + 1;
+    playbackGenRef.current = nextGen;
+    setPlaybackGen(nextGen);
+    if (baseUrl) {
+      void cancelTtsSynthesis(baseUrl);
+      void clearPlaySession(baseUrl);
+    }
+  }, [baseUrl]);
+
+  const isPlaybackActive = useCallback(
+    () => isSynthesizing || Boolean(playerRef.current?.isPlaying()),
+    [isSynthesizing]
+  );
+
   const openDocument = async (docId: string) => {
+    stopSynthesis();
     try {
       const doc = await fetchReaderDocument(baseUrl, docId);
       setActiveDoc(doc);
@@ -312,6 +343,7 @@ export function ReaderWorkspace({
   };
 
   const handleImportPath = async (filePath: string) => {
+    stopSynthesis();
     setBusy(true);
     try {
       const doc = await importReaderFile(baseUrl, filePath);
@@ -330,6 +362,7 @@ export function ReaderWorkspace({
   };
 
   const handleImportText = async (text: string, title: string) => {
+    stopSynthesis();
     setBusy(true);
     try {
       const doc = await importReaderText(baseUrl, text, title, "paste");
@@ -348,6 +381,7 @@ export function ReaderWorkspace({
   };
 
   const handleImportUrl = async (url: string) => {
+    stopSynthesis();
     setBusy(true);
     try {
       const doc = await importReaderUrl(baseUrl, url);
@@ -364,6 +398,7 @@ export function ReaderWorkspace({
   };
 
   const handleDeleteDoc = async (docId: string) => {
+    if (activeDoc?.id === docId) stopSynthesis();
     try {
       await deleteReaderDocument(baseUrl, docId);
       const list = await fetchReaderDocuments(baseUrl);
@@ -409,54 +444,27 @@ export function ReaderWorkspace({
     }
   };
 
-  const stepChunk = useCallback(
-    (delta: number) => {
-      if (!activeDoc || flatChunks.flat.length === 0) return;
-      const nextIdx = Math.max(0, Math.min(flatChunks.flat.length - 1, flatIdx + delta));
-      const target = flatChunks.flat[nextIdx];
-      setChapterIdx(target.chIdx);
-      setChunkIdx(target.ckIdx);
-      setCharOffset(0);
-      persistProgress(activeDoc.id, target.chIdx, target.ckIdx, 0);
-    },
-    [activeDoc, flatChunks, flatIdx, persistProgress]
-  );
-
-  const stopSynthesis = useCallback(() => {
-    synthTokenRef.current++;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    playerRef.current?.pause();
-    setIsSynthesizing(false);
-    setPlaybackGen((g) => g + 1);
-    if (baseUrl) {
-      void cancelTtsSynthesis(baseUrl);
-      void clearPlaySession(baseUrl);
-    }
-  }, [baseUrl]);
-
   const startReadingFrom = useCallback(
-    async (startCkIdx: number, startOffset: number) => {
-      const ch = activeDoc?.chapters[chapterIdx];
+    async (startCkIdx: number, startOffset: number, targetChapterIdx = chapterIdx) => {
+      const ch = activeDoc?.chapters[targetChapterIdx];
       if (!activeDoc || !baseUrl || !ch) return;
-      const tailChunks = ch.chunks.slice(startCkIdx);
-      if (tailChunks.length === 0) return;
-      const first = tailChunks[0].slice(startOffset).trim();
-      const targetText = [first, ...tailChunks.slice(1)].filter(Boolean).join("\n\n");
-      if (!targetText) return;
+      const { targetText, spans } = buildSessionPayload(ch.chunks, startCkIdx, startOffset);
+      if (!targetText || spans.length === 0) return;
 
       synthTokenRef.current++;
       const myToken = synthTokenRef.current;
+      const targetDocId = activeDoc.id;
       abortRef.current?.abort();
       const abort = new AbortController();
       abortRef.current = abort;
+      sessionRef.current = null;
       playerRef.current?.pause();
       void clearPlaySession(baseUrl);
 
       setAudioChunks([]);
       setIsSynthesizing(true);
-      sessionStartChunkRef.current = startCkIdx;
-      const nextGen = playbackGen + 1;
+      const nextGen = playbackGenRef.current + 1;
+      playbackGenRef.current = nextGen;
       setPlaybackGen(nextGen);
 
       try {
@@ -467,12 +475,20 @@ export function ReaderWorkspace({
           voice: "",
           force_stop_captions: false,
         });
-        if (myToken !== synthTokenRef.current || abort.signal.aborted) return;
+        if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
 
+        sessionRef.current = alignBackendChunksToSource(
+          targetDocId,
+          targetChapterIdx,
+          nextGen,
+          targetText,
+          spans,
+          started.chunks
+        );
         setAudioChunks(started.chunks.map((text, index) => ({ index, text })));
 
         const firstRes = await synthesizeSessionChunk(baseUrl, started.session_id, 0, false, abort.signal);
-        if (myToken !== synthTokenRef.current || abort.signal.aborted) return;
+        if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
 
         setAudioChunks((prev) =>
           prev.map((item) =>
@@ -484,9 +500,9 @@ export function ReaderWorkspace({
         setAutoPlayNonce((n) => n + 1);
 
         for (let i = 1; i < started.chunks.length; i++) {
-          if (myToken !== synthTokenRef.current || abort.signal.aborted) return;
+          if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
           const chunkRes = await synthesizeSessionChunk(baseUrl, started.session_id, i, false, abort.signal);
-          if (myToken !== synthTokenRef.current || abort.signal.aborted) return;
+          if (myToken !== synthTokenRef.current || nextGen !== playbackGenRef.current || abort.signal.aborted) return;
           setAudioChunks((prev) =>
             prev.map((item) =>
               item.index === i
@@ -502,11 +518,31 @@ export function ReaderWorkspace({
         if (myToken === synthTokenRef.current) setIsSynthesizing(false);
       }
     },
-    [activeDoc, baseUrl, chapterIdx, playbackGen, selectedProfileId, settings.notifications_enabled, t]
+    [activeDoc, baseUrl, chapterIdx, selectedProfileId, settings.notifications_enabled, t]
+  );
+
+  const stepChunk = useCallback(
+    (delta: number) => {
+      if (!activeDoc || flatChunks.flat.length === 0) return;
+      const wasActive = isPlaybackActive();
+      const nextIdx = Math.max(0, Math.min(flatChunks.flat.length - 1, flatIdx + delta));
+      const target = flatChunks.flat[nextIdx];
+      setChapterIdx(target.chIdx);
+      setChunkIdx(target.ckIdx);
+      setCharOffset(0);
+      persistProgress(activeDoc.id, target.chIdx, target.ckIdx, 0);
+      if (decideNavigationAction(wasActive) === "restart") {
+        void startReadingFrom(target.ckIdx, 0, target.chIdx);
+      } else {
+        stopSynthesis();
+      }
+    },
+    [activeDoc, flatChunks, flatIdx, isPlaybackActive, persistProgress, startReadingFrom, stopSynthesis]
   );
 
   const handleWordClick = (ckIdx: number, clickedOffset: number) => {
     if (!activeDoc) return;
+    const wasActive = isPlaybackActive();
     const text = activeDoc.chapters[chapterIdx]?.chunks[ckIdx] || "";
     const resolvedOffset = prefs.clickPlayMode === "sentence"
       ? sentenceStartForOffset(text, clickedOffset)
@@ -514,6 +550,11 @@ export function ReaderWorkspace({
     setChunkIdx(ckIdx);
     setCharOffset(resolvedOffset);
     persistProgress(activeDoc.id, chapterIdx, ckIdx, resolvedOffset);
+    if (decideNavigationAction(wasActive) === "restart") {
+      void startReadingFrom(ckIdx, resolvedOffset, chapterIdx);
+    } else {
+      stopSynthesis();
+    }
   };
 
   // Keyboard shortcuts when Reader is active
@@ -644,7 +685,7 @@ export function ReaderWorkspace({
     [flatChunks.flat]
   );
 
-  const renderWords = (text: string, baseOffset: number, isActiveChunk: boolean) => {
+  const renderWords = (text: string, baseOffset: number, targetChunkIdx: number, isActiveChunk: boolean) => {
     const tokens = tokenizeWords(text, baseOffset);
     let activeTok = -1;
     if (isActiveChunk) {
@@ -669,7 +710,7 @@ export function ReaderWorkspace({
           <span
             key={`${tok.offset}-${i}`}
             data-char-offset={tok.offset}
-            onClick={() => handleWordClick(chunkIdx, tok.offset)}
+            onClick={() => handleWordClick(targetChunkIdx, tok.offset)}
             className={clsx("reader-word", i === activeTok && "is-word-active")}
           >
             {tok.value}
@@ -763,6 +804,7 @@ export function ReaderWorkspace({
                     emptyLabel={t("reader.chapters")}
                     onChange={(val) => {
                       const next = parseInt(val, 10);
+                      stopSynthesis();
                       setChapterIdx(next);
                       setChunkIdx(0);
                       setCharOffset(0);
@@ -950,7 +992,7 @@ export function ReaderWorkspace({
                         >
                           {prefs.structure === "sentences"
                             ? splitSentences(text).map((seg, sIdx) => {
-                                const rendered = renderWords(seg.text, seg.start, isCurrent);
+                                const rendered = renderWords(seg.text, seg.start, idx, isCurrent);
                                 return (
                                   <div
                                     key={`${idx}-${sIdx}`}
@@ -960,7 +1002,7 @@ export function ReaderWorkspace({
                                   </div>
                                 );
                               })
-                            : renderWords(text, 0, isCurrent).nodes}
+                            : renderWords(text, 0, idx, isCurrent).nodes}
                           {bm && (
                             <span
                               className="reader-bm-tag"
@@ -1359,21 +1401,31 @@ export function ReaderWorkspace({
         onPrevChunk={() => stepChunk(-1)}
         onNextChunk={() => stepChunk(1)}
         onActiveChunkChange={(idx) => {
-          if (audioChunks.length > 0 && activeDoc && currentChapter) {
-            const targetCk = Math.min(currentChapter.chunks.length - 1, sessionStartChunkRef.current + idx);
-            setChunkIdx(targetCk);
-            persistProgress(activeDoc.id, chapterIdx, targetCk, 0);
-          }
+          const pos = resolvePlaybackPosition(
+            sessionRef.current,
+            playbackGenRef.current,
+            activeDoc?.id ?? null,
+            chapterIdx,
+            idx,
+            0
+          );
+          if (!pos || !activeDoc) return;
+          setChunkIdx(pos.chunkIdx);
+          setCharOffset(pos.charOffset);
+          persistProgress(activeDoc.id, chapterIdx, pos.chunkIdx, pos.charOffset);
         }}
         onChunkProgress={(idx, ratio) => {
-          if (audioChunks.length > 0 && activeDoc && currentChapter) {
-            const targetCk = Math.min(currentChapter.chunks.length - 1, sessionStartChunkRef.current + idx);
-            const text = currentChapter.chunks[targetCk] || "";
-            if (text.length > 0) {
-              setChunkIdx(targetCk);
-              setCharOffset(Math.min(text.length - 1, Math.floor(ratio * text.length)));
-            }
-          }
+          const pos = resolvePlaybackPosition(
+            sessionRef.current,
+            playbackGenRef.current,
+            activeDoc?.id ?? null,
+            chapterIdx,
+            idx,
+            ratio
+          );
+          if (!pos) return;
+          setChunkIdx(pos.chunkIdx);
+          setCharOffset(pos.charOffset);
         }}
       />
 
