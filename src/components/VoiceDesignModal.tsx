@@ -10,6 +10,7 @@ import {
 import type { VoiceProfile } from "../types";
 import { BorderBeamButton } from "./BorderBeamButton";
 import { GlassCard } from "./GlassCard";
+import { StudioSelect } from "./StudioSelect";
 
 const VD_LANGUAGES = [
   "Spanish",
@@ -204,7 +205,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             placeholder={t("voiceDesign.instructionsPlaceholder")}
-            className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+            className="w-full rounded-2xl border px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
         </div>
@@ -214,22 +215,11 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
               {t("voiceDesign.languageLabel")}
             </label>
-            <select
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="rounded-xl border px-3 py-2 text-xs outline-none"
-              style={{
-                backgroundColor: "var(--bg-input)",
-                borderColor: "var(--border-glass)",
-                color: "var(--text-primary)",
-              }}
-            >
-              {VD_LANGUAGES.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
+            <StudioSelect appearance="compact" minMenuWidth={0} alwaysSearch className="w-full"
+              value={language} onChange={setLanguage}
+              options={VD_LANGUAGES.map(l => ({value:l,label:l}))}
+              ariaLabel={t("voiceDesign.languageLabel")} searchPlaceholder={t("synthesize.searchLanguage")} emptyLabel={t("synthesize.noSearchResults")}
+            />
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
@@ -239,7 +229,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
               value={voiceName}
               onChange={(e) => setVoiceName(e.target.value)}
               placeholder={t("voiceDesign.namePlaceholder")}
-              className="rounded-xl border px-3 py-2 text-xs outline-none"
+              className="rounded-2xl border px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
             />
           </div>
@@ -254,7 +244,7 @@ export const VoiceDesignModal: React.FC<VoiceDesignModalProps> = ({
             value={sampleText}
             onChange={(e) => setSampleText(e.target.value)}
             placeholder={t("voiceDesign.sampleTextPlaceholder")}
-            className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+            className="w-full rounded-2xl border px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-glass)" }}
           />
         </div>
